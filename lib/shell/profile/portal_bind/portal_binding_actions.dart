@@ -11,10 +11,10 @@ import '../../../mini_apps/registry.dart';
 /// 完成本机绑定变更后，通过注册表通知首页、工具箱及各模块。
 class PortalBindingActions {
   PortalBindingActions._({
-    required Future<void> Function(PortalCredentials) this._saveCredential,
-    required Future<void> Function() this._deleteCredential,
-    required Future<void> Function(bool) this._clearSession,
-    required Future<bool> Function({required bool bound}) this._notifyApps,
+    required this._saveCredential,
+    required this._deleteCredential,
+    required this._clearSession,
+    required this._notifyApps,
   });
 
   /// 注入本地替身，验证凭据、会话与通知的顺序而不连接学校。
