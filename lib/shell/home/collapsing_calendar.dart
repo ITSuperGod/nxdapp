@@ -47,7 +47,7 @@ class _CollapsingCalendarState extends State<CollapsingCalendar> {
   static const _centerPage = 12000;
   static const _monthAnchor = (year: 2000, month: 1);
   static final DateTime _weekAnchor = DateTime(2000, 1, 3);
-  static const _collapsedHeight = 72.0;
+  static const _collapsedHeight = 80.0;
   static const _toggleHeight = 32.0;
 
   late final PageController _monthController = PageController(
@@ -192,39 +192,57 @@ class _CollapsingCalendarState extends State<CollapsingCalendar> {
   }
 
   Widget _buildMonth(BuildContext context) {
-    return PageView.builder(
-      controller: _monthController,
-      onPageChanged: _onMonthPageChanged,
-      itemCount: _centerPage * 2,
-      itemBuilder: (context, page) {
-        final pageMonth = _monthOfPage(page);
-        final pageOffset = pageMonth.weekday - 1;
-        final pageStart = pageMonth.subtract(Duration(days: pageOffset));
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(8, 0, 8, 0),
-          child: Column(
-            children: [
-              _weekdayHeader(context),
-              Expanded(
+    return Column(
+      children: [
+        _weekdayHeader(context),
+        Expanded(
+          child: PageView.builder(
+            controller: _monthController,
+            onPageChanged: _onMonthPageChanged,
+            itemCount: _centerPage * 2,
+            itemBuilder: (context, page) {
+              final pageMonth = _monthOfPage(page);
+              final pageOffset = pageMonth.weekday - 1;
+              final pageStart = pageMonth.subtract(Duration(days: pageOffset));
+              final pageRows =
+                  ((pageOffset +
+                          DateUtils.getDaysInMonth(
+                            pageMonth.year,
+                            pageMonth.month,
+                          )) +
+                      6) ~/
+                  7;
+              return Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: Column(
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                   children: [
-                    for (var row = 0; row < 6; row++)
-                      Expanded(
+                    for (var row = 0; row < pageRows; row++)
+                      SizedBox(
+                        height: 48,
                         child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             for (var column = 0; column < 7; column++)
                               Expanded(
-                                child: _buildDay(
-                                  context,
-                                  pageStart.add(
-                                    Duration(days: row * 7 + column),
+                                child: Padding(
+                                  padding: EdgeInsets.only(
+                                    right: column == 6 ? 0 : 4,
                                   ),
-                                  inMonth:
-                                      pageStart
-                                          .add(Duration(days: row * 7 + column))
-                                          .month ==
-                                      pageMonth.month,
-                                  enabled: page == _monthPage(widget.month),
+                                  child: _buildDay(
+                                    context,
+                                    pageStart.add(
+                                      Duration(days: row * 7 + column),
+                                    ),
+                                    inMonth:
+                                        pageStart
+                                            .add(
+                                              Duration(days: row * 7 + column),
+                                            )
+                                            .month ==
+                                        pageMonth.month,
+                                    enabled: page == _monthPage(widget.month),
+                                  ),
                                 ),
                               ),
                           ],
@@ -232,21 +250,18 @@ class _CollapsingCalendarState extends State<CollapsingCalendar> {
                       ),
                   ],
                 ),
-              ),
-              Padding(
-                padding: const EdgeInsets.only(top: 2, bottom: 2),
-                child: Text(
-                  '灰 0 · 蓝 1–2 · 黄 3–4 · 橙 5+ 条日程',
-                  style: TextStyle(
-                    fontSize: 10,
-                    color: AppPalette.of(context).hint,
-                  ),
-                ),
-              ),
-            ],
+              );
+            },
           ),
-        );
-      },
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Text(
+            '灰 0 · 蓝 1–2 · 黄 3–4 · 橙 5+ 条日程',
+            style: TextStyle(fontSize: 11, color: AppPalette.of(context).hint),
+          ),
+        ),
+      ],
     );
   }
 
@@ -258,16 +273,20 @@ class _CollapsingCalendarState extends State<CollapsingCalendar> {
       itemBuilder: (context, page) {
         final weekStart = _weekStartOfPage(page);
         return Padding(
-          padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               for (var day = 0; day < 7; day++)
                 Expanded(
-                  child: _buildDay(
-                    context,
-                    weekStart.add(Duration(days: day)),
-                    inMonth: true,
-                    enabled: true,
+                  child: Padding(
+                    padding: EdgeInsets.only(right: day == 6 ? 0 : 4),
+                    child: _buildDay(
+                      context,
+                      weekStart.add(Duration(days: day)),
+                      inMonth: true,
+                      enabled: true,
+                    ),
                   ),
                 ),
             ],
@@ -280,24 +299,23 @@ class _CollapsingCalendarState extends State<CollapsingCalendar> {
   Widget _weekdayHeader(BuildContext context) {
     const labels = ['一', '二', '三', '四', '五', '六', '日'];
     final palette = AppPalette.of(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(0, 4, 0, 4),
-      child: Row(
-        children: [
-          for (final label in labels)
-            Expanded(
-              child: Center(
-                child: Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                    color: palette.hint,
+    return SizedBox(
+      height: 32,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: Row(
+          children: [
+            for (final label in labels)
+              Expanded(
+                child: Center(
+                  child: Text(
+                    label,
+                    style: TextStyle(fontSize: 11, color: palette.hint),
                   ),
                 ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -332,13 +350,13 @@ class _CollapsingCalendarState extends State<CollapsingCalendar> {
         selected: selected,
         child: Material(
           color: background,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(8),
           child: InkWell(
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(8),
             onTap: enabled ? () => widget.onSelectDate(date) : null,
             child: Container(
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(8),
                 border: selected
                     ? Border.all(color: palette.accent, width: 2)
                     : today

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
@@ -222,9 +223,11 @@ class _HomePageState extends State<HomePage> {
           }
           return LayoutBuilder(
             builder: (context, constraints) {
-              final expandedHeight = (constraints.maxHeight * 0.52)
-                  .clamp(300.0, 400.0)
-                  .toDouble();
+              // 与原版一致：展开 384，收起 80，折叠按钮 32。
+              final expandedHeight = math.min(
+                384.0,
+                math.max(240.0, constraints.maxHeight - 160),
+              );
               return Column(
                 children: [
                   CollapsingCalendar(
