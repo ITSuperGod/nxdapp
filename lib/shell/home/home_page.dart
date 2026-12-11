@@ -27,6 +27,7 @@ class _HomePageState extends State<HomePage> {
   final CalendarController _calendar = CalendarController.instance;
   final ScrollController _listController = ScrollController();
   bool _calendarCollapsed = false;
+  bool _collapseUpdateScheduled = false;
 
   @override
   void initState() {
@@ -265,11 +266,22 @@ class _HomePageState extends State<HomePage> {
       return false;
     }
     if (!_calendarCollapsed && metrics.pixels > 48) {
-      setState(() => _calendarCollapsed = true);
+      _setCalendarCollapsed(true);
     } else if (_calendarCollapsed && metrics.pixels <= 0) {
-      setState(() => _calendarCollapsed = false);
+      _setCalendarCollapsed(false);
     }
     return false;
+  }
+
+  /// 滚动通知可能发生在布局阶段，延到帧末再改状态，避免 build 中 setState。
+  void _setCalendarCollapsed(bool collapsed) {
+    if (_calendarCollapsed == collapsed || _collapseUpdateScheduled) return;
+    _collapseUpdateScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _collapseUpdateScheduled = false;
+      if (!mounted || _calendarCollapsed == collapsed) return;
+      setState(() => _calendarCollapsed = collapsed);
+    });
   }
 
   Widget _buildList(BuildContext context) {

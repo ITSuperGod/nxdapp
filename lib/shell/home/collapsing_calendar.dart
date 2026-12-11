@@ -43,12 +43,20 @@ class CollapsingCalendar extends StatefulWidget {
   State<CollapsingCalendar> createState() => _CollapsingCalendarState();
 }
 
-class _CollapsingCalendarState extends State<CollapsingCalendar> {
+class _CollapsingCalendarState extends State<CollapsingCalendar>
+    with SingleTickerProviderStateMixin {
   static const _centerPage = 12000;
   static const _monthAnchor = (year: 2000, month: 1);
   static final DateTime _weekAnchor = DateTime(2000, 1, 3);
   static const _collapsedHeight = 80.0;
   static const _toggleHeight = 32.0;
+
+  /// 0 表示整月展开，1 表示收起为周条。
+  late final AnimationController _fraction = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 220),
+    value: widget.collapsed ? 1 : 0,
+  );
 
   late final PageController _monthController = PageController(
     initialPage: _monthPage(widget.month),
@@ -58,6 +66,9 @@ class _CollapsingCalendarState extends State<CollapsingCalendar> {
   );
 
   bool _syncingPager = false;
+
+  /// 用户正按住日历上下拖动时，忽略父组件同步过来的折叠状态。
+  bool _dragging = false;
 
   static int _monthPage(DateTime month) =>
       _centerPage +
@@ -83,6 +94,7 @@ class _CollapsingCalendarState extends State<CollapsingCalendar> {
   @override
   void didUpdateWidget(covariant CollapsingCalendar oldWidget) {
     super.didUpdateWidget(oldWidget);
+    _syncCollapsed();
     final target = _monthPage(widget.month);
     if (_monthController.hasClients &&
         (_monthController.page?.round() ?? target) != target) {
@@ -93,6 +105,18 @@ class _CollapsingCalendarState extends State<CollapsingCalendar> {
         (_weekController.page?.round() ?? weekTarget) != weekTarget) {
       _jumpWeek(weekTarget);
     }
+  }
+
+  /// 外部状态变化（按钮、列表滚动）时把折叠进度动画到目标值。
+  void _syncCollapsed() {
+    if (_dragging) return;
+    final target = widget.collapsed ? 1.0 : 0.0;
+    if ((_fraction.value - target).abs() < 0.001) return;
+    _fraction.animateTo(
+      target,
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+    );
   }
 
   void _jumpMonth(int target) {
@@ -138,17 +162,47 @@ class _CollapsingCalendarState extends State<CollapsingCalendar> {
     widget.onSelectDate(date);
   }
 
-  void _handleVerticalDragEnd(DragEndDetails details) {
+  void _onVerticalDragStart(DragStartDetails details) {
+    _fraction.stop();
+    _dragging = true;
+  }
+
+  void _onVerticalDragUpdate(DragUpdateDetails details) {
+    final range = math.max(1.0, widget.expandedHeight - _collapsedHeight);
+    final delta = details.primaryDelta ?? 0;
+    _fraction.value = (_fraction.value - delta / range).clamp(0.0, 1.0);
+  }
+
+  void _onVerticalDragEnd(DragEndDetails details) {
+    _dragging = false;
     final velocity = details.primaryVelocity ?? 0;
-    if (velocity < -200 && !widget.collapsed) {
+    final current = _fraction.value;
+    final target = velocity < -220
+        ? 1.0
+        : velocity > 220
+        ? 0.0
+        : (current >= 0.5 ? 1.0 : 0.0);
+    if ((target == 1 && !widget.collapsed) ||
+        (target == 0 && widget.collapsed)) {
+      // 交给父组件翻转状态，再由 didUpdateWidget 衔接动画。
       widget.onToggle();
-    } else if (velocity > 200 && widget.collapsed) {
-      widget.onToggle();
+      return;
     }
+    _fraction.animateTo(
+      target,
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  void _onVerticalDragCancel() {
+    _dragging = false;
+    _syncCollapsed();
   }
 
   @override
   void dispose() {
+    _fraction.dispose();
     _monthController.dispose();
     _weekController.dispose();
     super.dispose();
@@ -157,47 +211,99 @@ class _CollapsingCalendarState extends State<CollapsingCalendar> {
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onVerticalDragEnd: _handleVerticalDragEnd,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 220),
-            curve: Curves.easeOutCubic,
-            height: widget.collapsed ? _collapsedHeight : widget.expandedHeight,
-            child: widget.collapsed
-                ? _buildWeekStrip(context)
-                : _buildMonth(context),
-          ),
-        ),
-        SizedBox(
-          height: _toggleHeight,
-          child: TextButton(
-            onPressed: widget.onToggle,
-            style: TextButton.styleFrom(
-              padding: EdgeInsets.zero,
-              minimumSize: Size.zero,
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    return AnimatedBuilder(
+      animation: _fraction,
+      builder: (context, _) {
+        final fraction = _fraction.value;
+        final calendarHeight =
+            widget.expandedHeight +
+            (_collapsedHeight - widget.expandedHeight) * fraction;
+        final monthInteractive = fraction < 0.5;
+        final stripInteractive = fraction >= 0.5;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onVerticalDragStart: _onVerticalDragStart,
+              onVerticalDragUpdate: _onVerticalDragUpdate,
+              onVerticalDragEnd: _onVerticalDragEnd,
+              onVerticalDragCancel: _onVerticalDragCancel,
+              // 内部两层始终按完整高度布局，只裁剪外层，折叠过程中不会压扁日期格子。
+              child: ClipRect(
+                child: SizedBox(
+                  height: calendarHeight,
+                  width: double.infinity,
+                  child: Stack(
+                    children: [
+                      Positioned(
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        height: widget.expandedHeight,
+                        child: IgnorePointer(
+                          ignoring: !monthInteractive,
+                          child: Opacity(
+                            opacity: (1 - fraction * 1.4).clamp(0.0, 1.0),
+                            child: _buildMonth(
+                              context,
+                              interactive: monthInteractive,
+                            ),
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        height: _collapsedHeight,
+                        child: IgnorePointer(
+                          ignoring: !stripInteractive,
+                          child: Opacity(
+                            opacity: ((fraction - 0.35) / 0.65).clamp(0.0, 1.0),
+                            child: _buildWeekStrip(
+                              context,
+                              interactive: stripInteractive,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ),
-            child: Text(
-              widget.collapsed ? '展开日历' : '收起日历',
-              style: TextStyle(fontSize: 12, color: palette.hint),
+            SizedBox(
+              height: _toggleHeight,
+              child: TextButton(
+                onPressed: widget.onToggle,
+                style: TextButton.styleFrom(
+                  padding: EdgeInsets.zero,
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: Text(
+                  fraction >= 0.5 ? '展开日历' : '收起日历',
+                  style: TextStyle(fontSize: 12, color: palette.hint),
+                ),
+              ),
             ),
-          ),
-        ),
-      ],
+          ],
+        );
+      },
     );
   }
 
-  Widget _buildMonth(BuildContext context) {
+  Widget _buildMonth(BuildContext context, {required bool interactive}) {
     return Column(
       children: [
         _weekdayHeader(context),
         Expanded(
           child: PageView.builder(
             controller: _monthController,
+            physics: interactive
+                ? const PageScrollPhysics()
+                : const NeverScrollableScrollPhysics(),
             onPageChanged: _onMonthPageChanged,
             itemCount: _centerPage * 2,
             itemBuilder: (context, page) {
@@ -251,6 +357,7 @@ class _CollapsingCalendarState extends State<CollapsingCalendar> {
                                                 .month ==
                                             pageMonth.month,
                                         enabled:
+                                            interactive &&
                                             page == _monthPage(widget.month),
                                       ),
                                     ),
@@ -277,9 +384,12 @@ class _CollapsingCalendarState extends State<CollapsingCalendar> {
     );
   }
 
-  Widget _buildWeekStrip(BuildContext context) {
+  Widget _buildWeekStrip(BuildContext context, {required bool interactive}) {
     return PageView.builder(
       controller: _weekController,
+      physics: interactive
+          ? const PageScrollPhysics()
+          : const NeverScrollableScrollPhysics(),
       onPageChanged: _onWeekPageChanged,
       itemCount: _centerPage * 2,
       itemBuilder: (context, page) {
@@ -297,7 +407,7 @@ class _CollapsingCalendarState extends State<CollapsingCalendar> {
                       context,
                       weekStart.add(Duration(days: day)),
                       inMonth: true,
-                      enabled: true,
+                      enabled: interactive,
                     ),
                   ),
                 ),
