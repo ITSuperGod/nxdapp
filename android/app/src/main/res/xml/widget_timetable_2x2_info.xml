@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- OriginOS 填满容器；荣耀按宿主实际短边居中为正方形，其他桌面按上报尺寸取短边。 -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="@dimen/wg_2x2_min_width"
+    android:minHeight="@dimen/wg_min_height"
+    android:targetCellWidth="2"
+    android:targetCellHeight="2"
+    android:resizeMode="none"
+    android:updatePeriodMillis="3600000"
+    android:initialLayout="@layout/widget_timetable_initial"
+    android:previewImage="@drawable/wg_timetable_2x2_picker_preview"
+    android:previewLayout="@layout/widget_timetable_2x2_preview"
+    android:description="@string/wg_2x2_description"
+    android:widgetCategory="home_screen"/>

@@ -1,0 +1,253 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:nuist_sta_app/core/config/api_endpoints.dart';
+import 'package:nuist_sta_app/core/network/owned_api_client.dart';
+import 'package:nuist_sta_app/mini_apps/timetable/timetable_export_api.dart';
+import 'package:nuist_sta_app/mini_apps/timetable/timetable_export_models.dart';
+import 'package:nuist_sta_app/shell/announcement/announcement_api.dart';
+import 'package:nuist_sta_app/shell/profile/about/contributor_api.dart';
+import 'package:nuist_sta_app/shell/profile/about/contributor_avatar.dart';
+
+class _Adapter implements HttpClientAdapter {
+  _Adapter(this.respond);
+
+  final ResponseBody Function(RequestOptions) respond;
+  final requests = <RequestOptions>[];
+  bool closed = false;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    requests.add(options);
+    return respond(options);
+  }
+
+  @override
+  void close({bool force = false}) => closed = true;
+}
+
+const _snapshot = TimetableExportSnapshot(
+  payload: {'name': '测试课表', 'items': <Object>[]},
+  courseCount: 0,
+  examCount: 0,
+  otherCount: 0,
+  skippedItems: [],
+  warnings: [],
+);
+
+ResponseBody _json(Object value) => ResponseBody.fromString(
+  jsonEncode(value),
+  200,
+  headers: {
+    Headers.contentTypeHeader: ['application/json'],
+  },
+);
+
+(Dio, _Adapter) _client(
+  ResponseBody Function(RequestOptions) respond, {
+  BaseOptions? options,
+}) {
+  final adapter = _Adapter(respond);
+  final dio = createOwnedApiDio(options: options)..httpClientAdapter = adapter;
+  addTearDown(() => dio.close(force: true));
+  return (dio, adapter);
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('公告、贡献者、分享与同域头像均通过同一客户端且不附带客户端元数据', () async {
+    final (dio, adapter) = _client((request) {
+      if (request.path.endsWith('/announcement')) return _json({'items': []});
+      if (request.path.endsWith('/contributors')) {
+        return _json({'code': 0, 'data': []});
+      }
+      if (request.path.endsWith('/wakeup-share')) {
+        return _json({
+          'code': 0,
+          'data': {'shareText': '测试口令'},
+        });
+      }
+      return ResponseBody.fromBytes([1, 2, 3], 200);
+    });
+    final announcements = AnnouncementApi(dio: dio);
+    final contributors = ContributorApi(dio: dio);
+    final exports = TimetableExportApi(dio: dio);
+    final avatars = ContributorAvatarLoader(dio: dio);
+    await announcements.fetch(etag: '"existing"');
+    await contributors.fetch();
+    await exports.generate(_snapshot);
+    expect(await avatars.load('$kContributorsEndpoint/avatars/sample'), [
+      1,
+      2,
+      3,
+    ]);
+    expect(adapter.requests, hasLength(4));
+    for (final request in adapter.requests) {
+      final keys = request.headers.keys.map((e) => e.toLowerCase());
+      expect(keys, isNot(contains('cookie')));
+      expect(keys, isNot(contains('x-client-id')));
+      expect(keys, isNot(contains('x-app-version')));
+      expect(keys, isNot(contains('x-app-version-code')));
+      expect(keys, isNot(contains('x-app-package')));
+      expect(keys, isNot(contains('x-app-channel')));
+      expect(keys, isNot(contains('x-android-version')));
+      expect(keys, isNot(contains('x-rom-name')));
+      expect(request.followRedirects, isTrue);
+    }
+    expect(adapter.requests.first.headers['If-None-Match'], '"existing"');
+    expect(adapter.requests[2].data, _snapshot.payload);
+    expect(adapter.requests[2].method, 'POST');
+    announcements.close();
+    contributors.close();
+    exports.close();
+    avatars.close();
+    expect(adapter.closed, isFalse);
+  });
+
+  test('外域、假后缀域、HTTP、非标准端口与带用户信息的地址被拒绝', () async {
+    final (dio, adapter) = _client((_) => _json({}));
+    final origin = Uri.parse(kApiBase);
+    for (final url in [
+      'https://example.com/api',
+      'https://${origin.host}.example.com/api',
+      'http://${origin.host}/api',
+      'https://${origin.host}:444/api',
+      'https://user@${origin.host}/api',
+    ]) {
+      await expectLater(dio.get<Object?>(url), throwsA(isA<DioException>()));
+    }
+    expect(adapter.requests, isEmpty);
+  });
+
+  test('保留调用方的普通扩展头和其他请求头', () async {
+    final (dio, adapter) = _client((_) => _json({}));
+    const headers = {
+      'X-App-Feature': 'test-feature',
+      'x-device-feature': 'test-device-feature',
+      'Authorization': 'test-credential',
+      'Cookie': 'test-session',
+      'traceparent': 'test-trace',
+      'tracestate': 'test-state',
+    };
+    await dio.get<Object?>(
+      kAnnouncementEndpoint,
+      options: Options(headers: headers),
+    );
+    final request = adapter.requests.single;
+    for (final entry in headers.entries) {
+      expect(request.headers[entry.key], entry.value);
+    }
+  });
+
+  test('保留客户端默认重定向设置并允许单次请求覆盖', () async {
+    final (dio, adapter) = _client(
+      (_) => _json({}),
+      options: BaseOptions(followRedirects: false, maxRedirects: 2),
+    );
+    await dio.get<Object?>(kAnnouncementEndpoint);
+    await dio.get<Object?>(
+      kAnnouncementEndpoint,
+      options: Options(followRedirects: true, maxRedirects: 4),
+    );
+    await dio.get<Object?>(
+      kAnnouncementEndpoint,
+      options: Options(followRedirects: false, maxRedirects: 1),
+    );
+    expect(adapter.requests[0].followRedirects, isFalse);
+    expect(adapter.requests[0].maxRedirects, 2);
+    expect(adapter.requests[1].followRedirects, isTrue);
+    expect(adapter.requests[1].maxRedirects, 4);
+    expect(adapter.requests[2].followRedirects, isFalse);
+    expect(adapter.requests[2].maxRedirects, 1);
+  });
+
+  test('头像请求合并、缓存到期重取且失败不缓存', () async {
+    var now = DateTime(2026, 11, 9);
+    var fail = false;
+    final (dio, adapter) = _client(
+      (_) => fail
+          ? ResponseBody.fromString('', 503)
+          : ResponseBody.fromBytes([1], 200),
+    );
+    final avatars = ContributorAvatarLoader(dio: dio, now: () => now);
+    const url = '$kContributorsEndpoint/avatars/sample';
+    await Future.wait([avatars.load(url), avatars.load(url)]);
+    expect(adapter.requests, hasLength(1));
+    await avatars.load(url);
+    expect(adapter.requests, hasLength(1));
+    now = now.add(const Duration(hours: 1));
+    fail = true;
+    expect(await avatars.load(url), isNull);
+    fail = false;
+    expect(await avatars.load(url), [1]);
+    expect(adapter.requests, hasLength(3));
+    expect(await avatars.load('https://example.com/a.png'), isNull);
+    expect(adapter.requests, hasLength(3));
+  });
+
+  test('WakeUp POST 失败只请求一次，已取消请求不发出', () async {
+    final (dio, adapter) = _client((_) => ResponseBody.fromString('', 503));
+    final api = TimetableExportApi(dio: dio);
+    await expectLater(
+      api.generate(_snapshot),
+      throwsA(isA<TimetableExportException>()),
+    );
+    expect(adapter.requests, hasLength(1));
+    final cancel = CancelToken()..cancel();
+    await expectLater(
+      api.generate(_snapshot, cancelToken: cancel),
+      throwsA(isA<DioException>()),
+    );
+    expect(adapter.requests, hasLength(1));
+  });
+
+  test('关闭头像加载器取消自己的在途请求，不关闭借用客户端或回写缓存', () async {
+    final started = Completer<void>();
+    final body = StreamController<Uint8List>();
+    final (dio, adapter) = _client((_) {
+      started.complete();
+      return ResponseBody(body.stream, 200);
+    });
+    final avatars = ContributorAvatarLoader(dio: dio);
+    const url = '$kContributorsEndpoint/avatars/pending';
+    final pending = avatars.load(url);
+    await started.future;
+    avatars.close();
+    body.add(Uint8List.fromList([1, 2, 3]));
+    unawaited(body.close());
+    expect(await pending, isNull);
+    expect(await avatars.load(url), isNull);
+    expect(adapter.closed, isFalse);
+    expect(adapter.requests, hasLength(1));
+  });
+
+  test('图片解码失败驱逐后可以重新获取；超大响应不缓存', () async {
+    var oversized = false;
+    final (dio, adapter) = _client(
+      (_) => ResponseBody.fromBytes(
+        oversized ? Uint8List(2 * 1024 * 1024 + 1) : [1, 2, 3],
+        200,
+      ),
+    );
+    final avatars = ContributorAvatarLoader(dio: dio);
+    const url = '$kContributorsEndpoint/avatars/decode-failure';
+    await avatars.load(url);
+    avatars.evict(url);
+    await avatars.load(url);
+    expect(adapter.requests, hasLength(2));
+    avatars.evict(url);
+    oversized = true;
+    expect(await avatars.load(url), isNull);
+    oversized = false;
+    expect(await avatars.load(url), [1, 2, 3]);
+    expect(adapter.requests, hasLength(4));
+  });
+}

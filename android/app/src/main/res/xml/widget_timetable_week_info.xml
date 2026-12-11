@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 零点由 AlarmManager 刷新，系统每小时提供恢复更新。 -->
+<!-- 初始占 4×6 格；可缩至约 4×4，最大尺寸对应约 9×9，由 Launcher 网格进一步限制。 -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="@dimen/wg_week_min_width"
+    android:minHeight="@dimen/wg_week_min_height"
+    android:targetCellWidth="4"
+    android:targetCellHeight="6"
+    android:resizeMode="horizontal|vertical"
+    android:minResizeWidth="250dp"
+    android:minResizeHeight="250dp"
+    android:maxResizeWidth="900dp"
+    android:maxResizeHeight="1000dp"
+    android:updatePeriodMillis="3600000"
+    android:initialLayout="@layout/widget_timetable_week"
+    android:previewLayout="@layout/widget_timetable_week_preview"
+    android:previewImage="@drawable/wg_week_picker_preview"
+    android:description="@string/wg_week_description"
+    android:widgetCategory="home_screen"/>

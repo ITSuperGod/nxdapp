@@ -1,0 +1,151 @@
+# 新增一个小程序
+
+小程序有两条接入路线：原生 Flutter（体验统一、可做离线缓存）和 H5（任意 Web 技术栈，用通用 WebView 承载）。
+
+动手前建议先阅读 [架构说明](architecture.md#appmanifest-与注册表)，工具箱宫格、工具箱卡片和全屏详情页都由 `AppManifest` 声明，在注册表加一行就能接进去。
+
+## 方式一：最小原生小程序
+
+最小形态只需要两个文件，加上注册表一行登记。
+
+1. 新建页面 `lib/mini_apps/<name>/<name>_page.dart`：
+
+```dart
+import 'package:flutter/material.dart';
+
+class MyPage extends StatelessWidget {
+  const MyPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('我的小程序')),
+      body: const Center(child: Text('建设中')),
+    );
+  }
+}
+```
+
+2. 新建 manifest `lib/mini_apps/<name>/<name>_manifest.dart`：
+
+```dart
+import 'package:flutter/material.dart';
+
+import '../../core/app_manifest.dart';
+import 'my_page.dart';
+
+/// 我的小程序的注册信息。
+const myManifest = AppManifest(
+  id: 'my-app',                    // 全注册表唯一，对应 /apps/my-app
+  label: '我的小程序',              // 宫格文字，不要与已有小程序重名
+  color: Color(0xFF0082EF),        // 图标底色
+  glyph: '我',                      // 底色上的单字；也可用 iconWidget 或 icon
+  entry: _myEntry,
+);
+
+// 用私有顶层函数包一层，保证 AppManifest 可以是 const。
+Widget _myEntry(BuildContext context) => const MyPage();
+```
+
+图标优先级从高到低为 `iconWidget`、`glyph`、`icon`。如果需要监听门户绑定或解绑事件，可以传入 `onPortalBindingChanged`。
+
+3. 在 `lib/mini_apps/registry.dart` 登记：
+
+```dart
+final appRegistry = AppRegistry([
+  // ...现有小程序
+  myManifest,
+]);
+```
+
+工具箱宫格就会多出一个图标。
+
+## 方式二：带网络请求和缓存的完整结构
+
+可以参考 `lib/mini_apps/electricity/` 或 `lib/mini_apps/free_classroom/`，按职责拆文件：
+
+| 顺序 | 文件 | 职责 |
+|---|---|---|
+| 1 | `<name>_models.dart` | 纯数据类和 `fromJson` / `toJson`，不依赖 Flutter |
+| 2 | `<name>_api.dart` | `class XxxApi`，全 `static`，发请求、解析响应、抛 `PortalException` |
+| 3 | `<name>_store.dart` | `class XxxStore`，全 `static`，本地 JSON 缓存 |
+| 4 | `<name>_controller.dart` | `ChangeNotifier` 单例 + 幂等 `ensureStarted()`，串起 Store 和 Api |
+| 5 | `<name>_page.dart` | 详情页，用 `ListenableBuilder` 订阅 Controller |
+| 6 | `<name>_manifest.dart` | `AppManifest` 常量 |
+| 7 | `registry.dart` | 登记一行 |
+
+Controller 的常见写法：
+
+```dart
+class MyController extends ChangeNotifier {
+  MyController._();
+  static final MyController instance = MyController._();
+
+  bool _started = false;
+  Future<void>? _starting;
+
+  /// 幂等启动，重复调用合流到同一次流程。
+  Future<void> ensureStarted() {
+    if (_started) return _starting ?? Future.value();
+    _started = true;
+    return _starting = _start();
+  }
+}
+```
+
+Store 的所有读写都要 `try/catch` 退化成没有存储，否则在没有平台通道的 widget 测试环境中会失败。
+
+## 方式三：H5 小程序
+
+通用承载页是 `lib/mini_apps/web/mini_web_view_page.dart`，可参考已上线的 `lib/mini_apps/chaoxing_work/`（学习通作业）。遇到问题欢迎提 Issue。
+
+在 `AppManifest` 里把 `entry` 换成 `url` 即可：
+
+```dart
+const demoWebManifest = AppManifest(
+  id: 'demo-web',
+  label: '网页示例',
+  color: Color(0xFF8B5CF6),
+  glyph: '网',
+  url: 'https://example.com',
+  // requiresPortal: true, // 需要门户登录态时打开
+  // useCampusVpn: true, // 网页只能在校园网内访问时打开
+);
+```
+
+目前只支持 `url`、`label`、`requiresPortal`、`useCampusVpn`（设为 `true` 时网页经内置校园 VPN 访问网络，含第三方资源；VPN 不可用时显示错误页和「重试」，见 [架构说明 § WebView 与校园 VPN](architecture.md#webview-与校园-vpn)）、`showAppBar`（设为 `false` 时不显示顶栏）和 `backNavigatesWebHistory`（默认系统返回先回退网页历史、再退出小程序；设为 `false` 时返回直接退出小程序），没有自定义 UA、JS 注入白名单或 Native Bridge。
+
+## 方式四：工具箱卡片
+
+在 manifest 中填好 `studyCard` 并在 `registry.dart` 登记即可，不需要改工具箱页或路由表：
+
+- 有详情页时（如 `lib/mini_apps/score/score_manifest.dart`）用普通 `AppManifest`，不想出现在工具箱宫格就设 `showInHomeGrid: false`。卡片内用 `AppNavigation.push(context, '/apps/scores')` 进详情。
+- 只有卡片、没有详情页时（如 `student_info`、`academic`）用 `AppManifest.cardOnly(...)`，不用补占位页。
+
+`order` 越小越靠前（现有五张卡依次为 10、20、30、40、50），同值按 `id` 排序。卡片挂载时自行调用 Controller 的 `ensureStarted()`；下拉刷新由壳并发调用全部 `onRefresh`，单项报错不会影响其他卡片。
+
+## 使用统一门户登录态
+
+需要登录的校内接口直接走 `PortalSession`，不要自己写登录流程（细节见 [统一门户登录](portal-auth.md)）：
+
+```dart
+final response = await PortalSession.instance.request(
+  PortalServices.jwxt,
+  (http) => http.get(Uri.parse('https://${CampusHosts.jwxt}/...')),
+);
+```
+
+- 校内主机名从 `CampusHosts` 派生，不要硬编码域名。
+- `request()` 的回调在会话失效重登后可能执行两次，不要在里面放有副作用的逻辑。
+- H5 小程序打开 `requiresPortal: true` 后，承载页会先把会话 Cookie 灌进 WebView 再加载页面。
+- 业务层按 `PortalNetworkError`、`PortalCredentialError`、`PortalLoginError` 区分错误，避免将网络故障误报为凭据失效。
+
+## 提交前自查
+
+- [ ] `id` 在注册表里唯一（含 `cardOnly` 模块），`label` 不与已有小程序重名
+- [ ] 普通 manifest 的 `entry` 和 `url` 恰好提供一个；纯卡片模块用 `AppManifest.cardOnly`
+- [ ] `lib/mini_apps/<name>/` 没有 import `lib/shell/` 或兄弟小程序
+- [ ] 页面内跳转用 `AppNavigation.push(context, '/apps/<id>')`
+- [ ] Store 读写都有 `try/catch` 兜底
+- [ ] 取色使用 `AppPalette.of(context)`，适配深浅色模式
+- [ ] 解析和业务逻辑已补单元测试

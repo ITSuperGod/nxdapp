@@ -1,0 +1,226 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:launcher="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <!-- 固定的 Office 引擎版本兼容应用的 Android 7.0 安装下限。 -->
+    <uses-sdk tools:overrideLibrary="app.opendocument.core" />
+    <!-- H5 小程序（WebView）联网；debug 模板自带，release 必须显式声明 -->
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- 校园地图 GPS 定位 -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+    <!-- 日程语音输入：系统语音识别需要麦克风 -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <!-- 课表上课提醒：通知（Android 13+ 运行时权限）、精确闹钟、开机后重排 -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- 应用更新：用户主动下载时运行前台服务，安装仍由系统要求用户确认。 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32"/>
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM"/>
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <!-- 后台保活引导：直接弹出「忽略电池优化」请求 -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
+    <application
+        android:label="星历"
+        android:name="${applicationName}"
+        android:enableOnBackInvokedCallback="true"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:icon="@mipmap/ic_launcher">
+        <provider
+            android:name=".BulletinAttachmentFileProvider"
+            android:authorities="${applicationId}.bulletin_attachments"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/bulletin_attachment_paths"/>
+        </provider>
+        <service android:name=".AppUpdateService" android:exported="false" android:foregroundServiceType="dataSync"/>
+        <service
+            android:name=".BulletinWordHtmlService"
+            android:exported="false"
+            android:process=":bulletin_word" />
+        <receiver android:name=".AppUpdateActionReceiver" android:exported="false"/>
+        <receiver android:name=".AppUpdateInstallReceiver" android:exported="false"/>
+        <receiver android:name=".NextDayReminderReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <action android:name="android.intent.action.TIME_SET"/>
+                <action android:name="android.intent.action.TIMEZONE_CHANGED"/>
+                <action android:name="android.intent.action.DATE_CHANGED"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED"/>
+            </intent-filter>
+        </receiver>
+        <!-- 通知、小组件和更新等显式入口始终指向 MainActivity；桌面启动入口由下面的 alias 提供。 -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:theme="@style/LaunchTheme"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
+            android:hardwareAccelerated="true"
+            android:windowSoftInputMode="adjustResize">
+            <!-- Specifies an Android theme to apply to this Activity as soon as
+                 the Android process has started. This theme is visible to the user
+                 while the Flutter UI initializes. After that, this theme continues
+                 to determine the Window background behind the Flutter UI. -->
+            <meta-data
+              android:name="io.flutter.embedding.android.NormalTheme"
+              android:resource="@style/NormalTheme"
+              />
+            <meta-data android:name="flutter_deeplinking_enabled" android:value="false"/>
+        </activity>
+        <!-- 三种可选桌面图标。class 名固定使用 namespace，debug 包的 ComponentName 包名由原生代码从 packageName 读取。
+             launcher 与 android 指向相同的 Android 命名空间；非默认图标使用 launcher:icon，
+             避免 flutter_launcher_icons 重新生成默认图标时批量替换所有 android:icon。 -->
+        <activity-alias
+            android:name="dev.duohuo.nuist_sta_app.DefaultIcon"
+            android:targetActivity="dev.duohuo.nuist_sta_app.MainActivity"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:roundIcon="@mipmap/ic_launcher"
+            android:label="星历">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+            <meta-data android:name="flutter_deeplinking_enabled" android:value="false"/>
+        </activity-alias>
+        <activity-alias
+            android:name="dev.duohuo.nuist_sta_app.AltIcon"
+            android:targetActivity="dev.duohuo.nuist_sta_app.MainActivity"
+            android:enabled="false"
+            android:exported="true"
+            launcher:icon="@mipmap/ic_launcher_alt"
+            android:roundIcon="@mipmap/ic_launcher_alt"
+            android:label="星历">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+            <meta-data android:name="flutter_deeplinking_enabled" android:value="false"/>
+        </activity-alias>
+        <activity-alias
+            android:name="dev.duohuo.nuist_sta_app.MascotIcon"
+            android:targetActivity="dev.duohuo.nuist_sta_app.MainActivity"
+            android:enabled="false"
+            android:exported="true"
+            launcher:icon="@mipmap/ic_launcher_mascot"
+            android:roundIcon="@mipmap/ic_launcher_mascot"
+            android:label="星历">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+            <meta-data android:name="flutter_deeplinking_enabled" android:value="false"/>
+        </activity-alias>
+        <activity-alias
+            android:name="dev.duohuo.nuist_sta_app.MascotColorIcon"
+            android:targetActivity="dev.duohuo.nuist_sta_app.MainActivity"
+            android:enabled="false"
+            android:exported="true"
+            launcher:icon="@mipmap/ic_launcher_mascot_color"
+            android:roundIcon="@mipmap/ic_launcher_mascot_color"
+            android:label="星历">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+            <meta-data android:name="flutter_deeplinking_enabled" android:value="false"/>
+        </activity-alias>
+        <!-- 自定义桌面快捷方式的固定回调；只由应用自身 PendingIntent 触发。 -->
+        <receiver android:name=".AppIconShortcutReceiver" android:exported="false"/>
+        <!-- 课表上课提醒 -->
+        <receiver android:name=".ReminderReceiver" android:exported="false"/>
+        <receiver android:name=".NotifySystemEventReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+                <action android:name="android.intent.action.TIME_SET"/>
+                <action android:name="android.intent.action.TIMEZONE_CHANGED"/>
+                <action android:name="android.intent.action.DATE_CHANGED"/>
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED"/>
+            </intent-filter>
+        </receiver>
+        <!-- 桌面小组件 4×2 今日课表 -->
+        <receiver
+            android:name=".TimetableWidgetProvider"
+            android:exported="true"
+            android:label="@string/wg_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_timetable_info"/>
+        </receiver>
+        <!-- Glance 2×2 当前/下一节，保留已固定小组件的组件标识。 -->
+        <receiver
+            android:name=".TimetableWidget2x2Provider"
+            android:exported="true"
+            android:label="@string/wg_2x2_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_timetable_2x2_info"/>
+        </receiver>
+        <!-- 4×6 当周课表共用刷新广播，翻周只更新当前实例。 -->
+        <receiver
+            android:name=".TimetableWeekWidgetProvider"
+            android:exported="true"
+            android:label="@string/wg_week_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_timetable_week_info"/>
+        </receiver>
+        <receiver android:name=".TimetableWeekWidgetFlipReceiver" android:exported="false"/>
+        <!-- Don't delete the meta-data below.
+             This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
+        <meta-data
+            android:name="flutterEmbedding"
+            android:value="2" />
+    </application>
+    <!-- Required to query activities that can process text, see:
+         https://developer.android.com/training/package-visibility and
+         https://developer.android.com/reference/android/content/Intent#ACTION_PROCESS_TEXT.
+
+         In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
+    <queries>
+        <!-- 系统照片选择器和文档选择器需要可见，才能判断图片选择入口是否可用。 -->
+        <intent>
+            <action android:name="android.provider.action.PICK_IMAGES"/>
+            <data android:mimeType="image/*"/>
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.OPEN_DOCUMENT"/>
+            <category android:name="android.intent.category.OPENABLE"/>
+            <data android:mimeType="image/*"/>
+        </intent>
+        <!-- 小组件添加按当前默认桌面分流，避免第三方桌面被手机品牌限制。 -->
+        <intent>
+            <action android:name="android.intent.action.MAIN"/>
+            <category android:name="android.intent.category.HOME"/>
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.PROCESS_TEXT"/>
+            <data android:mimeType="text/plain"/>
+        </intent>
+        <!-- 检测已安装的公告附件打开应用。 -->
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="content" android:mimeType="*/*"/>
+        </intent>
+        <!-- Android 11+ 需要声明可见性才能检测系统语音识别服务。 -->
+        <intent>
+            <action android:name="android.speech.RecognitionService"/>
+        </intent>
+    </queries>
+</manifest>

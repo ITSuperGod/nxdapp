@@ -1,0 +1,422 @@
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_miuix/miuix.dart';
+
+import '../../../core/auth/cas_session.dart';
+import '../../../core/auth/nuist_login.dart';
+import '../../../core/auth/portal_credentials.dart';
+import '../../../core/auth/portal_exceptions.dart';
+import '../../../core/auth/portal_session.dart';
+import '../../../core/colors.dart';
+import '../../../core/logging/app_log.dart';
+import '../../../core/navigation/app_navigation.dart';
+import '../../../core/ui/miuix_dialog.dart';
+import 'portal_binding_actions.dart';
+
+/// 「绑定统一门户」页：用学号、密码和图形验证码直接完成一次真实登录。
+///
+/// 登录成功后把凭据交给 [PortalBindingActions] 存进系统安全存储；之后会话失效
+/// 时后台会带着已保存的凭据自动提交，只有门户要求验证码时才再向用户要一次。
+class PortalBindPage extends StatefulWidget {
+  const PortalBindPage({super.key});
+
+  @override
+  State<PortalBindPage> createState() => _PortalBindPageState();
+}
+
+class _PortalBindPageState extends State<PortalBindPage> {
+  static final _log = AppLog.logger('shell.profile.portal_bind');
+
+  /// 验证登录时落地到的服务；只验证凭据有效，不需要真的打开业务页面。
+  static final _service = PortalServices.jwxt;
+
+  final _studentId = TextEditingController();
+  final _password = TextEditingController();
+  final _captcha = TextEditingController();
+
+  NuistLogin? _login;
+  Uint8List? _captchaImage;
+  bool _opening = true;
+  bool _submitting = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _restart();
+  }
+
+  @override
+  void dispose() {
+    _studentId.dispose();
+    _password.dispose();
+    _captcha.dispose();
+    super.dispose();
+  }
+
+  /// 新建独立会话、打开登录页并取一张验证码。
+  ///
+  /// 绑定必须用全新的 Cookie 会话：既不能复用已登录状态（否则验证不出正在
+  /// 输入的账号密码），也不能把绑定的中间态写进正在使用的会话。
+  Future<void> _restart({String? notice}) async {
+    setState(() {
+      _opening = true;
+      _error = notice;
+      _captchaImage = null;
+      _login = null;
+      _captcha.clear();
+    });
+    try {
+      final http = await _log.operation(
+        'binding.client',
+        () => CasSession.instance.createBindingClient(),
+        fields: const {'stage': 'binding.client'},
+      );
+      final login = NuistLogin(http: http);
+      final landing = await login.open(
+        _service,
+        followServiceRedirects: false,
+      );
+      // 独立会话里不该有 CASTGC；真出现说明客户端被意外复用，重新来一次。
+      if (landing != null) {
+        throw const PortalLoginError(
+          '登录页状态异常，请重试',
+          code: 'binding_session_unexpected',
+          stage: 'binding.open',
+        );
+      }
+      final image = await login.fetchCaptcha();
+      if (!mounted) return;
+      setState(() {
+        _login = login;
+        _captchaImage = image;
+        _opening = false;
+      });
+    } catch (error, stackTrace) {
+      _log.warning(
+        'binding.open_failed',
+        error: error,
+        stackTrace: stackTrace,
+        fields: const {'stage': 'binding.open'},
+      );
+      if (!mounted) return;
+      setState(() {
+        _opening = false;
+        _error = _messageFor(error, '登录页加载失败，请重试');
+      });
+    }
+  }
+
+  Future<void> _refreshCaptcha({String? notice}) async {
+    final login = _login;
+    if (login == null) {
+      await _restart(notice: notice);
+      return;
+    }
+    try {
+      final image = await login.fetchCaptcha();
+      if (!mounted) return;
+      setState(() {
+        _captchaImage = image;
+        _error = notice;
+      });
+    } catch (error, stackTrace) {
+      _log.warning(
+        'binding.captcha_failed',
+        error: error,
+        stackTrace: stackTrace,
+        fields: const {'stage': 'binding.captcha'},
+      );
+      if (!mounted) return;
+      setState(() => _error = _messageFor(error, '验证码加载失败，请重试'));
+    }
+  }
+
+  String _messageFor(Object error, String fallback) =>
+      error is PortalException ? error.message : fallback;
+
+  Future<void> _submit() async {
+    if (_submitting) return;
+    final studentId = _studentId.text.trim();
+    final password = _password.text;
+    final code = _captcha.text.trim();
+    if (!PortalCredentials.isValidStudentId(studentId)) {
+      setState(() => _error = '请输入 6–20 位数字学号');
+      return;
+    }
+    if (password.isEmpty) {
+      setState(() => _error = '请输入统一门户密码');
+      return;
+    }
+    if (code.isEmpty) {
+      setState(() => _error = '请输入图形验证码');
+      return;
+    }
+    final login = _login;
+    if (login == null) {
+      await _restart(notice: '登录页尚未就绪，请重新输入');
+      return;
+    }
+    final credentials = PortalCredentials(
+      studentId: studentId,
+      password: password,
+      savedAt: DateTime.now(),
+    );
+    setState(() {
+      _submitting = true;
+      _error = null;
+    });
+    try {
+      final landing = await _log.operation(
+        'binding.submit',
+        () => login.submit(
+          credentials: credentials,
+          captcha: code,
+          followServiceRedirects: false,
+        ),
+        fields: const {'stage': 'binding.submit', 'secret_context': true},
+      );
+      if (!mounted) return;
+      if (landing.isEmpty) {
+        throw const PortalLoginError(
+          '登录未完成，请重试',
+          code: 'binding_landing_missing',
+          stage: 'binding.submit',
+        );
+      }
+      await _log.operation(
+        'binding.save',
+        () => PortalBindingActions.instance.bind(credentials),
+        fields: const {'stage': 'binding.save', 'secret_context': true},
+      );
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      await showMiuixInfoDialog(
+        context,
+        title: '绑定成功',
+        message: '已把学号 $studentId 的登录凭据保存到本机安全存储。',
+        confirmLabel: '完成',
+        dismissible: false,
+      );
+      if (mounted) AppNavigation.pop(context, true);
+    } on PortalCaptchaError catch (error) {
+      // 失败页已经下发了新的 execution 和盐，换一张图就能继续。
+      _log.info(
+        'binding.captcha_rejected',
+        fields: const {'stage': 'binding.submit'},
+      );
+      if (!mounted) return;
+      setState(() {
+        _submitting = false;
+        _error = error.message;
+      });
+      await _refreshCaptcha(notice: error.message);
+    } on PortalCredentialError catch (error) {
+      _log.warning(
+        'binding.credentials_rejected',
+        fields: const {'stage': 'binding.submit'},
+      );
+      if (!mounted) return;
+      setState(() {
+        _submitting = false;
+        _error = error.message;
+      });
+    } on PortalNetworkError catch (error) {
+      _log.warning(
+        'binding.network_failed',
+        fields: const {'stage': 'binding.submit'},
+      );
+      if (!mounted) return;
+      setState(() {
+        _submitting = false;
+        _error = error.message;
+      });
+    } catch (error, stackTrace) {
+      _log.warning(
+        'binding.submit_failed',
+        error: error,
+        stackTrace: stackTrace,
+        fields: const {'stage': 'binding.submit'},
+      );
+      if (!mounted) return;
+      setState(() {
+        _submitting = false;
+        _error = '登录失败，请稍后重试';
+      });
+    }
+  }
+
+  static const _privacyHint = '凭据保存在系统安全存储中，只用于登录学校系统，不会上传到社团服务器。';
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    final theme = MiuixTheme.of(context);
+    final error = _error;
+    final busy = _opening || _submitting;
+    return Scaffold(
+      appBar: AppBar(title: const Text('绑定统一门户')),
+      body: ListView(
+        padding: EdgeInsets.fromLTRB(
+          16,
+          8,
+          16,
+          16 + MediaQuery.paddingOf(context).bottom,
+        ),
+        children: [
+          Text(
+            '登录学校统一身份认证即可绑定。APP 只在本机保存学号密码，'
+            '用于会话过期后自动重新登录；只有门户要求图形验证码时才会再问你一次。',
+            style: TextStyle(fontSize: 13, height: 1.6, color: palette.hint),
+          ),
+          const SizedBox(height: 12),
+          Material(
+            color: palette.surface,
+            borderRadius: BorderRadius.circular(12),
+            clipBehavior: Clip.antiAlias,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  MiuixTextField(
+                    controller: _studentId,
+                    singleLine: true,
+                    keyboardType: TextInputType.number,
+                    label: '学号',
+                    onChanged: (_) {
+                      if (_error != null) setState(() => _error = null);
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  MiuixTextField(
+                    controller: _password,
+                    singleLine: true,
+                    obscureText: true,
+                    label: '统一门户密码',
+                    onChanged: (_) {
+                      if (_error != null) setState(() => _error = null);
+                    },
+                    onSubmitted: (_) => _submit(),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(
+                        child: MiuixTextField(
+                          controller: _captcha,
+                          singleLine: true,
+                          label: '图形验证码',
+                          onChanged: (_) {
+                            if (_error != null) setState(() => _error = null);
+                          },
+                          onSubmitted: (_) => _submit(),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      _CaptchaImage(
+                        image: _captchaImage,
+                        loading: _opening,
+                        onTap: busy ? null : _refreshCaptcha,
+                      ),
+                    ],
+                  ),
+                  if (error != null) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      error,
+                      style: theme.textStyles.body2.copyWith(
+                        color: theme.colors.error,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 16),
+                  MiuixButton(
+                    enabled: !busy,
+                    onPressed: _submit,
+                    child: Text(_submitting ? '正在登录…' : '登录并绑定'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            _privacyHint,
+            style: TextStyle(fontSize: 12, color: palette.hint, height: 1.5),
+          ),
+          if (_opening)
+            Padding(
+              padding: const EdgeInsets.only(top: 16),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const SizedBox.square(
+                    dimension: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    '正在打开统一身份认证…',
+                    style: TextStyle(fontSize: 12, color: palette.hint),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 验证码图片；点击换一张，未加载完成时显示占位。
+class _CaptchaImage extends StatelessWidget {
+  const _CaptchaImage({
+    required this.image,
+    required this.loading,
+    required this.onTap,
+  });
+
+  final Uint8List? image;
+  final bool loading;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    final image = this.image;
+    return Tooltip(
+      message: '换一张',
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(8),
+        child: Container(
+          width: 104,
+          height: 44,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: palette.surface,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: palette.rowDivider),
+          ),
+          child: loading
+              ? const SizedBox.square(
+                  dimension: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : image == null
+              ? const Icon(Icons.refresh, size: 20)
+              : Image.memory(
+                  image,
+                  width: 96,
+                  height: 40,
+                  fit: BoxFit.fill,
+                  gaplessPlayback: true,
+                ),
+        ),
+      ),
+    );
+  }
+}
