@@ -1,0 +1,41 @@
+name: Generate launcher icons
+
+# 临时工作流：用官方工具生成图标，供本地同步 android/app/src/main/res 后删除。
+on:
+  push:
+    paths:
+      - '.github/workflows/gen-icons.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  icons:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.4'
+          channel: stable
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Generate icons
+        run: dart run flutter_launcher_icons
+
+      - name: Show changed files
+        run: git status --short android/app/src/main/res
+
+      - name: Upload generated resources
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-res
+          path: android/app/src/main/res
+          retention-days: 3
+          if-no-files-found: error
