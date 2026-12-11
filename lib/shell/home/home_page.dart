@@ -10,9 +10,9 @@ import '../../mini_apps/calendar/calendar_models.dart';
 import 'calendar_ai_sheet.dart';
 import 'calendar_event_editor_sheet.dart';
 import 'calendar_library_sheet.dart';
-import 'month_calendar.dart';
+import 'collapsing_calendar.dart';
 
-/// 首页：日程。整月日历 + 当天日程/待办列表。
+/// 首页：日程。可折叠整月日历 + 当天日程/待办列表。
 class HomePage extends StatefulWidget {
   const HomePage({super.key, this.registry});
 
@@ -25,6 +25,7 @@ class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage> {
   final CalendarController _calendar = CalendarController.instance;
   final ScrollController _listController = ScrollController();
+  bool _calendarCollapsed = false;
 
   @override
   void initState() {
@@ -221,13 +222,17 @@ class _HomePageState extends State<HomePage> {
           }
           return LayoutBuilder(
             builder: (context, constraints) {
-              final calendarHeight = (constraints.maxHeight * 0.58)
-                  .clamp(264.0, 384.0)
+              final expandedHeight = (constraints.maxHeight * 0.52)
+                  .clamp(300.0, 400.0)
                   .toDouble();
               return Column(
                 children: [
-                  MonthCalendar(
-                    height: calendarHeight,
+                  CollapsingCalendar(
+                    expandedHeight: expandedHeight,
+                    collapsed: _calendarCollapsed,
+                    onToggle: () => setState(
+                      () => _calendarCollapsed = !_calendarCollapsed,
+                    ),
                     selectedDate: _calendar.selectedDate,
                     month: _calendar.visibleMonth,
                     countFor: _calendar.countFor,
@@ -235,7 +240,12 @@ class _HomePageState extends State<HomePage> {
                     onSelectDate: _selectDate,
                     onMonthChanged: _calendar.showMonth,
                   ),
-                  Expanded(child: _buildList(context)),
+                  Expanded(
+                    child: NotificationListener<ScrollNotification>(
+                      onNotification: _onListScroll,
+                      child: _buildList(context),
+                    ),
+                  ),
                 ],
               );
             },
@@ -243,6 +253,20 @@ class _HomePageState extends State<HomePage> {
         },
       ),
     );
+  }
+
+  /// 列表向上滑过一小段后收起日历，滑回顶部时自动展开。
+  bool _onListScroll(ScrollNotification notification) {
+    final metrics = notification.metrics;
+    if (notification.depth != 0 || metrics.axis != Axis.vertical) {
+      return false;
+    }
+    if (!_calendarCollapsed && metrics.pixels > 48) {
+      setState(() => _calendarCollapsed = true);
+    } else if (_calendarCollapsed && metrics.pixels <= 0) {
+      setState(() => _calendarCollapsed = false);
+    }
+    return false;
   }
 
   Widget _buildList(BuildContext context) {
