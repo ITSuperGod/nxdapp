@@ -12,6 +12,7 @@ import '../config/campus_config.dart';
 import 'portal_credentials.dart';
 import 'portal_exceptions.dart';
 import 'portal_http.dart';
+import 'portal_sms.dart';
 import 'safe_message.dart';
 
 /// 统一身份认证的 CAS 学号密码登录流程。
@@ -48,6 +49,24 @@ class NuistLogin {
   static const loginPath = '/authserver/login';
   static const checkNeedCaptchaPath = '/authserver/checkNeedCaptcha.htl';
   static const captchaPath = '/authserver/getCaptcha.htl';
+  static const reauthCheckPath = '/authserver/reAuthCheck/reAuthLoginView.do';
+  static const reauthSubmitPath = '/authserver/reAuthCheck/reAuthSubmit.do';
+  static const reauthDynamicCodePath =
+      '/authserver/dynamicCode/getDynamicCodeByReauth.do';
+
+  /// 学校用这些 `reAuthType` 表示「短信 / 微信 / 邮件等一次性验证码」。
+  static const _reauthCodeTypes = {'3', '4', '5', '11', '12', '13', '15'};
+
+  /// `reAuthType` 到发送验证码接口的 `authCodeTypeName` 映射。
+  static const _reauthCodeTypeNames = {
+    '3': 'reAuthDynamicCodeType',
+    '4': 'reAuthWChatDynamicCodeType',
+    '5': 'reAuthCpdailyDynamicCodeType',
+    '11': 'reAuthEmailDynamicCodeType',
+    '12': 'reAuthDingTalkDynamicCodeType',
+    '13': 'reAuthWeLinkDynamicCodeType',
+    '15': 'reAuthWeChatServiceDynamicCodeType',
+  };
 
   static const userAgent =
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:155.0) '
@@ -62,6 +81,23 @@ class NuistLogin {
   String? _salt;
   bool _followServiceRedirects = true;
 
+  /// 当前登录针对的业务服务；二次认证结束后要用它重新取票。
+  String? _service;
+
+  // 二次认证（多因子）页面的短期状态。
+  String? _reauthBase;
+  String? _reauthService;
+  String? _reauthType;
+  String? _reauthUser;
+  String? _reauthSalt;
+  String? _reauthMultifactor;
+  String? _reauthPageUrl;
+  String? _reauthPhone;
+  bool _smsSent = false;
+
+  /// 最近一次提交登录用的凭据；密码型二次认证需要重新加密提交。
+  PortalCredentials? _pendingCredentials;
+
   /// 打开登录页。返回非空表示 CAS 票根仍然有效，服务端直接把我们送到了目标
   /// 服务，不需要账号密码；返回空表示拿到登录表单，可以继续取验证码并提交。
   Future<String?> open(
@@ -74,6 +110,7 @@ class NuistLogin {
     _base = resolvedBase;
     _loginUrl = loginUrl;
     _followServiceRedirects = followServiceRedirects;
+    _service = service;
     onStage?.call('opening');
 
     final (response, landed) = await _followRedirects(
@@ -85,6 +122,16 @@ class NuistLogin {
       loginUrl,
       followServiceRedirects: followServiceRedirects,
     );
+    if (_isReauthLanding(landed)) {
+      final target = await _completeReauth(
+        response,
+        landed,
+        service,
+        followServiceRedirects,
+      );
+      onStage?.call('sso_reused');
+      return target;
+    }
     if (!landed.contains(loginPath)) {
       onStage?.call('sso_reused');
       return landed;
@@ -189,6 +236,10 @@ class NuistLogin {
     if (resolved == null) {
       throw StateError('提交登录前必须提供账号密码');
     }
+    _pendingCredentials = resolved;
+    if (followServiceRedirects != null) {
+      _followServiceRedirects = followServiceRedirects;
+    }
     final loginUrl = _loginUrl;
     final execution = _execution;
     if (loginUrl == null || execution == null) {
@@ -227,12 +278,22 @@ class NuistLogin {
     );
 
     if (PortalHttp.isRedirect(response.statusCode)) {
-      final (_, landed) = await _followRedirects(
+      final (landedResponse, landed) = await _followRedirects(
         response,
         loginUrl,
         followServiceRedirects:
             followServiceRedirects ?? _followServiceRedirects,
       );
+      if (_isReauthLanding(landed)) {
+        final target = await _completeReauth(
+          landedResponse,
+          landed,
+          _service ?? '',
+          followServiceRedirects ?? _followServiceRedirects,
+        );
+        onStage?.call('done');
+        return target;
+      }
       if (landed.contains(loginPath)) {
         throw const PortalLoginError(
           '登录后又跳回认证页，请稍后重试',
@@ -260,6 +321,282 @@ class NuistLogin {
       },
     );
     throw classifyFailure(message, statusCode: response.statusCode);
+  }
+
+  // ==================== 二次认证（多因子） ====================
+
+  /// 二次认证已经发出验证码后，用用户输入的验证码完成认证。
+  ///
+  /// 成功后返回业务服务落地地址；验证码错误会再抛一次 [PortalSmsRequired]，
+  /// 让调用方继续询问用户。
+  Future<String> submitSmsCode(String code) async {
+    if (_reauthType == null) {
+      throw StateError('当前没有等待二次认证的登录流程');
+    }
+    final trimmed = code.trim();
+    if (trimmed.isEmpty) {
+      throw PortalSmsRequired(
+        PortalSmsChallenge(phone: _reauthPhone, message: '请输入验证码'),
+      );
+    }
+    return _submitReauth(code: trimmed);
+  }
+
+  static bool _isReauthLanding(String url) =>
+      Uri.tryParse(url)?.path == reauthCheckPath;
+
+  /// 处理多因子认证页：能自动完成的直接完成，需要用户输入的抛出
+  /// [PortalSmsRequired]，让等待时间不计入网络超时。
+  Future<String> _completeReauth(
+    Response<dynamic> response,
+    String landed,
+    String service,
+    bool followServiceRedirects,
+  ) async {
+    onStage?.call('reauth_check');
+    final html = _unescapeHtml('${response.data}');
+    final type = _reauthParam(html, 'reAuthType')?.trim() ?? '';
+    final pageService = _decodeJsString(
+      _reauthParam(html, 'service') ?? service,
+    );
+    final user = _decodeJsString(_reauthParam(html, 'reAuthUserId') ?? '');
+    final salt = _decodeJsString(_reauthParam(html, 'pwdEncryptSalt') ?? '');
+    final multifactor = _decodeJsString(
+      _reauthParam(html, 'isMultifactor') ?? 'true',
+    );
+    _reauthBase = _base ?? authserverNormal;
+    _reauthService = pageService.isEmpty ? service : pageService;
+    _reauthType = type;
+    _reauthUser = user.isEmpty ? _pendingCredentials?.studentId : user;
+    _reauthSalt = salt;
+    _reauthMultifactor = multifactor;
+    _reauthPageUrl = landed;
+    _followServiceRedirects = followServiceRedirects;
+    _smsSent = false;
+    _reauthPhone = null;
+    portalLog(
+      'authentication.reauth_required',
+      fields: {
+        'details': {'reauth_type': type},
+      },
+    );
+
+    if (type.isEmpty) {
+      // 页面没有给出类型，按最普通的密码二次认证处理。
+      return _submitReauth(password: _encryptedPendingPassword());
+    }
+    if (type == '2' || type == '7') {
+      return _submitReauth(password: _encryptedPendingPassword());
+    }
+    if (_reauthCodeTypes.contains(type)) {
+      await _sendReauthCode(type);
+      throw PortalSmsRequired(PortalSmsChallenge(phone: _reauthPhone));
+    }
+    if (type == '10') {
+      throw const PortalSmsRequired(
+        PortalSmsChallenge(message: '请输入身份验证器中的 6 位动态码'),
+      );
+    }
+    throw PortalLoginError(
+      '学校要求使用其他方式完成二次认证，请在统一身份认证中改用短信验证码后重试',
+      code: 'reauth_unsupported',
+      stage: 'cas.reauth',
+      context: {'reauth_type': type},
+    );
+  }
+
+  String _encryptedPendingPassword() {
+    final resolved = _pendingCredentials ?? credentials;
+    if (resolved == null) {
+      throw const PortalLoginError(
+        '学校要求再次验证密码，请重新登录',
+        code: 'reauth_password_unavailable',
+        stage: 'cas.reauth',
+      );
+    }
+    return encryptPassword(
+      resolved.password,
+      _reauthSalt ?? '',
+      random: _random,
+    );
+  }
+
+  /// 请学校把一次性验证码发到手机/邮箱等。
+  Future<void> _sendReauthCode(String type) async {
+    if (_smsSent) return;
+    final base = _reauthBase ?? authserverNormal;
+    onStage?.call('reauth_sending');
+    final response = await http.post(
+      Uri.parse('$base$reauthDynamicCodePath'),
+      cancelToken: cancelToken,
+      data: {
+        'userName': _reauthUser ?? '',
+        'authCodeTypeName':
+            _reauthCodeTypeNames[type] ?? 'reAuthDynamicCodeType',
+      },
+      headers: {
+        'Accept': 'application/json, text/plain, */*',
+        'Origin': _httpOrigin(base),
+        'Referer': ?_reauthPageUrl,
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+      contentType: Headers.formUrlEncodedContentType,
+    );
+    final body = _tryDecodeJson(response.data);
+    final result = body is Map ? '${body['res'] ?? ''}' : '';
+    final rawMessage = body is Map
+        ? '${body['returnMessage'] ?? ''}'.trim()
+        : '';
+    _smsSent = true;
+    _reauthPhone = body is Map ? _safePhone('${body['mobile'] ?? ''}') : null;
+    portalLog(
+      'authentication.reauth_code_sent',
+      fields: {'outcome': result.isEmpty ? 'unknown' : result},
+    );
+    const accepted = {
+      'success',
+      'wechat_success',
+      'cpdaily_success',
+      'other_success',
+      'code_time_fail',
+    };
+    if (!accepted.contains(result)) {
+      throw PortalLoginError(
+        isSafeUserMessage(rawMessage, maxLength: 60)
+            ? rawMessage
+            : '验证码发送失败，请稍后重试',
+        code: 'reauth_send_rejected',
+        stage: 'cas.reauth',
+      );
+    }
+  }
+
+  Future<String> _submitReauth({String password = '', String? code}) async {
+    final base = _reauthBase ?? authserverNormal;
+    final type = _reauthType ?? '';
+    onStage?.call('reauth_submitting');
+    final response = await http.post(
+      Uri.parse('$base$reauthSubmitPath'),
+      cancelToken: cancelToken,
+      data: {
+        'service': _reauthService ?? _service ?? '',
+        'reAuthType': type,
+        'isMultifactor': _reauthMultifactor ?? 'true',
+        'password': password,
+        'dynamicCode': code != null && type != '10' ? code : '',
+        'uuid': '',
+        'answer1': '',
+        'answer2': '',
+        'otpCode': type == '10' ? (code ?? '') : '',
+        // 信任当前设备，避免每次后台重登都要用户再输一次验证码。
+        'skipTmpReAuth': 'true',
+      },
+      headers: {
+        'Accept': 'application/json, text/plain, */*',
+        'Origin': _httpOrigin(base),
+        'Referer': ?_reauthPageUrl,
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+      contentType: Headers.formUrlEncodedContentType,
+    );
+    final body = _tryDecodeJson(response.data);
+    final result = body is Map ? '${body['code'] ?? ''}' : '';
+    if (result == 'reAuth_failed' || result == 'reAuth_unauthorized') {
+      final raw = body is Map ? '${body['msg'] ?? ''}'.trim() : '';
+      portalLog('authentication.reauth_rejected', fields: {'outcome': result});
+      if (code != null) {
+        throw PortalSmsRequired(
+          PortalSmsChallenge(
+            phone: _reauthPhone,
+            message: isSafeUserMessage(raw, maxLength: 60)
+                ? raw
+                : '验证码错误，请重新输入',
+          ),
+        );
+      }
+      throw PortalCredentialError(
+        isSafeUserMessage(raw, maxLength: 60) ? raw : '密码错误，请重新登录',
+        code: 'reauth_password_rejected',
+        stage: 'cas.reauth',
+      );
+    }
+    portalLog(
+      'authentication.reauth_passed',
+      fields: {'outcome': result.isEmpty ? 'unknown' : result},
+    );
+    return _finishReauth();
+  }
+
+  /// 二次认证通过后重新访问登录入口，取得业务服务票据。
+  Future<String> _finishReauth() async {
+    final base = _reauthBase ?? _base ?? authserverNormal;
+    final loginUrl = loginUrlFor(base, _reauthService ?? _service ?? '');
+    onStage?.call('reauth_ticket');
+    final (_, landed) = await _followRedirects(
+      await http.get(
+        Uri.parse(loginUrl),
+        cancelToken: cancelToken,
+        headers: {'Accept': 'text/html,application/xhtml+xml'},
+      ),
+      loginUrl,
+      followServiceRedirects: _followServiceRedirects,
+    );
+    if (_isReauthLanding(landed)) {
+      portalLog('authentication.reauth_loop', fields: {'stage': 'cas.reauth'});
+      throw const PortalLoginError(
+        '二次认证未通过，请稍后重试',
+        code: 'reauth_loop',
+        stage: 'cas.reauth',
+      );
+    }
+    if (landed.contains(loginPath)) {
+      throw const PortalLoginError(
+        '二次认证后仍未登录成功，请稍后重试',
+        code: 'reauth_returned_to_login',
+        stage: 'cas.reauth',
+      );
+    }
+    return landed;
+  }
+
+  /// 从二次认证页的 `var reAuthParams = { ... }` 里取一个字符串字段。
+  static String? _reauthParam(String html, String name) {
+    final quoted = RegExp(
+      '"${RegExp.escape(name)}"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)"',
+    );
+    final match = quoted.firstMatch(html);
+    if (match != null) return match.group(1);
+    // 少数布尔/数字字段是裸值，例如 `"isMultifactor":true`。
+    final bare = RegExp('"${RegExp.escape(name)}"\\s*:\\s*([^,}\\s]+)');
+    return bare.firstMatch(html)?.group(1);
+  }
+
+  /// 还原 JS 字符串里的 `\/`、`\uXXXX` 等转义。
+  static String _decodeJsString(String input) {
+    try {
+      return jsonDecode('"$input"') as String;
+    } catch (_) {
+      return input.replaceAll(r'\/', '/');
+    }
+  }
+
+  static Object? _tryDecodeJson(Object? data) {
+    if (data == null) return null;
+    if (data is Map || data is List) return data;
+    final text = '$data'.trim();
+    if (text.isEmpty) return null;
+    try {
+      return jsonDecode(text);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 服务端返回的号码已脱敏；只接受短小的号码样式，避免把异常文案带进弹窗。
+  static String? _safePhone(String raw) {
+    final text = raw.trim();
+    if (text.isEmpty || text.length > 24) return null;
+    return RegExp(r'^[0-9*+\- ]+$').hasMatch(text) ? text : null;
   }
 
   // ==================== 表单与加密 ====================

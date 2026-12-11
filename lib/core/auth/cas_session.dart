@@ -16,6 +16,7 @@ import 'portal_credential_store.dart';
 import 'portal_credentials.dart';
 import 'portal_exceptions.dart';
 import 'portal_http.dart';
+import 'portal_sms.dart';
 
 /// CAS 返回的业务票据地址，以及是否复用了旧 CASTGC。
 class CasAuthenticationResult {
@@ -35,15 +36,18 @@ class CasSession {
     this.createHttp,
     this.authenticationTimeout = const Duration(seconds: 40),
     Future<String?> Function(PortalCaptchaChallenge challenge)? captchaPrompt,
+    Future<String?> Function(PortalSmsChallenge challenge)? smsPrompt,
   }) : cookies = cookies ?? PortalCookieStore.instance,
        _readCredential = readCredential ?? PortalCredentialStore.read,
-       _captchaPrompt = captchaPrompt ?? PortalCaptchaGate.instance.request;
+       _captchaPrompt = captchaPrompt ?? PortalCaptchaGate.instance.request,
+       _smsPrompt = smsPrompt ?? PortalSmsGate.instance.request;
 
   static final instance = CasSession();
   final PortalCookieStore cookies;
   final Future<PortalCredentials?> Function() _readCredential;
   final Future<String?> Function(PortalCaptchaChallenge challenge)
   _captchaPrompt;
+  final Future<String?> Function(PortalSmsChallenge challenge) _smsPrompt;
   final Duration authenticationTimeout;
   final PortalHttp Function(CookieJar jar)? createHttp;
   final credentialError = ValueNotifier<PortalCredentialError?>(null);
@@ -55,6 +59,9 @@ class CasSession {
 
   /// 验证码输错后最多再问用户几次，避免无限弹窗。
   static const maxCaptchaAttempts = 3;
+
+  /// 二次验证码输错后最多再问用户几次。
+  static const maxSmsAttempts = 3;
 
   PortalHttp _http(int generation) {
     if (_clientGeneration == generation && _client != null) return _client!;
@@ -223,66 +230,92 @@ class CasSession {
           );
         }
 
-        final login = NuistLogin(
-          http: http,
-          credentials: credentials,
-          cancelToken: cancel,
-          onStage: (value) {
-            stage = 'cas.$value';
-            onStage?.call(value);
-          },
-        );
+        late final NuistLogin login;
         try {
-          final landing = await timed(
-            'cas.opening',
-            () => login.open(service, followServiceRedirects: false),
+          login = NuistLogin(
+            http: http,
+            credentials: credentials,
+            cancelToken: cancel,
+            onStage: (value) {
+              stage = 'cas.$value';
+              onStage?.call(value);
+            },
           );
-          check();
-          if (landing != null) {
-            // SSO 票根还在，服务端直接送到了目标服务。
-            credentialError.value = null;
-            return CasAuthenticationResult(
-              landingUri: Uri.parse(landing),
-              ssoReused: true,
+          try {
+            final landing = await timed(
+              'cas.opening',
+              () => login.open(service, followServiceRedirects: false),
             );
-          }
+            check();
+            if (landing != null) {
+              // SSO 票根还在，服务端直接送到了目标服务。
+              credentialError.value = null;
+              return CasAuthenticationResult(
+                landingUri: Uri.parse(landing),
+                ssoReused: true,
+              );
+            }
 
-          stage = 'cas.captcha_check';
-          String? captcha;
-          if (await timed('cas.captcha_check', login.checkNeedCaptcha)) {
-            captcha = await _askCaptcha(login, null, timed, check);
+            stage = 'cas.captcha_check';
+            String? captcha;
+            if (await timed('cas.captcha_check', login.checkNeedCaptcha)) {
+              captcha = await _askCaptcha(login, null, timed, check);
+            }
+            check();
+
+            for (var attempt = 0; ; attempt++) {
+              try {
+                final target = await timed(
+                  'cas.submitting',
+                  () => login.submit(
+                    captcha: captcha,
+                    followServiceRedirects: false,
+                  ),
+                );
+                check();
+                credentialError.value = null;
+                return CasAuthenticationResult(landingUri: Uri.parse(target));
+              } on PortalCaptchaError catch (error) {
+                if (attempt >= maxCaptchaAttempts - 1) {
+                  throw PortalLoginError(
+                    '验证码多次输入错误，请稍后再试',
+                    code: 'captcha_attempts_exceeded',
+                    stage: 'cas.submitting',
+                    cause: error,
+                  );
+                }
+                captcha = await _askCaptcha(login, error.message, timed, check);
+                check();
+              }
+            }
+          } on PortalCredentialError catch (error) {
+            check();
+            credentialError.value = error;
+            rethrow;
           }
+        } on PortalSmsRequired catch (signal) {
           check();
-
-          for (var attempt = 0; ; attempt++) {
+          var challenge = signal.challenge;
+          for (var attempt = 0; attempt < maxSmsAttempts; attempt++) {
+            final code = await _askSms(challenge, check);
+            check();
             try {
               final target = await timed(
-                'cas.submitting',
-                () => login.submit(
-                  captcha: captcha,
-                  followServiceRedirects: false,
-                ),
+                'cas.reauth',
+                () => login.submitSmsCode(code),
               );
               check();
               credentialError.value = null;
               return CasAuthenticationResult(landingUri: Uri.parse(target));
-            } on PortalCaptchaError catch (error) {
-              if (attempt >= maxCaptchaAttempts - 1) {
-                throw PortalLoginError(
-                  '验证码多次输入错误，请稍后再试',
-                  code: 'captcha_attempts_exceeded',
-                  stage: 'cas.submitting',
-                  cause: error,
-                );
-              }
-              captcha = await _askCaptcha(login, error.message, timed, check);
-              check();
+            } on PortalSmsRequired catch (next) {
+              challenge = next.challenge;
             }
           }
-        } on PortalCredentialError catch (error) {
-          check();
-          credentialError.value = error;
-          rethrow;
+          throw const PortalLoginError(
+            '二次验证码多次输入错误，请稍后再试',
+            code: 'reauth_attempts_exceeded',
+            stage: 'cas.reauth',
+          );
         }
       } finally {
         _active.remove(cancel);
@@ -317,6 +350,25 @@ class CasSession {
         '已取消验证码输入，请稍后重试',
         code: 'captcha_cancelled',
         stage: 'cas.captcha',
+      );
+    }
+    return code;
+  }
+
+  /// 二次认证需要用户输入验证码。等待输入的时间不计入网络超时。
+  Future<String> _askSms(
+    PortalSmsChallenge challenge,
+    void Function() check,
+  ) async {
+    check();
+    final text = await _smsPrompt(challenge);
+    check();
+    final code = text?.trim() ?? '';
+    if (code.isEmpty) {
+      throw const PortalLoginError(
+        '已取消二次验证，请稍后重试',
+        code: 'reauth_cancelled',
+        stage: 'cas.reauth',
       );
     }
     return code;

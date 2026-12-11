@@ -8,10 +8,12 @@ import '../../../core/auth/nuist_login.dart';
 import '../../../core/auth/portal_credentials.dart';
 import '../../../core/auth/portal_exceptions.dart';
 import '../../../core/auth/portal_session.dart';
+import '../../../core/auth/portal_sms.dart';
 import '../../../core/colors.dart';
 import '../../../core/logging/app_log.dart';
 import '../../../core/navigation/app_navigation.dart';
 import '../../../core/ui/miuix_dialog.dart';
+import '../../../core/ui/portal_sms_dialog.dart';
 import '../../../mini_apps/timetable/timetable_controller.dart';
 import 'portal_binding_actions.dart';
 
@@ -168,11 +170,7 @@ class _PortalBindPageState extends State<PortalBindPage> {
     try {
       final landing = await _log.operation(
         'binding.submit',
-        () => login.submit(
-          credentials: credentials,
-          captcha: code,
-          followServiceRedirects: false,
-        ),
+        () => _submitWithReauth(login, credentials, code),
         fields: const {'stage': 'binding.submit', 'secret_context': true},
       );
       if (!mounted) return;
@@ -236,6 +234,18 @@ class _PortalBindPageState extends State<PortalBindPage> {
         _submitting = false;
         _error = error.message;
       });
+    } on PortalLoginError catch (error, stackTrace) {
+      _log.warning(
+        'binding.login_failed',
+        error: error,
+        stackTrace: stackTrace,
+        fields: const {'stage': 'binding.submit'},
+      );
+      if (!mounted) return;
+      setState(() {
+        _submitting = false;
+        _error = error.message;
+      });
     } catch (error, stackTrace) {
       _log.warning(
         'binding.submit_failed',
@@ -248,6 +258,58 @@ class _PortalBindPageState extends State<PortalBindPage> {
         _submitting = false;
         _error = '登录失败，请稍后重试';
       });
+    }
+  }
+
+  /// 登录被学校拦到二次认证时，弹框收验证码并继续完成登录。
+  Future<String> _submitWithReauth(
+    NuistLogin login,
+    PortalCredentials credentials,
+    String captcha,
+  ) async {
+    try {
+      return await login.submit(
+        credentials: credentials,
+        captcha: captcha,
+        followServiceRedirects: false,
+      );
+    } on PortalSmsRequired catch (signal) {
+      var challenge = signal.challenge;
+      for (var attempt = 0; attempt < 3; attempt++) {
+        if (!mounted) {
+          throw const PortalLoginError(
+            '页面已关闭，请重新登录',
+            code: 'binding_sms_cancelled',
+            stage: 'binding.sms',
+          );
+        }
+        final input = await showPortalSmsDialog(context, challenge);
+        if (!mounted) {
+          throw const PortalLoginError(
+            '页面已关闭，请重新登录',
+            code: 'binding_sms_cancelled',
+            stage: 'binding.sms',
+          );
+        }
+        final code = input?.trim() ?? '';
+        if (code.isEmpty) {
+          throw const PortalLoginError(
+            '已取消二次验证，请稍后重试',
+            code: 'reauth_cancelled',
+            stage: 'binding.sms',
+          );
+        }
+        try {
+          return await login.submitSmsCode(code);
+        } on PortalSmsRequired catch (next) {
+          challenge = next.challenge;
+        }
+      }
+      throw const PortalLoginError(
+        '二次验证码多次输入错误，请稍后再试',
+        code: 'reauth_attempts_exceeded',
+        stage: 'binding.sms',
+      );
     }
   }
 

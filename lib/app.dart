@@ -10,6 +10,7 @@ import 'package:go_router/go_router.dart';
 import 'core/app_info.dart';
 import 'core/app_snack_bar.dart';
 import 'core/auth/portal_captcha.dart';
+import 'core/auth/portal_sms.dart';
 import 'core/auth/student_academic_info.dart';
 import 'core/logging/app_log.dart';
 import 'core/network/vpn_gateway.dart';
@@ -23,6 +24,7 @@ import 'core/schedule/weekly_classes.dart';
 import 'core/theme.dart';
 import 'core/theme_mode.dart';
 import 'core/ui/portal_captcha_dialog.dart';
+import 'core/ui/portal_sms_dialog.dart';
 import 'core/ui/system_bars.dart';
 import 'mini_apps/student_info/student_info_academic_source.dart';
 import 'mini_apps/timetable/timetable_calendar_source.dart';
@@ -79,6 +81,9 @@ class _XingliAppState extends State<XingliApp> with WidgetsBindingObserver {
   /// 会话过期后自动重登时，CAS 要求图形验证码就弹这个对话框。
   late final _captchaHandler = _showCaptchaDialog;
 
+  /// 学校要求短信/动态码二次认证时，弹这个对话框。
+  late final _smsHandler = _showSmsDialog;
+
   /// 上一次「已更新」提示的时间：下拉会并发刷新多个模块，同批成功只弹一次。
   DateTime? _lastUpdatedAt;
   StreamSubscription<List<ConnectivityResult>>? _networkSubscription;
@@ -131,6 +136,8 @@ class _XingliAppState extends State<XingliApp> with WidgetsBindingObserver {
     StudentAcademics.source ??= StudentInfoAcademicSource.instance;
     // 会话过期重登时 CAS 仍要图形验证码，统一由壳层弹窗询问用户。
     PortalCaptchaGate.instance.handler = _captchaHandler;
+    // 学校要求多因子二次认证时，同样由壳层收集一次性验证码。
+    PortalSmsGate.instance.handler = _smsHandler;
     AppThemeMode.instance.load();
     PrivacyConsent.openPolicy = (context) => Navigator.of(
       context,
@@ -249,6 +256,13 @@ class _XingliAppState extends State<XingliApp> with WidgetsBindingObserver {
     final context = await _rootNavigatorContext();
     if (context == null || !context.mounted) return null;
     return showPortalCaptchaDialog(context, challenge);
+  }
+
+  /// 二次认证需要用户输入一次性验证码时弹框。
+  Future<String?> _showSmsDialog(PortalSmsChallenge challenge) async {
+    final context = await _rootNavigatorContext();
+    if (context == null || !context.mounted) return null;
+    return showPortalSmsDialog(context, challenge);
   }
 
   Future<BuildContext?> _rootNavigatorContext() async {
@@ -401,6 +415,9 @@ class _XingliAppState extends State<XingliApp> with WidgetsBindingObserver {
     PrivacyConsent.openPolicy = null;
     if (PortalCaptchaGate.instance.handler == _captchaHandler) {
       PortalCaptchaGate.instance.handler = null;
+    }
+    if (PortalSmsGate.instance.handler == _smsHandler) {
+      PortalSmsGate.instance.handler = null;
     }
     _navigation.dispose();
     _router.dispose();
