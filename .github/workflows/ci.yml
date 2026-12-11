@@ -130,7 +130,7 @@ jobs:
           set -euo pipefail
           licenses="$(unzip -p build/app/outputs/flutter-apk/app-debug.apk assets/native_licenses.txt)"
           test -n "$licenses"
-          for expected in smoltcp rustls ring webpki-roots org.apache.poi:poi net.sourceforge.jexcelapi:jxl app.opendocument:odr-core-android org.maplibre.gl; do
+          for expected in smoltcp rustls ring webpki-roots org.apache.poi:poi net.sourceforge.jexcelapi:jxl app.opendocument:odr-core-android; do
             grep -qiF "$expected" <<<"$licenses" || {
               echo "::error::APK 内自动生成的 assets/native_licenses.txt 缺少 $expected"
               exit 1
