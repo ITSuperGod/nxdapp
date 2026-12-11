@@ -212,44 +212,56 @@ class _CollapsingCalendarState extends State<CollapsingCalendar> {
                           )) +
                       6) ~/
                   7;
-              return Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                  children: [
-                    for (var row = 0; row < pageRows; row++)
-                      SizedBox(
-                        height: 48,
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            for (var column = 0; column < 7; column++)
-                              Expanded(
-                                child: Padding(
-                                  padding: EdgeInsets.only(
-                                    right: column == 6 ? 0 : 4,
-                                  ),
-                                  child: _buildDay(
-                                    context,
-                                    pageStart.add(
-                                      Duration(days: row * 7 + column),
+              return LayoutBuilder(
+                builder: (context, pageConstraints) {
+                  // 正常屏幕按原版 48 高；极端窄高时收缩，避免溢出。
+                  final rowHeight = math.min(
+                    48.0,
+                    pageConstraints.maxHeight / pageRows,
+                  );
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                      children: [
+                        for (var row = 0; row < pageRows; row++)
+                          SizedBox(
+                            height: rowHeight,
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                for (var column = 0; column < 7; column++)
+                                  Expanded(
+                                    child: Padding(
+                                      padding: EdgeInsets.only(
+                                        right: column == 6 ? 0 : 4,
+                                      ),
+                                      child: _buildDay(
+                                        context,
+                                        pageStart.add(
+                                          Duration(days: row * 7 + column),
+                                        ),
+                                        inMonth:
+                                            pageStart
+                                                .add(
+                                                  Duration(
+                                                    days: row * 7 + column,
+                                                  ),
+                                                )
+                                                .month ==
+                                            pageMonth.month,
+                                        enabled:
+                                            page == _monthPage(widget.month),
+                                      ),
                                     ),
-                                    inMonth:
-                                        pageStart
-                                            .add(
-                                              Duration(days: row * 7 + column),
-                                            )
-                                            .month ==
-                                        pageMonth.month,
-                                    enabled: page == _monthPage(widget.month),
                                   ),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                  ],
-                ),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+                  );
+                },
               );
             },
           ),
