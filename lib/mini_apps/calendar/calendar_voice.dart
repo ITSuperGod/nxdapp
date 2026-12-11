@@ -81,7 +81,8 @@ class CalendarVoice {
   Stream<CalendarSpeechEvent> get events {
     final existing = _stream;
     if (existing != null) return existing;
-    final controller = StreamController<CalendarSpeechEvent>.broadcast(
+    late final StreamController<CalendarSpeechEvent> controller;
+    controller = StreamController<CalendarSpeechEvent>.broadcast(
       onListen: () {
         _subscription ??= _events
             .receiveBroadcastStream()
