@@ -329,9 +329,7 @@ void main() {
     );
     expect(tester.getBottomLeft(tabButton).dy, lessThanOrEqualTo(844 - 24));
 
-    final messenger = ScaffoldMessenger.of(
-      tester.element(find.text('工具箱')),
-    );
+    final messenger = ScaffoldMessenger.of(tester.element(find.text('工具箱')));
     messenger.showSnackBar(const SnackBar(content: Text('已更新')));
     await tester.pumpAndSettle();
     final scaffold = tester.widget<Scaffold>(

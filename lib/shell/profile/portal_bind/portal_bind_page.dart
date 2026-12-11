@@ -74,10 +74,7 @@ class _PortalBindPageState extends State<PortalBindPage> {
         fields: const {'stage': 'binding.client'},
       );
       final login = NuistLogin(http: http);
-      final landing = await login.open(
-        _service,
-        followServiceRedirects: false,
-      );
+      final landing = await login.open(_service, followServiceRedirects: false);
       // 独立会话里不该有 CASTGC；真出现说明客户端被意外复用，重新来一次。
       if (landing != null) {
         throw const PortalLoginError(

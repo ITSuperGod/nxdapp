@@ -194,10 +194,7 @@ class _HomePageState extends State<HomePage> {
           ),
         ),
         actions: [
-          TextButton(
-            onPressed: _calendar.selectToday,
-            child: const Text('今天'),
-          ),
+          TextButton(onPressed: _calendar.selectToday, child: const Text('今天')),
           IconButton(
             tooltip: '检索日程',
             onPressed: () => showCalendarLibrarySheet(context, _calendar),
@@ -207,9 +204,7 @@ class _HomePageState extends State<HomePage> {
             listenable: _calendar,
             builder: (context, _) => IconButton(
               tooltip: '更新课表与考试',
-              onPressed: _calendar.syncing
-                  ? null
-                  : () => _calendar.syncNow(),
+              onPressed: _calendar.syncing ? null : () => _calendar.syncNow(),
               icon: _calendar.syncing
                   ? const SizedBox(
                       width: 20,
@@ -271,14 +266,11 @@ class _HomePageState extends State<HomePage> {
       ),
       children: [
         if (_calendar.message case final message?)
-          _Banner(
-            message: message,
-            onClose: _calendar.clearMessage,
-          ),
+          _Banner(message: message, onClose: _calendar.clearMessage),
         _sectionHeader(
           context,
           '${_calendar.selectedDate.month}月'
-          '${_calendar.selectedDate.day}日 · 日程',
+              '${_calendar.selectedDate.day}日 · 日程',
           '${entries.length} 条',
         ),
         if (entries.isEmpty)
@@ -425,11 +417,7 @@ class _Banner extends StatelessWidget {
 }
 
 class _EntryRow extends StatelessWidget {
-  const _EntryRow({
-    required this.entry,
-    required this.onTap,
-    this.onDelete,
-  });
+  const _EntryRow({required this.entry, required this.onTap, this.onDelete});
 
   final CalendarEntry entry;
   final VoidCallback onTap;

@@ -79,13 +79,14 @@ class CalendarController extends ChangeNotifier {
       List.unmodifiable(_entriesFor(_selected));
 
   /// 当前选中日期的待办。
-  List<CalendarTodo> get selectedTodos => [
-    for (final todo in _todos)
-      if (todo.isOn(_selected)) todo,
-  ]..sort((a, b) {
-    if (a.done != b.done) return a.done ? 1 : -1;
-    return a.createdAt.compareTo(b.createdAt);
-  });
+  List<CalendarTodo> get selectedTodos =>
+      [
+        for (final todo in _todos)
+          if (todo.isOn(_selected)) todo,
+      ]..sort((a, b) {
+        if (a.done != b.done) return a.done ? 1 : -1;
+        return a.createdAt.compareTo(b.createdAt);
+      });
 
   /// 当前视图月份的所有手动日程（搜索、管理用）。
   List<CalendarEvent> get events => List.unmodifiable(_events);
@@ -204,11 +205,7 @@ class CalendarController extends ChangeNotifier {
     try {
       after = source.contentFingerprints();
     } catch (error, stackTrace) {
-      _log.warning(
-        'fingerprint.failed',
-        error: error,
-        stackTrace: stackTrace,
-      );
+      _log.warning('fingerprint.failed', error: error, stackTrace: stackTrace);
       return;
     }
     var changed = false;
@@ -254,9 +251,7 @@ class CalendarController extends ChangeNotifier {
         return;
       }
       final after = source.contentFingerprints();
-      final days = _snapshot.isEmpty
-          ? <String>{}
-          : _diffDays(_snapshot, after);
+      final days = _snapshot.isEmpty ? <String>{} : _diffDays(_snapshot, after);
       if (days.isNotEmpty) _badges.addAll(days);
       _snapshot = after;
       _stored = _stored.copyWith(
@@ -272,11 +267,7 @@ class CalendarController extends ChangeNotifier {
       }
       _refreshAll();
     } catch (error, stackTrace) {
-      _log.warning(
-        'sync.failed',
-        error: error,
-        stackTrace: stackTrace,
-      );
+      _log.warning('sync.failed', error: error, stackTrace: stackTrace);
       if (!automatic) _message = '更新失败，请稍后重试';
     } finally {
       _syncing = false;
@@ -433,10 +424,7 @@ class CalendarController extends ChangeNotifier {
   List<CalendarEvent> search(String query) {
     final keywords = query
         .trim()
-        .replaceAll(
-          RegExp('什么时候|哪一天|几号|截止|到期|结束|请问|帮我查一下|[？?啊呀呢]'),
-          '',
-        )
+        .replaceAll(RegExp('什么时候|哪一天|几号|截止|到期|结束|请问|帮我查一下|[？?啊呀呢]'), '')
         .trim()
         .split(RegExp(r'\s+'))
         .where((word) => word.isNotEmpty)
@@ -558,10 +546,7 @@ class CalendarController extends ChangeNotifier {
     _countCache.clear();
   }
 
-  Set<String> _diffDays(
-    Map<String, String> before,
-    Map<String, String> after,
-  ) {
+  Set<String> _diffDays(Map<String, String> before, Map<String, String> after) {
     final today = calendarDayKey(_clock());
     final days = <String>{};
     for (final key in {...before.keys, ...after.keys}) {

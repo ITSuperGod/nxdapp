@@ -176,9 +176,9 @@ class _AiSheetState extends State<_AiSheet> {
         );
       }
       if (mounted) {
-        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          SnackBar(content: Text('已添加 ${_drafts.length} 条日程')),
-        );
+        ScaffoldMessenger.maybeOf(
+          context,
+        )?.showSnackBar(SnackBar(content: Text('已添加 ${_drafts.length} 条日程')));
         Navigator.of(context).pop();
       }
     } on FormatException catch (error) {

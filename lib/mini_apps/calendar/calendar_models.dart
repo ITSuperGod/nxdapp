@@ -166,7 +166,8 @@ class CalendarTodo {
   Map<String, dynamic> toJson() => {
     'id': id,
     'title': title,
-    'dueDate': '${dueDate.year.toString().padLeft(4, '0')}-'
+    'dueDate':
+        '${dueDate.year.toString().padLeft(4, '0')}-'
         '${dueDate.month.toString().padLeft(2, '0')}-'
         '${dueDate.day.toString().padLeft(2, '0')}',
     'done': done,

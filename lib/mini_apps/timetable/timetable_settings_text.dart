@@ -66,9 +66,7 @@ abstract final class TtSettingsText {
       WidgetPinResult.permissionRequired => [
         (
           '打开应用权限',
-          settingsUnavailable
-              ? '系统设置 → 应用管理 → 星历。'
-              : '点击「去开启权限」，进入本应用的权限页。',
+          settingsUnavailable ? '系统设置 → 应用管理 → 星历。' : '点击「去开启权限」，进入本应用的权限页。',
         ),
         ('允许添加桌面快捷方式', '在「其他权限」中，将该权限设为允许。'),
         ('返回并重新添加', '回到本页面，再次点击「添加到桌面」。'),

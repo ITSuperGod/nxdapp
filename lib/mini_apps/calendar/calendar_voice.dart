@@ -84,27 +84,23 @@ class CalendarVoice {
     late final StreamController<CalendarSpeechEvent> controller;
     controller = StreamController<CalendarSpeechEvent>.broadcast(
       onListen: () {
-        _subscription ??= _events
-            .receiveBroadcastStream()
-            .listen(
-              (event) {
-                if (!controller.isClosed && event is Map) {
-                  controller.add(
-                    CalendarSpeechEvent(
-                      type: '${event['type'] ?? ''}',
-                      text: '${event['text'] ?? ''}',
-                    ),
-                  );
-                }
-              },
-              onError: (Object _) {
-                if (!controller.isClosed) {
-                  controller.add(
-                    const CalendarSpeechEvent(type: 'error'),
-                  );
-                }
-              },
-            );
+        _subscription ??= _events.receiveBroadcastStream().listen(
+          (event) {
+            if (!controller.isClosed && event is Map) {
+              controller.add(
+                CalendarSpeechEvent(
+                  type: '${event['type'] ?? ''}',
+                  text: '${event['text'] ?? ''}',
+                ),
+              );
+            }
+          },
+          onError: (Object _) {
+            if (!controller.isClosed) {
+              controller.add(const CalendarSpeechEvent(type: 'error'));
+            }
+          },
+        );
       },
       onCancel: () {
         _subscription?.cancel();

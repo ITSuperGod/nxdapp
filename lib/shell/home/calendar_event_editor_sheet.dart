@@ -356,7 +356,8 @@ class _EventEditorSheetState extends State<_EventEditorSheet> {
     VoidCallback? onPickTime,
   }) {
     final palette = AppPalette.of(context);
-    final date = '${value.year}-${value.month.toString().padLeft(2, '0')}-'
+    final date =
+        '${value.year}-${value.month.toString().padLeft(2, '0')}-'
         '${value.day.toString().padLeft(2, '0')}';
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
@@ -367,10 +368,7 @@ class _EventEditorSheetState extends State<_EventEditorSheet> {
             child: Text(label, style: TextStyle(color: palette.hint)),
           ),
           Expanded(
-            child: OutlinedButton(
-              onPressed: onPickDate,
-              child: Text(date),
-            ),
+            child: OutlinedButton(onPressed: onPickDate, child: Text(date)),
           ),
           if (onPickTime != null) ...[
             const SizedBox(width: 8),

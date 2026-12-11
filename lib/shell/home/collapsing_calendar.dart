@@ -183,12 +183,12 @@ class _CollapsingCalendarState extends State<CollapsingCalendar> {
               final pageStart = pageMonth.subtract(Duration(days: pageOffset));
               final pageRows =
                   ((pageOffset +
-                              DateUtils.getDaysInMonth(
-                                pageMonth.year,
-                                pageMonth.month,
-                              )) +
-                          6) ~/
-                      7;
+                          DateUtils.getDaysInMonth(
+                            pageMonth.year,
+                            pageMonth.month,
+                          )) +
+                      6) ~/
+                  7;
               return Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 child: Column(
@@ -209,7 +209,8 @@ class _CollapsingCalendarState extends State<CollapsingCalendar> {
                                   inMonth:
                                       pageStart
                                           .add(Duration(days: row * 7 + column))
-                                          .month == pageMonth.month,
+                                          .month ==
+                                      pageMonth.month,
                                   enabled: page == _monthPage(widget.month),
                                 ),
                               ),
@@ -226,10 +227,7 @@ class _CollapsingCalendarState extends State<CollapsingCalendar> {
           padding: const EdgeInsets.only(bottom: 4),
           child: Text(
             '灰 0 · 蓝 1–2 · 黄 3–4 · 橙 5+ 条日程',
-            style: TextStyle(
-              fontSize: 10,
-              color: AppPalette.of(context).hint,
-            ),
+            style: TextStyle(fontSize: 10, color: AppPalette.of(context).hint),
           ),
         ),
       ],

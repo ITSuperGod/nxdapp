@@ -105,10 +105,7 @@ class TimetableCalendarSource implements CalendarSchoolSource {
   Future<CalendarSyncOutcome> sync() async {
     await ensureReady();
     if (!_controller.portalBound) {
-      return const CalendarSyncOutcome(
-        ok: false,
-        message: '未绑定统一门户，无法更新课表与考试',
-      );
+      return const CalendarSyncOutcome(ok: false, message: '未绑定统一门户，无法更新课表与考试');
     }
     final before = contentFingerprints();
     final ok = await _controller.manualSync();

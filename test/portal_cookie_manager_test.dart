@@ -488,10 +488,7 @@ void main() {
         ),
         '图形动态码错误',
       );
-      expect(
-        NuistLogin.classifyFailure('图形动态码错误'),
-        isA<PortalCaptchaError>(),
-      );
+      expect(NuistLogin.classifyFailure('图形动态码错误'), isA<PortalCaptchaError>());
       expect(
         NuistLogin.classifyFailure('用户名或密码错误'),
         isA<PortalCredentialError>().having(
@@ -500,10 +497,7 @@ void main() {
           'credentials_rejected',
         ),
       );
-      expect(
-        NuistLogin.classifyFailure('系统繁忙，请稍后再试'),
-        isA<PortalLoginError>(),
-      );
+      expect(NuistLogin.classifyFailure('系统繁忙，请稍后再试'), isA<PortalLoginError>());
       expect(NuistLogin.parseErrorMessage(''), isNull);
     });
 

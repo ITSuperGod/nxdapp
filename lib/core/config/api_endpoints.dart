@@ -28,8 +28,7 @@ const String kCalendarAiEndpoint = 'https://rili.itbaike.cn/api.php';
 
 // 该服务要求的 Bearer 令牌；hex 编码只为避免仓库出现明文密钥，
 // 拿到源码或 APK 的人都能还原，按公开值对待。
-const String _calendarAiTokenHex =
-    '69747375706572676f646a69757368697368756169';
+const String _calendarAiTokenHex = '69747375706572676f646a69757368697368756169';
 
 /// 日程 AI 解析服务使用的 Bearer 令牌。
 final String kCalendarAiToken = String.fromCharCodes([

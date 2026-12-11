@@ -125,9 +125,8 @@ class NuistLogin {
     final resolvedCredentials = credentials ?? this.credentials;
     if (resolvedCredentials == null) return true;
     final resolvedBase = base ?? _base ?? authserverNormal;
-    final uri = Uri.parse(
-      '$resolvedBase$checkNeedCaptchaPath',
-    ).replace(queryParameters: {'username': resolvedCredentials.studentId});
+    final uri = Uri.parse('$resolvedBase$checkNeedCaptchaPath')
+        .replace(queryParameters: {'username': resolvedCredentials.studentId});
     final response = await http.get(
       uri,
       cancelToken: cancelToken,
@@ -334,16 +333,11 @@ class NuistLogin {
 
   /// 把登录失败页归类成 UI 能分别处理的异常。
   @visibleForTesting
-  static PortalException classifyFailure(
-    String? message, {
-    int? statusCode,
-  }) {
+  static PortalException classifyFailure(String? message, {int? statusCode}) {
     final text = message?.trim() ?? '';
     final safe = safeServerMessage(message);
     final context = <String, Object?>{'status_code': statusCode};
-    if (text.contains('验证码') ||
-        text.contains('动态码') ||
-        text.contains('图形')) {
+    if (text.contains('验证码') || text.contains('动态码') || text.contains('图形')) {
       return PortalCaptchaError(
         safe,
         stage: 'cas.submitting',

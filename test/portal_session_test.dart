@@ -232,10 +232,7 @@ class _Campus {
   static String _ticketUrl(String service) {
     final uri =
         Uri.tryParse(service) ?? Uri.parse('https://jwxt.test/callback');
-    return '${uri.replace(queryParameters: {
-      ...uri.queryParameters,
-      'ticket': 'synthetic-ticket',
-    })}';
+    return '${uri.replace(queryParameters: {...uri.queryParameters, 'ticket': 'synthetic-ticket'})}';
   }
 
   ResponseBody auth(RequestOptions options) {

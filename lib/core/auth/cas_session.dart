@@ -275,12 +275,7 @@ class CasSession {
                   cause: error,
                 );
               }
-              captcha = await _askCaptcha(
-                login,
-                error.message,
-                timed,
-                check,
-              );
+              captcha = await _askCaptcha(login, error.message, timed, check);
               check();
             }
           }

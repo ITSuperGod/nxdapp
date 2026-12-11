@@ -68,10 +68,7 @@ void main() {
             color: Colors.blue,
             showInHomeGrid: false,
             entry: (_) => const SizedBox.shrink(),
-            studyCard: StudyCardContribution(
-              builder: (_) => probe(),
-              order: 0,
-            ),
+            studyCard: StudyCardContribution(builder: (_) => probe(), order: 0),
           ),
         ]),
       );

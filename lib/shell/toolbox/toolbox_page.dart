@@ -77,10 +77,7 @@ class ToolboxPage extends StatelessWidget {
             ],
             if (homeCards.isNotEmpty) const SizedBox(height: 18),
             Container(
-              padding: const EdgeInsets.symmetric(
-                vertical: 16,
-                horizontal: 12,
-              ),
+              padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 12),
               decoration: BoxDecoration(
                 color: palette.surface,
                 borderRadius: BorderRadius.circular(12),

@@ -60,7 +60,8 @@ class LibraryApi {
       _suppliedExecutor ?? (_portal ?? PortalSession.instance).executor;
 
   /// 检查本机是否已绑定统一门户。
-  Future<bool> hasPortalBinding() async => await PortalCredentialStore.read() != null;
+  Future<bool> hasPortalBinding() async =>
+      await PortalCredentialStore.read() != null;
 
   /// 查询公开馆藏的一页结果。
   Future<LibraryResultPage<LibraryBook>> search(

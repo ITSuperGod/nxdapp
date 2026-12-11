@@ -101,9 +101,8 @@ class AppUpdateBridge implements UpdateDownloadBridge {
   Future<UpdateTask> getState() => _state('getState');
 
   @override
-  Future<UpdateTask> start(UpdateRelease release) => _state('startDownload', {
-    'release': release.toJson(),
-  });
+  Future<UpdateTask> start(UpdateRelease release) =>
+      _state('startDownload', {'release': release.toJson()});
 
   @override
   Future<UpdateTask> resume() => _state('resumeDownload');

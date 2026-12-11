@@ -145,7 +145,9 @@ abstract final class CalendarStore {
   });
 
   static Future<void> saveEvents(List<CalendarEvent> events) => _log.inSpan(
-    () => _write(eventsFile, {'events': [for (final e in events) e.toJson()]}),
+    () => _write(eventsFile, {
+      'events': [for (final e in events) e.toJson()],
+    }),
   );
 
   static Future<List<CalendarTodo>> readTodos() => _log.inSpan(() async {
@@ -157,7 +159,9 @@ abstract final class CalendarStore {
   });
 
   static Future<void> saveTodos(List<CalendarTodo> todos) => _log.inSpan(
-    () => _write(todosFile, {'todos': [for (final t in todos) t.toJson()]}),
+    () => _write(todosFile, {
+      'todos': [for (final t in todos) t.toJson()],
+    }),
   );
 
   static Future<CalendarStoredState> readState() => _log.inSpan(

@@ -164,10 +164,7 @@ void main() {
     final records = <Map<String, Object?>>[];
     AppLog.recordListenerForTesting = records.add;
     final bridge = FakeBridge();
-    final controller = UpdateController(
-      api: FakeApi(),
-      bridge: bridge,
-    );
+    final controller = UpdateController(api: FakeApi(), bridge: bridge);
     try {
       await controller.ensureStarted();
       await controller.check(manual: true);

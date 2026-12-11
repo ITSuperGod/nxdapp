@@ -83,20 +83,17 @@ class _AiAdapter implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
-CalendarAiClient _ai(ResponseBody Function() respond) => CalendarAiClient(
-  dio: Dio()..httpClientAdapter = _AiAdapter(respond),
-);
+CalendarAiClient _ai(ResponseBody Function() respond) =>
+    CalendarAiClient(dio: Dio()..httpClientAdapter = _AiAdapter(respond));
 
-ResponseBody _jsonBody(
-  Object body, {
-  int status = 200,
-}) => ResponseBody.fromString(
-  jsonEncode(body),
-  status,
-  headers: {
-    Headers.contentTypeHeader: ['application/json; charset=utf-8'],
-  },
-);
+ResponseBody _jsonBody(Object body, {int status = 200}) =>
+    ResponseBody.fromString(
+      jsonEncode(body),
+      status,
+      headers: {
+        Headers.contentTypeHeader: ['application/json; charset=utf-8'],
+      },
+    );
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -110,9 +107,7 @@ void main() {
   setUp(() async {
     await AppLog.resetForTesting();
     root = await Directory.systemTemp.createTemp('calendar_test_');
-    AppDirectories.overrideForTesting(
-      applicationDocuments: () async => root,
-    );
+    AppDirectories.overrideForTesting(applicationDocuments: () async => root);
     source = _FakeSource();
     CalendarSchool.source = source;
     controller = CalendarController.forTesting(clock: () => now);
@@ -199,10 +194,12 @@ void main() {
         ),
       ]..sort(CalendarEntry.compare);
 
-      expect(
-        entries.map((entry) => entry.id),
-        ['allDay', 'early-a', 'early-b', 'late'],
-      );
+      expect(entries.map((entry) => entry.id), [
+        'allDay',
+        'early-a',
+        'early-b',
+        'late',
+      ]);
       expect(calendarTimeRange(entries.first), '全天');
       expect(calendarTimeRange(entries.last), '14:00–15:00');
     });
@@ -241,10 +238,7 @@ void main() {
     test('自动同步失败不提示用户，手动同步才显示失败原因', () async {
       source
         ..successAt = null
-        ..outcome = const CalendarSyncOutcome(
-          ok: false,
-          message: '校园网未连接',
-        );
+        ..outcome = const CalendarSyncOutcome(ok: false, message: '校园网未连接');
       await controller.onAppStart();
       expect(controller.message, isNull);
 
@@ -255,9 +249,7 @@ void main() {
 
   group('变化标记', () {
     test('首次同步只建立基线，不产生 new 标记', () async {
-      source.fingerprints = {
-        'a': '2026-12-11|09:00|10:00|高等数学|明德楼',
-      };
+      source.fingerprints = {'a': '2026-12-11|09:00|10:00|高等数学|明德楼'};
       await controller.syncNow();
       expect(controller.isBadged(DateTime(2026, 12, 11)), isFalse);
     });
@@ -265,9 +257,7 @@ void main() {
     test('同步后内容变化的未来日期标记 new，点开后清除', () async {
       final today = DateTime(2026, 12, 11);
       final tomorrow = DateTime(2026, 12, 12);
-      source.fingerprints = {
-        'a': '2026-12-11|09:00|10:00|高等数学|明德楼',
-      };
+      source.fingerprints = {'a': '2026-12-11|09:00|10:00|高等数学|明德楼'};
       await controller.syncNow();
 
       source.fingerprints = {
@@ -431,9 +421,7 @@ void main() {
     });
 
     test('服务端错误状态优先展示服务端错误信息', () async {
-      final client = _ai(
-        () => _jsonBody({'error': '解析服务繁忙'}, status: 500),
-      );
+      final client = _ai(() => _jsonBody({'error': '解析服务繁忙'}, status: 500));
       addTearDown(client.close);
       await expectLater(
         client.parse('x'),
