@@ -5,19 +5,19 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:nuist_sta_app/core/auth/portal_http.dart';
-import 'package:nuist_sta_app/core/theme.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_api.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_controller.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_exam_merge.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_exam_parser.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_exams_card.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_exams_page.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_models.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_multi_models.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_schedule_event.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_schedule_store.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_store.dart';
+import 'package:xingli/core/auth/portal_http.dart';
+import 'package:xingli/core/theme.dart';
+import 'package:xingli/mini_apps/timetable/timetable_api.dart';
+import 'package:xingli/mini_apps/timetable/timetable_controller.dart';
+import 'package:xingli/mini_apps/timetable/timetable_exam_merge.dart';
+import 'package:xingli/mini_apps/timetable/timetable_exam_parser.dart';
+import 'package:xingli/mini_apps/timetable/timetable_exams_card.dart';
+import 'package:xingli/mini_apps/timetable/timetable_exams_page.dart';
+import 'package:xingli/mini_apps/timetable/timetable_models.dart';
+import 'package:xingli/mini_apps/timetable/timetable_multi_models.dart';
+import 'package:xingli/mini_apps/timetable/timetable_schedule_event.dart';
+import 'package:xingli/mini_apps/timetable/timetable_schedule_store.dart';
+import 'package:xingli/mini_apps/timetable/timetable_store.dart';
 
 Map<String, dynamic> _fixture(String name) =>
     jsonDecode(File('test/fixtures/timetable/$name').readAsStringSync())

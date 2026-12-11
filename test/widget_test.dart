@@ -1,23 +1,21 @@
 // 冒烟测试：注册表约束、日程首页、小程序跳转、底部页签与点击反馈。
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:nuist_sta_app/app.dart';
-import 'package:nuist_sta_app/core/colors.dart';
-import 'package:nuist_sta_app/core/theme_mode.dart';
-import 'package:nuist_sta_app/mini_apps/registry.dart';
-import 'package:nuist_sta_app/shell/announcement/announcement_sheet.dart';
-import 'package:nuist_sta_app/shell/home/app_grid_item.dart';
-import 'package:nuist_sta_app/shell/toolbox/toolbox_page.dart';
+import 'package:xingli/app.dart';
+import 'package:xingli/core/theme_mode.dart';
+import 'package:xingli/mini_apps/registry.dart';
+import 'package:xingli/shell/home/app_grid_item.dart';
+import 'package:xingli/shell/study/study_page.dart';
+import 'package:xingli/shell/toolbox/toolbox_page.dart';
 
 Future<void> _pumpPhone(WidgetTester tester) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = const Size(390, 844);
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
-  await tester.pumpWidget(const NuistApp());
+  await tester.pumpWidget(const XingliApp());
 }
 
 void main() {
@@ -36,7 +34,7 @@ void main() {
   testWidgets('首页日程、工具箱宫格与卡片、我的页核心入口展示', (WidgetTester tester) async {
     await _pumpPhone(tester);
 
-    expect(find.text('日程'), findsOneWidget);
+    expect(find.text('首页'), findsOneWidget);
     expect(find.text('工具箱'), findsOneWidget);
     expect(find.text('我的'), findsOneWidget);
     expect(find.byTooltip('更新课表与考试'), findsOneWidget);
@@ -45,10 +43,13 @@ void main() {
     await tester.tap(find.text('工具箱'));
     await tester.pumpAndSettle();
     expect(find.text('课表'), findsOneWidget);
-    expect(find.text('校园地图'), findsOneWidget);
     expect(find.text('空教室'), findsOneWidget);
     expect(find.text('学习通作业'), findsOneWidget);
-    expect(find.byType(AppGridItem), findsNWidgets(10));
+    expect(find.byType(AppGridItem), findsNWidgets(9));
+    expect(find.byType(StudyPage), findsNothing);
+
+    await tester.tap(find.text('学习'));
+    await tester.pumpAndSettle();
     for (final label in const ['本学期', '学业概览', '成绩查询', '双创学分', '劳动积分']) {
       expect(find.text(label), findsOneWidget);
     }
@@ -62,19 +63,18 @@ void main() {
     }
   });
 
-  testWidgets('点击校园地图或空教室进入全屏小程序页（无底部页签）', (WidgetTester tester) async {
+  testWidgets('点击空教室进入全屏小程序页（无底部页签）', (WidgetTester tester) async {
     await _pumpPhone(tester);
     await tester.tap(find.text('工具箱'));
     await tester.pumpAndSettle();
 
-    final map = find.text('校园地图');
-    await tester.ensureVisible(map);
+    final entry = find.text('空教室');
+    await tester.ensureVisible(entry);
     await tester.pumpAndSettle();
-    await tester.tap(map);
+    await tester.tap(entry);
     await tester.pumpAndSettle();
 
-    expect(find.byType(TextField), findsOneWidget);
-    expect(find.byTooltip('地图图层'), findsOneWidget);
+    expect(find.text('空教室'), findsWidgets);
     expect(find.byType(BottomNavigationBar), findsNothing);
   });
 
@@ -134,14 +134,14 @@ void main() {
     );
   });
 
-  testWidgets('深色模式下从工具箱打开图书馆并取消、完成预测性返回', (tester) async {
+  testWidgets('深色模式下从工具箱打开图书馆并返回', (tester) async {
     addTearDown(() => AppThemeMode.instance.value = ThemeMode.system);
     tester.view.physicalSize = const Size(400, 850);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     AppThemeMode.instance.value = ThemeMode.dark;
-    await tester.pumpWidget(const NuistApp());
+    await tester.pumpWidget(const XingliApp());
     await tester.tap(find.text('工具箱'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('图书馆'));
@@ -150,45 +150,16 @@ void main() {
     await tester.pumpAndSettle();
 
     final context = tester.element(find.text('馆藏查询'));
-    final route = ModalRoute.of(context)! as PageRoute;
     expect(Theme.of(context).brightness, Brightness.dark);
     expect(find.text('我的借阅'), findsOneWidget);
-    Future<void> gesture(String method, [double progress = 0]) async {
-      ByteData? response;
-      const codec = StandardMethodCodec();
-      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
-        'flutter/backgesture',
-        codec.encodeMethodCall(
-          MethodCall(method, {
-            'touchOffset': [5.0, 300.0],
-            'progress': progress,
-            'swipeEdge': 0,
-          }),
-        ),
-        (data) => response = data,
-      );
-      if (method == 'startBackGesture') {
-        expect(codec.decodeEnvelope(response!), isTrue);
-      }
-      await tester.pumpAndSettle();
-    }
 
-    await gesture('startBackGesture');
-    await gesture('updateBackGestureProgress', 0.4);
-    expect(route.animation!.value, closeTo(0.6, 0.001));
-    await gesture('cancelBackGesture');
-    expect(route.isCurrent, isTrue);
-    expect(find.text('馆藏查询'), findsOneWidget);
-    expect(find.text('工具箱'), findsNothing);
-
-    await gesture('startBackGesture');
-    await gesture('updateBackGestureProgress', 0.4);
-    await gesture('commitBackGesture');
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
     expect(find.text('馆藏查询'), findsNothing);
     expect(find.byType(ToolboxPage), findsOneWidget);
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
-  testWidgets('路由和直接推入的页面支持预测性返回及取消', (tester) async {
+  testWidgets('路由和直接推入的页面支持返回', (tester) async {
     addTearDown(() => AppThemeMode.instance.value = ThemeMode.system);
     AppThemeMode.instance.value = ThemeMode.light;
     await _pumpPhone(tester);
@@ -200,97 +171,28 @@ void main() {
     final context = tester.element(find.text('深色模式'));
     final settingsRoute = ModalRoute.of(context)! as PageRoute;
     final navigator = Navigator.of(context);
-    expect(settingsRoute.popGestureEnabled, isTrue);
     expect(settingsRoute.isCurrent, isTrue);
     final builder = Theme.of(context)
         .pageTransitionsTheme
         .builders[TargetPlatform.android];
-    expect(builder, isA<PredictiveBackPageTransitionsBuilder>());
-    expect(
-      (builder! as PredictiveBackPageTransitionsBuilder).fallbackColor,
-      AppPalette.of(context).pageBg,
-    );
-    Future<void> gesture(String method, {double progress = 0}) async {
-      ByteData? response;
-      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
-        'flutter/backgesture',
-        const StandardMethodCodec().encodeMethodCall(
-          MethodCall(method, {
-            'touchOffset': [5.0, 300.0],
-            'progress': progress,
-            'swipeEdge': 0,
-          }),
-        ),
-        (data) => response = data,
-      );
-      expect(response, isNotNull, reason: method);
-      final result = const StandardMethodCodec().decodeEnvelope(response!);
-      if (method == 'startBackGesture') {
-        expect(result, isTrue);
-        expect(navigator.userGestureInProgress, isTrue);
-      }
-      await tester.pumpAndSettle();
-    }
-
-    await gesture('startBackGesture');
-    await gesture('updateBackGestureProgress', progress: 0.4);
-    expect(navigator.userGestureInProgress, isTrue);
-    expect(settingsRoute.animation!.value, closeTo(0.6, 0.001));
-    await gesture('cancelBackGesture');
-    expect(navigator.userGestureInProgress, isFalse);
-    expect(settingsRoute.isCurrent, isTrue);
-    expect(find.text('深色模式'), findsOneWidget);
+    expect(builder, isA<FadeForwardsPageTransitionsBuilder>());
 
     final detailRoute = MaterialPageRoute<void>(
       builder: (_) => const Scaffold(body: Text('内部详情')),
     );
     navigator.push(detailRoute);
     await tester.pumpAndSettle();
-    await gesture('startBackGesture');
-    await gesture('updateBackGestureProgress', progress: 0.4);
-    expect(detailRoute.animation!.value, closeTo(0.6, 0.001));
-    await gesture('commitBackGesture');
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
     expect(find.text('内部详情'), findsNothing);
     expect(settingsRoute.isCurrent, isTrue);
 
-    await gesture('startBackGesture');
-    await gesture('updateBackGestureProgress', progress: 0.4);
-    await gesture('commitBackGesture');
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
     expect(find.text('深色模式'), findsNothing);
     expect(find.text('统一门户'), findsOneWidget);
     expect(navigator.canPop(), isFalse);
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
-
-  testWidgets('窄屏直启点击首页铃铛遮罩覆盖底栏且不触发切换', (tester) async {
-    addTearDown(() => AppThemeMode.instance.value = ThemeMode.system);
-    AppThemeMode.instance.value = ThemeMode.dark;
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(390, 844);
-    tester.view.padding = const FakeViewPadding(top: 43, bottom: 24);
-    tester.view.viewPadding = const FakeViewPadding(top: 43, bottom: 24);
-    addTearDown(tester.view.reset);
-
-    await tester.pumpWidget(const NuistApp());
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.byTooltip('公告'));
-    await tester.pumpAndSettle();
-
-    expect(find.byType(AnnouncementDialog), findsOneWidget);
-    expect(
-      tester.getSize(find.byType(ModalBarrier).last),
-      const Size(390, 844),
-    );
-    expect(find.text('工具箱').hitTestable(), findsNothing);
-
-    await tester.tapAt(tester.getCenter(find.text('工具箱')));
-    await tester.pumpAndSettle();
-
-    expect(find.byType(AnnouncementDialog), findsNothing);
-    expect(find.byTooltip('更新课表与考试'), findsOneWidget);
-    expect(find.text('本学期'), findsNothing);
-    expect(tester.takeException(), isNull);
-  });
 
   testWidgets('窄屏退场中途点击其他页签立即切换，切回原页签无残影', (tester) async {
     await _pumpPhone(tester);
@@ -302,8 +204,12 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
-    expect(find.text('日程'), findsOneWidget);
+    expect(find.text('首页'), findsOneWidget);
     await tester.tap(find.text('工具箱'));
+    await tester.pumpAndSettle();
+    expect(find.text('课表'), findsOneWidget);
+
+    await tester.tap(find.text('学习'));
     await tester.pumpAndSettle();
     expect(find.text('本学期'), findsOneWidget);
 
@@ -320,18 +226,20 @@ void main() {
     tester.view.viewPadding = const FakeViewPadding(top: 43, bottom: 24);
     addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(const NuistApp());
-    await tester.pumpAndSettle();
+    await tester.pumpWidget(const XingliApp());
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
 
     final tabButton = find.ancestor(
-      of: find.text('日程'),
+      of: find.text('首页'),
       matching: find.byType(InkWell),
     );
     expect(tester.getBottomLeft(tabButton).dy, lessThanOrEqualTo(844 - 24));
 
     final messenger = ScaffoldMessenger.of(tester.element(find.text('工具箱')));
     messenger.showSnackBar(const SnackBar(content: Text('已更新')));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
     final scaffold = tester.widget<Scaffold>(
       find.byWidgetPredicate(
         (widget) => widget is Scaffold && widget.bottomNavigationBar != null,

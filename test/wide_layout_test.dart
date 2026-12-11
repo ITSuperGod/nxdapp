@@ -2,7 +2,7 @@ import 'dart:ui' show DisplayFeature, DisplayFeatureState, DisplayFeatureType;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nuist_sta_app/core/layout/app_pane_layout.dart';
+import 'package:xingli/core/layout/app_pane_layout.dart';
 
 void main() {
   test('面板换算保留键盘与无障碍配置，根几何不受键盘避让影响', () {

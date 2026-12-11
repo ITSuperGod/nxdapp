@@ -1,4 +1,4 @@
-name: nuist_sta_app
+name: xingli
 description: "星历 App"
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
@@ -44,7 +44,6 @@ dependencies:
   asn1lib: ^1.6.9
   fl_chart: ^1.3.2
   path_provider: ^2.1.6
-  maplibre_gl: ^0.28.1
   share_plus: ^13.3.1
   file_picker: ^13.4.1
   # 课表：网络恢复后补同步。7.3.2 起依赖 dbus ^0.8，与 geolocator_linux 0.2.6 冲突。
@@ -79,10 +78,6 @@ flutter:
   uses-material-design: true
 
   assets:
-    # 图层弹层的缩略图（百度地图风格，脚本绘制，无外部版权素材）。
-    - assets/map_layers/
-    # 内置底图样式：服务器样式的打包副本，取不到服务器样式时兜底（外观一致）。
-    - assets/map/campus_style.json
     # 隐私政策页直接渲染仓库根目录的这份文件，不另存副本。
     - PRIVACY.md
     # 端上调试控制台，只在 debug 构建注入门户页面使用。

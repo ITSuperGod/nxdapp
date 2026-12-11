@@ -33,23 +33,14 @@ import 'mini_apps/timetable/timetable_notify_bridge.dart';
 import 'mini_apps/timetable/timetable_week_classes.dart';
 import 'router.dart';
 import 'shell/privacy/privacy_policy_page.dart';
-import 'shell/update/update_bridge.dart';
-import 'shell/update/update_controller.dart';
-import 'shell/update/update_dialog.dart';
 
-class NuistApp extends StatefulWidget {
-  const NuistApp({
+class XingliApp extends StatefulWidget {
+  const XingliApp({
     super.key,
-    this.updates,
-    this.updateBridge,
     this.consent,
     this.networkChanges,
     this.vpnGateway,
   });
-
-  /// 宿主与测试可注入更新状态及通知通道。
-  final UpdateController? updates;
-  final AppUpdateBridge? updateBridge;
 
   /// 隐私政策同意状态。传入时一定会在未选择时弹出同意框；默认只在真机上弹出。
   final PrivacyConsent? consent;
@@ -61,33 +52,23 @@ class NuistApp extends StatefulWidget {
   final VpnGateway? vpnGateway;
 
   @override
-  State<NuistApp> createState() => _NuistAppState();
+  State<XingliApp> createState() => _XingliAppState();
 }
 
-class _NuistAppState extends State<NuistApp> with WidgetsBindingObserver {
+class _XingliAppState extends State<XingliApp> with WidgetsBindingObserver {
   static final _log = AppLog.logger('app.lifecycle');
-  late final _updates = widget.updates ?? UpdateController.instance;
-  late final _updateBridge = widget.updateBridge ?? AppUpdateBridge.instance;
   final _navigation = AppNavigationController();
   late final String? _systemTimetableRoute = _initialTimetableRoute();
   late final GoRouter _router = buildRouter(
-    updateController: _updates,
     navigation: _navigation,
     ignorePlatformInitialRoute: _systemTimetableRoute != null,
   );
   late final _consent = widget.consent ?? PrivacyConsent.instance;
   late final _vpnGateway = widget.vpnGateway ?? VpnGateway.instance;
-  bool _openingUpdate = false;
   bool _consentPendingSet = false;
   int _timetableFocusToken = 0;
   bool get _askConsent =>
       widget.consent != null ||
-      (!kIsWeb &&
-          Platform.isAndroid &&
-          !Platform.environment.containsKey('FLUTTER_TEST'));
-
-  bool get _listenForUpdates =>
-      widget.updateBridge != null ||
       (!kIsWeb &&
           Platform.isAndroid &&
           !Platform.environment.containsKey('FLUTTER_TEST'));
@@ -155,9 +136,7 @@ class _NuistAppState extends State<NuistApp> with WidgetsBindingObserver {
       context,
       rootNavigator: true,
     ).push(AppPageRoute<void>(builder: (_) => const PrivacyPolicyPage()));
-    final deferUpdates =
-        _askConsent && _consent.value == PrivacyDecision.undecided;
-    if (deferUpdates) {
+    if (_askConsent && _consent.value == PrivacyDecision.undecided) {
       _consentPendingSet = true;
       PrivacyConsent.dialogPending.value = true;
     }
@@ -177,23 +156,6 @@ class _NuistAppState extends State<NuistApp> with WidgetsBindingObserver {
       }
       _openRoute(r);
     });
-    if (_listenForUpdates) {
-      _updateBridge.setOpenHandler(_openUpdate);
-      _updateBridge
-          .takeLaunchRequest()
-          .then((open) {
-            if (open) _openUpdate();
-          })
-          .catchError((Object error) {
-            _log.warning(
-              'update.route_failed',
-              errorKind: AppLog.errorKindFor(error),
-            );
-          });
-      if (!deferUpdates) {
-        unawaited(_updates.onLaunch());
-      }
-    }
     WidgetsBinding.instance.addObserver(this);
     SilentRefresh.updated.addListener(_onRefreshUpdated);
     if (widget.networkChanges != null ||
@@ -254,7 +216,6 @@ class _NuistAppState extends State<NuistApp> with WidgetsBindingObserver {
 
   /// 首次启动或隐私政策版本更新后，在首帧后弹出一次同意框。
   Future<void> _showConsentIfNeeded() async {
-    final hadPending = _consentPendingSet;
     try {
       await _consent.load();
       if (_consent.value != PrivacyDecision.undecided || !mounted) return;
@@ -277,9 +238,6 @@ class _NuistAppState extends State<NuistApp> with WidgetsBindingObserver {
       if (_consentPendingSet) {
         _consentPendingSet = false;
         PrivacyConsent.dialogPending.value = false;
-      }
-      if (hadPending && _listenForUpdates && mounted) {
-        unawaited(_updates.onLaunch());
       }
     }
   }
@@ -393,34 +351,6 @@ class _NuistAppState extends State<NuistApp> with WidgetsBindingObserver {
     }
   }
 
-  /// 冷启动等待任务与导航器就绪，通知和页面入口共用更新详情。
-  void _openUpdate() => unawaited(_showUpdateFromNotification());
-
-  Future<void> _showUpdateFromNotification() async {
-    if (_openingUpdate || !mounted) return;
-    _openingUpdate = true;
-    try {
-      if (_updates.initialized) {
-        await _updates.refreshTask();
-      } else {
-        await _updates.ensureStarted();
-      }
-      await WidgetsBinding.instance.endOfFrame;
-      if (!mounted) return;
-      await _navigation.gestureFinished;
-      if (!mounted) return;
-      final navigatorContext =
-          _router.routerDelegate.navigatorKey.currentContext;
-      if (navigatorContext != null && navigatorContext.mounted) {
-        await showUpdateDetails(navigatorContext, controller: _updates);
-      }
-    } catch (error, stackTrace) {
-      _log.warning('update.open_failed', error: error, stackTrace: stackTrace);
-    } finally {
-      _openingUpdate = false;
-    }
-  }
-
   /// 用户主动刷新成功后的统一轻提示。
   ///
   /// issue #31 的口径是「不展示更新过程、不展示失败，只展示更新成功」：失败与
@@ -459,7 +389,6 @@ class _NuistAppState extends State<NuistApp> with WidgetsBindingObserver {
     }
     if (state == AppLifecycleState.resumed) {
       unawaited(AppLog.collectNativeDiagnostics());
-      unawaited(_updates.onResumed());
     }
   }
 
@@ -469,9 +398,6 @@ class _NuistAppState extends State<NuistApp> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _networkSubscription?.cancel();
     _networkDebounce?.cancel();
-    if (_listenForUpdates) {
-      _updateBridge.setOpenHandler(null);
-    }
     PrivacyConsent.openPolicy = null;
     if (PortalCaptchaGate.instance.handler == _captchaHandler) {
       PortalCaptchaGate.instance.handler = null;

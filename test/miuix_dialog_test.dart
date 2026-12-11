@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nuist_sta_app/core/theme.dart';
-import 'package:nuist_sta_app/core/ui/miuix_dialog.dart';
+import 'package:xingli/core/theme.dart';
+import 'package:xingli/core/ui/miuix_dialog.dart';
 
 void main() {
   for (final dark in [false, true]) {

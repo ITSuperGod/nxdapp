@@ -5,12 +5,12 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nuist_sta_app/core/theme.dart';
-import 'package:nuist_sta_app/mini_apps/bulletin/bulletin_api.dart';
-import 'package:nuist_sta_app/mini_apps/bulletin/bulletin_attachment_preview.dart';
-import 'package:nuist_sta_app/mini_apps/bulletin/bulletin_attachment_preview_dialog.dart';
-import 'package:nuist_sta_app/mini_apps/bulletin/bulletin_detail_page.dart';
-import 'package:nuist_sta_app/mini_apps/bulletin/bulletin_models.dart';
+import 'package:xingli/core/theme.dart';
+import 'package:xingli/mini_apps/bulletin/bulletin_api.dart';
+import 'package:xingli/mini_apps/bulletin/bulletin_attachment_preview.dart';
+import 'package:xingli/mini_apps/bulletin/bulletin_attachment_preview_dialog.dart';
+import 'package:xingli/mini_apps/bulletin/bulletin_detail_page.dart';
+import 'package:xingli/mini_apps/bulletin/bulletin_models.dart';
 
 const _attachment = BulletinAttachment(
   name: '测试附件',
@@ -19,9 +19,9 @@ const _attachment = BulletinAttachment(
 final _png = base64Decode(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGMwnvn/PwAFmQLLFOU//QAAAABJRU5ErkJggg==',
 );
-const _pdfChannel = MethodChannel('dev.duohuo.nuist_sta_app/attachment_pdf');
+const _pdfChannel = MethodChannel('com.itsupergod.xingli/attachment_pdf');
 const _actionsChannel = MethodChannel(
-  'dev.duohuo.nuist_sta_app/attachment_actions',
+  'com.itsupergod.xingli/attachment_actions',
 );
 const _unsupportedMessage = '无法预览此附件';
 const _openLabel = '用其他应用打开';
@@ -285,9 +285,7 @@ void main() {
   });
 
   for (final dark in [false, true]) {
-    testWidgets('${dark ? '深色' : '浅色'}从公告详情点击附件进入预览支持 Android 预测性返回', (
-      tester,
-    ) async {
+    testWidgets('${dark ? '深色' : '浅色'}从公告详情点击附件进入预览并返回', (tester) async {
       final api = _FixtureApi(fixture('notice.txt', utf8.encode('附件里的中文内容')));
       await tester.pumpWidget(
         MaterialApp(
@@ -315,74 +313,8 @@ void main() {
               )!
               as PageRoute;
       expect(route.fullscreenDialog, isFalse);
-      expect(route.popGestureEnabled, isTrue);
 
-      ByteData? startResponse;
-      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
-        'flutter/backgesture',
-        const StandardMethodCodec().encodeMethodCall(
-          const MethodCall('startBackGesture', {
-            'touchOffset': [5.0, 300.0],
-            'progress': 0.0,
-            'swipeEdge': 0,
-          }),
-        ),
-        (data) => startResponse = data,
-      );
-      expect(
-        const StandardMethodCodec().decodeEnvelope(startResponse!),
-        isTrue,
-      );
-      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
-        'flutter/backgesture',
-        const StandardMethodCodec().encodeMethodCall(
-          const MethodCall('updateBackGestureProgress', {
-            'touchOffset': [40.0, 300.0],
-            'progress': 0.4,
-            'swipeEdge': 0,
-          }),
-        ),
-        (_) {},
-      );
-      await tester.pumpAndSettle();
-      expect(route.animation!.value, closeTo(0.6, 0.001));
-
-      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
-        'flutter/backgesture',
-        const StandardMethodCodec().encodeMethodCall(
-          const MethodCall('cancelBackGesture', {
-            'touchOffset': [5.0, 300.0],
-            'progress': 0.0,
-            'swipeEdge': 0,
-          }),
-        ),
-        (_) {},
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('附件里的中文内容'), findsOneWidget);
-
-      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
-        'flutter/backgesture',
-        const StandardMethodCodec().encodeMethodCall(
-          const MethodCall('startBackGesture', {
-            'touchOffset': [5.0, 300.0],
-            'progress': 0.0,
-            'swipeEdge': 0,
-          }),
-        ),
-        (_) {},
-      );
-      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
-        'flutter/backgesture',
-        const StandardMethodCodec().encodeMethodCall(
-          const MethodCall('commitBackGesture', {
-            'touchOffset': [80.0, 300.0],
-            'progress': 0.8,
-            'swipeEdge': 0,
-          }),
-        ),
-        (_) {},
-      );
+      await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(find.byType(BulletinAttachmentPreviewDialog), findsNothing);
       expect(find.text('公告正文'), findsOneWidget);

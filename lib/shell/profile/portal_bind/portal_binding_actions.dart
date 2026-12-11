@@ -52,9 +52,9 @@ class PortalBindingActions {
     return result;
   }
 
-  /// 注册和重新绑定共用收尾；刷新在后台完成，不阻塞成功提示。
+  /// 注册和重新绑定共用收尾；等待各模块刷新完成后再返回，便于登录页反馈同步结果。
   /// 通知发生在凭据保存且旧会话清理之后，不依赖任何页面仍然挂载。
-  Future<void> bind(PortalCredentials credentials) => _serialize(() {
+  Future<bool> bind(PortalCredentials credentials) => _serialize(() {
     var stage = 'binding.save';
     return _log.operation(
       'bind',
@@ -63,32 +63,33 @@ class PortalBindingActions {
         stage = 'binding.clear_session';
         await _clearSession(false);
         stage = 'binding.notify';
-        unawaited(
-          Future<bool>.sync(() => _notifyApps(bound: true)).then<void>(
-            (completed) {
-              if (!completed) {
+        final completed =
+            await Future<bool>.sync(() => _notifyApps(bound: true)).then(
+              (value) => value,
+              onError: (Object error, StackTrace stackTrace) {
                 _log.warning(
-                  'reload.partial_failure',
-                  fields: {
-                    'reason_code': 'binding_modules_incomplete',
-                    'outcome': 'partial_failure',
-                  },
+                  'reload.failed',
+                  error: error,
+                  stackTrace: stackTrace,
                 );
-              }
+                return false;
+              },
+            );
+        if (!completed) {
+          _log.warning(
+            'reload.partial_failure',
+            fields: {
+              'reason_code': 'binding_modules_incomplete',
+              'outcome': 'partial_failure',
             },
-            onError: (Object error, StackTrace stackTrace) {
-              _log.warning(
-                'reload.failed',
-                error: error,
-                stackTrace: stackTrace,
-              );
-            },
-          ),
-        );
+          );
+        }
+        return completed;
       },
       errorFields: (_) => {'stage': stage},
-      resultFields: (_) => {
-        'details': {'credential_saved': true, 'refresh_scheduled': true},
+      resultFields: (completed) => {
+        'outcome': completed ? 'success' : 'partial_failure',
+        'details': {'credential_saved': true, 'refresh_completed': completed},
       },
     );
   });

@@ -3,17 +3,17 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_schedule_event.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_schedule_store.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_api.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_controller.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_colors.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_date_edits.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_models.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_multi_models.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_overrides.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_store.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_sync_diff.dart';
+import 'package:xingli/mini_apps/timetable/timetable_schedule_event.dart';
+import 'package:xingli/mini_apps/timetable/timetable_schedule_store.dart';
+import 'package:xingli/mini_apps/timetable/timetable_api.dart';
+import 'package:xingli/mini_apps/timetable/timetable_controller.dart';
+import 'package:xingli/mini_apps/timetable/timetable_colors.dart';
+import 'package:xingli/mini_apps/timetable/timetable_date_edits.dart';
+import 'package:xingli/mini_apps/timetable/timetable_models.dart';
+import 'package:xingli/mini_apps/timetable/timetable_multi_models.dart';
+import 'package:xingli/mini_apps/timetable/timetable_overrides.dart';
+import 'package:xingli/mini_apps/timetable/timetable_store.dart';
+import 'package:xingli/mini_apps/timetable/timetable_sync_diff.dart';
 
 // 全部为虚构数据。
 const _settings = TimetableSettings(termCode: '2026-2027-1');

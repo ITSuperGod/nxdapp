@@ -40,7 +40,7 @@ class _BulletinAttachmentPreviewDialogState
     extends State<BulletinAttachmentPreviewDialog> {
   static final _log = AppLog.logger('bulletin.attachment');
   static const _actionsChannel = MethodChannel(
-    'dev.duohuo.nuist_sta_app/attachment_actions',
+    'com.itsupergod.xingli/attachment_actions',
   );
   static const _downloadError = '附件下载失败，请检查校园网或 VPN 后重试';
 

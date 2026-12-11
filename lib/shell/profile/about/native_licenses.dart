@@ -2,7 +2,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 /// 读取构建期自动生成的原生组件许可证清单元数据的原生通道。
-const _nativeLicensesChannel = MethodChannel('nuist/native_licenses');
+const _nativeLicensesChannel = MethodChannel(
+  'com.itsupergod.xingli/native_licenses',
+);
 
 /// 资源文件里各条目之间的分隔行。
 const _separator = '-----8<-----';

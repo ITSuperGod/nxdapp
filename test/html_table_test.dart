@@ -4,7 +4,7 @@
 
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:nuist_sta_app/core/html_table.dart';
+import 'package:xingli/core/html_table.dart';
 
 const _summaryQuery = '''
 <div class="change-module">

@@ -9,15 +9,15 @@ import 'app_page.dart';
 class AppNavigationController extends ChangeNotifier {
   AppNavigationController() {
     _rootObserver = _PaneObserver(this);
-    _branchObservers = List.generate(3, (_) => _PaneObserver(this));
+    _branchObservers = List.generate(4, (_) => _PaneObserver(this));
   }
 
   /// 全局提示使用的导航器。
   final rootNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'app-root');
 
-  /// 三个分支的导航器键在窗口尺寸变化时保持不变。
+  /// 四个分支的导航器键在窗口尺寸变化时保持不变。
   final branchNavigatorKeys = List.generate(
-    3,
+    4,
     (index) => GlobalKey<NavigatorState>(debugLabel: 'app-pane-$index'),
   );
 
@@ -104,7 +104,7 @@ class AppNavigationController extends ChangeNotifier {
     final location =
         _locations[index] ??
         router.configuration.findMatch(
-          Uri.parse(['/', '/toolbox', '/profile'][index]),
+          Uri.parse(['/', '/toolbox', '/study', '/profile'][index]),
         );
     router.restore(location);
     _rememberLocation();
@@ -175,21 +175,22 @@ class AppNavigationController extends ChangeNotifier {
       if (target >= 0) index = target;
       // 手势中可以调整矩形，但保留开始前的宽窄状态。
       // 结束后再应用收窄落点，避免学习详情退出后停留在学习根页。
-      _setVisible(wide && index != 2 ? [0, 1] : [index]);
+      _setVisible(wide && (index == 0 || index == 1) ? [0, 1] : [index]);
       return index;
-    } else if (_wide == true && !wide && index != 2) {
+    } else if (_wide == true && !wide && index != 3) {
       final detail = [
         _focusedIndex,
         _activeIndex,
         0,
         1,
-      ].where((i) => i != 2 && hasDetails(i)).firstOrNull;
+        2,
+      ].where((i) => i != 3 && hasDetails(i)).firstOrNull;
       index = detail ?? 0;
       _returnHomeAfterDetail = detail != null;
       _activateAfterFrame(index);
     } else if (!wide &&
         _returnHomeAfterDetail &&
-        index != 2 &&
+        index != 3 &&
         !hasDetails(index)) {
       index = 0;
       _returnHomeAfterDetail = false;
@@ -197,7 +198,7 @@ class AppNavigationController extends ChangeNotifier {
     }
     if (wide) _returnHomeAfterDetail = false;
     _wide = wide;
-    _setVisible(wide && index != 2 ? [0, 1] : [index]);
+    _setVisible(wide && (index == 0 || index == 1) ? [0, 1] : [index]);
     return index;
   }
 
@@ -486,12 +487,11 @@ abstract final class AppNavigation {
     final uri = Uri.parse(location);
     if (uri.hasScheme || uri.hasAuthority) return location;
     var path = uri.path;
-    for (final prefix in ['/home', '/toolbox', '/profile']) {
+    for (final prefix in ['/home', '/toolbox', '/study', '/profile']) {
       if (path.startsWith('$prefix/')) path = path.substring(prefix.length);
     }
     if (![
       '/apps/',
-      '/place/',
       '/portal-bind',
       '/settings',
       '/about',
@@ -499,7 +499,9 @@ abstract final class AppNavigation {
       return location;
     }
     return uri
-        .replace(path: '${['/home', '/toolbox', '/profile'][branch]}$path')
+        .replace(
+          path: '${['/home', '/toolbox', '/study', '/profile'][branch]}$path',
+        )
         .toString();
   }
 }

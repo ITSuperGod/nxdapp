@@ -2,13 +2,13 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nuist_sta_app/core/logging/app_log.dart';
-import 'package:nuist_sta_app/core/refresh/silent_refresh.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_controller.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_course_group.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_models.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_overrides.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_store.dart';
+import 'package:xingli/core/logging/app_log.dart';
+import 'package:xingli/core/refresh/silent_refresh.dart';
+import 'package:xingli/mini_apps/timetable/timetable_controller.dart';
+import 'package:xingli/mini_apps/timetable/timetable_course_group.dart';
+import 'package:xingli/mini_apps/timetable/timetable_models.dart';
+import 'package:xingli/mini_apps/timetable/timetable_overrides.dart';
+import 'package:xingli/mini_apps/timetable/timetable_store.dart';
 
 Course _jwxt(String id, {String weeks = '1111111111111111'}) => Course(
   id: id,

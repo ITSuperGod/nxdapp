@@ -3,8 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_api.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_models.dart';
+import 'package:xingli/mini_apps/timetable/timetable_api.dart';
+import 'package:xingli/mini_apps/timetable/timetable_models.dart';
 
 const _fx = 'test/fixtures/timetable';
 

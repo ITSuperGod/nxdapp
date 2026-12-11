@@ -7,21 +7,15 @@ import '../../core/colors.dart';
 import '../../core/navigation/app_navigation.dart';
 import '../../mini_apps/calendar/calendar_controller.dart';
 import '../../mini_apps/calendar/calendar_models.dart';
-import '../announcement/announcement_controller.dart';
-import '../announcement/announcement_overlay.dart';
-import '../update/update_controller.dart';
 import 'calendar_ai_sheet.dart';
 import 'calendar_event_editor_sheet.dart';
 import 'calendar_library_sheet.dart';
-import 'collapsing_calendar.dart';
+import 'month_calendar.dart';
 
-/// 首页：日程。折叠月历 + 当天日程/待办列表。
+/// 首页：日程。整月日历 + 当天日程/待办列表。
 class HomePage extends StatefulWidget {
-  const HomePage({super.key, this.updates, this.announcements, this.registry});
+  const HomePage({super.key, this.registry});
 
-  /// 宽屏全局通知入口与首页共用的控制器。
-  final UpdateController? updates;
-  final AnnouncementController? announcements;
   final AppRegistry? registry;
 
   @override
@@ -171,8 +165,6 @@ class _HomePageState extends State<HomePage> {
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
-    final updateController = widget.updates ?? UpdateController.instance;
-    final wide = AppNavigationScope.maybeOf(context)?.wide ?? false;
     return Scaffold(
       appBar: AppBar(
         title: ListenableBuilder(
@@ -214,11 +206,6 @@ class _HomePageState extends State<HomePage> {
                   : const Icon(Icons.sync),
             ),
           ),
-          if (!wide)
-            AnnouncementBell(
-              updates: updateController,
-              controller: widget.announcements,
-            ),
         ],
       ),
       floatingActionButton: FloatingActionButton(
@@ -226,30 +213,34 @@ class _HomePageState extends State<HomePage> {
         tooltip: '添加日程',
         child: const Icon(Icons.add),
       ),
-      body: AnnouncementOverlay(
-        controller: widget.announcements,
-        updates: updateController,
-        child: ListenableBuilder(
-          listenable: _calendar,
-          builder: (context, _) {
-            if (_calendar.loading) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            return Column(
-              children: [
-                CollapsingCalendar(
-                  selectedDate: _calendar.selectedDate,
-                  month: _calendar.visibleMonth,
-                  countFor: _calendar.countFor,
-                  isBadged: _calendar.isBadged,
-                  onSelectDate: _selectDate,
-                  onMonthChanged: _calendar.showMonth,
-                ),
-                Expanded(child: _buildList(context)),
-              ],
-            );
-          },
-        ),
+      body: ListenableBuilder(
+        listenable: _calendar,
+        builder: (context, _) {
+          if (_calendar.loading) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          return LayoutBuilder(
+            builder: (context, constraints) {
+              final calendarHeight = (constraints.maxHeight * 0.58)
+                  .clamp(264.0, 384.0)
+                  .toDouble();
+              return Column(
+                children: [
+                  MonthCalendar(
+                    height: calendarHeight,
+                    selectedDate: _calendar.selectedDate,
+                    month: _calendar.visibleMonth,
+                    countFor: _calendar.countFor,
+                    isBadged: _calendar.isBadged,
+                    onSelectDate: _selectDate,
+                    onMonthChanged: _calendar.showMonth,
+                  ),
+                  Expanded(child: _buildList(context)),
+                ],
+              );
+            },
+          );
+        },
       ),
     );
   }

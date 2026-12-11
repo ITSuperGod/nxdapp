@@ -1,18 +1,10 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-
-import '../navigation/app_navigation.dart';
 
 const double _kDefaultScrollControlDisabledMaxHeightRatio = 9.0 / 16.0;
 
 /// 显示模态底部弹层。
 ///
 /// 参数与 [showModalBottomSheet] 保持一致，内部使用 [AppModalBottomSheetRoute]。
-/// [enablePredictiveBackScale] 为 `true`（默认）时，在 Android 预测性返回推进阶段
-/// 对弹层卡片做跟手缩放反馈；设为 `false` 时不接入预测性返回手势（`startBackGesture`
-/// 返回 `false`），按普通系统返回直接关闭弹层。
 Future<T?> showAppModalBottomSheet<T>({
   required BuildContext context,
   required WidgetBuilder builder,
@@ -36,7 +28,6 @@ Future<T?> showAppModalBottomSheet<T>({
   Offset? anchorPoint,
   AnimationStyle? sheetAnimationStyle,
   bool? requestFocus,
-  bool enablePredictiveBackScale = true,
 }) {
   assert(debugCheckHasMediaQuery(context));
   assert(debugCheckHasMaterialLocalizations(context));
@@ -72,12 +63,11 @@ Future<T?> showAppModalBottomSheet<T>({
       useSafeArea: useSafeArea,
       sheetAnimationStyle: sheetAnimationStyle,
       requestFocus: requestFocus,
-      enablePredictiveBackScale: enablePredictiveBackScale,
     ),
   );
 }
 
-/// 在 [ModalBottomSheetRoute] 基础上协调 Android 预测性返回的路由。
+/// 模态底部弹层路由，统一复用 `showModalBottomSheet` 的参数与动画。
 class AppModalBottomSheetRoute<T> extends ModalBottomSheetRoute<T> {
   AppModalBottomSheetRoute({
     required super.builder,
@@ -102,138 +92,5 @@ class AppModalBottomSheetRoute<T> extends ModalBottomSheetRoute<T> {
     super.useSafeArea = false,
     super.sheetAnimationStyle,
     super.requestFocus,
-    this.enablePredictiveBackScale = true,
   });
-
-  /// 是否在预测性返回推进阶段执行卡片缩放反馈。
-  final bool enablePredictiveBackScale;
-
-  @override
-  Widget buildTransitions(
-    BuildContext context,
-    Animation<double> animation,
-    Animation<double> secondaryAnimation,
-    Widget child,
-  ) {
-    final base = super.buildTransitions(
-      context,
-      animation,
-      secondaryAnimation,
-      child,
-    );
-    if (!enablePredictiveBackScale) return base;
-    return _PredictiveBackSheetFeedback(route: this, child: base);
-  }
-}
-
-class _PredictiveBackSheetFeedback extends StatefulWidget {
-  const _PredictiveBackSheetFeedback({
-    required this.route,
-    required this.child,
-  });
-
-  final AppModalBottomSheetRoute<dynamic> route;
-  final Widget child;
-
-  @override
-  State<_PredictiveBackSheetFeedback> createState() =>
-      _PredictiveBackSheetFeedbackState();
-}
-
-class _PredictiveBackSheetFeedbackState
-    extends State<_PredictiveBackSheetFeedback>
-    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
-  late final AnimationController _progress = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 200),
-  );
-  bool _previewing = false;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addObserver(this);
-  }
-
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    _progress.dispose();
-    super.dispose();
-  }
-
-  @override
-  bool handleStartBackGesture(PredictiveBackEvent backEvent) {
-    final route = widget.route;
-    final navigator = route.navigator;
-    if (backEvent.isButtonEvent ||
-        navigator == null ||
-        !route.isCurrent ||
-        !route.isDismissible ||
-        route.popDisposition != RoutePopDisposition.pop ||
-        route.willHandlePopInternally) {
-      return false;
-    }
-    final isBackTarget =
-        AppNavigationScope.readOf(navigator.context)?.navigation
-            .isBackTarget(navigator) ??
-        true;
-    if (!isBackTarget) return false;
-
-    _previewing = true;
-    _progress.stop();
-    _progress.value = backEvent.progress.clamp(0.0, 1.0);
-    return true;
-  }
-
-  @override
-  void handleUpdateBackGestureProgress(PredictiveBackEvent backEvent) {
-    if (_previewing) {
-      _progress.value = backEvent.progress.clamp(0.0, 1.0);
-    }
-  }
-
-  @override
-  void handleCancelBackGesture() {
-    if (!_previewing) return;
-    _previewing = false;
-    _progress.animateBack(0.0, curve: Curves.easeOutCubic);
-  }
-
-  @override
-  void handleCommitBackGesture() {
-    if (!_previewing) return;
-    _previewing = false;
-    _progress.value = 0.0;
-    widget.route.navigator?.maybePop();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    // 参照 MDC-Android MaterialBottomContainerBackHelper：以底边中点为锚点，
-    // 水平最多收窄约 48dp（受最小比例限制）、垂直最多压缩约 24dp。
-    return AnimatedBuilder(
-      animation: _progress,
-      child: widget.child,
-      builder: (context, child) {
-        final raw = _progress.value;
-        if (raw <= 0.0) return child!;
-        final eased = Curves.easeOutCubic.transform(raw);
-        final size = MediaQuery.sizeOf(context);
-        final scaleX = size.width > 0
-            ? 1.0 - (48.0 / size.width).clamp(0.0, 0.15) * eased
-            : 1.0;
-        final scaleY = size.height > 0
-            ? 1.0 -
-                  (24.0 / math.max(size.height * 0.5, 240.0)).clamp(0.0, 0.08) *
-                      eased
-            : 1.0;
-        return Transform(
-          alignment: Alignment.bottomCenter,
-          transform: Matrix4.diagonal3Values(scaleX, scaleY, 1.0),
-          child: child,
-        );
-      },
-    );
-  }
 }

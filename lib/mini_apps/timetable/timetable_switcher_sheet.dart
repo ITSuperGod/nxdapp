@@ -10,7 +10,6 @@ import '../../core/navigation/app_page.dart';
 import '../../core/ui/app_bottom_sheet.dart';
 import '../../core/ui/miuix_dialog.dart';
 import 'timetable_controller.dart';
-import 'timetable_export_page.dart';
 import 'timetable_import_page.dart';
 import 'timetable_multi_models.dart';
 import 'timetable_persistence_feedback.dart';
@@ -696,18 +695,6 @@ class _ScheduleItemTile extends StatelessWidget {
     }
   }
 
-  Future<void> _exportWakeup(BuildContext context) async {
-    final nav = Navigator.of(context);
-    final targetController = await controller.controllerForSchedule(meta.id);
-    if (!nav.mounted) return;
-    onClosePanel?.call();
-    await nav.push(
-      AppPageRoute<void>(
-        builder: (_) => TimetableExportPage(controller: targetController),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
@@ -802,7 +789,6 @@ class _ScheduleItemTile extends StatelessWidget {
           const MiuixOptionItem(value: 'primary', label: '设为主课表'),
         if (meta.isOwnSchedule)
           const MiuixOptionItem(value: 'resync', label: '重新拉取'),
-        const MiuixOptionItem(value: 'export', label: '导出到 WakeUp'),
         const MiuixOptionItem(value: 'rename', label: '重命名'),
         if (meta.isImportedSchedule)
           const MiuixOptionItem(
@@ -821,8 +807,6 @@ class _ScheduleItemTile extends StatelessWidget {
         );
       case 'resync':
         await _resyncOne(anchorContext);
-      case 'export':
-        await _exportWakeup(anchorContext);
       case 'rename':
         await showRenameScheduleDialog(
           anchorContext,

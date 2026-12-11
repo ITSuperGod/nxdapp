@@ -12,6 +12,7 @@ import '../../../core/colors.dart';
 import '../../../core/logging/app_log.dart';
 import '../../../core/navigation/app_navigation.dart';
 import '../../../core/ui/miuix_dialog.dart';
+import '../../../mini_apps/timetable/timetable_controller.dart';
 import 'portal_binding_actions.dart';
 
 /// 「绑定统一门户」页：用学号、密码和图形验证码直接完成一次真实登录。
@@ -182,17 +183,23 @@ class _PortalBindPageState extends State<PortalBindPage> {
           stage: 'binding.submit',
         );
       }
-      await _log.operation(
+      final refreshed = await _log.operation(
         'binding.save',
         () => PortalBindingActions.instance.bind(credentials),
         fields: const {'stage': 'binding.save', 'secret_context': true},
       );
       if (!mounted) return;
+      final timetable = TimetableController.instance;
+      final synced = timetable.syncStatus == TimetableSyncStatus.success;
       setState(() => _submitting = false);
+      if (!synced) {
+        await _showSyncFailure(studentId: studentId, refreshed: refreshed);
+        return;
+      }
       await showMiuixInfoDialog(
         context,
         title: '绑定成功',
-        message: '已把学号 $studentId 的登录凭据保存到本机安全存储。',
+        message: '已把学号 $studentId 的登录凭据保存到本机安全存储，课表已同步。',
         confirmLabel: '完成',
         dismissible: false,
       );
@@ -244,7 +251,53 @@ class _PortalBindPageState extends State<PortalBindPage> {
     }
   }
 
-  static const _privacyHint = '凭据保存在系统安全存储中，只用于登录学校系统，不会上传到社团服务器。';
+  /// 绑定成功但课表没同步下来时，给用户可重试的提示。
+  Future<void> _showSyncFailure({
+    required String studentId,
+    required bool refreshed,
+  }) async {
+    final timetable = TimetableController.instance;
+    final detail = refreshed
+        ? _syncFailureMessage(timetable.syncFailure)
+        : '部分模块刷新失败，课表还没同步成功。';
+    while (true) {
+      final retry = await showMiuixConfirmDialog(
+        context,
+        title: '绑定成功，课表同步失败',
+        message: '$detail\n学号 $studentId 的凭据已保存，稍后也可以在课表页手动更新。',
+        confirmLabel: '重试同步',
+        cancelLabel: '稍后',
+      );
+      if (!retry || !mounted) {
+        if (mounted) AppNavigation.pop(context, true);
+        return;
+      }
+      setState(() => _submitting = true);
+      final started = await timetable.onLoginSucceeded();
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      if (started && timetable.syncStatus == TimetableSyncStatus.success) {
+        await showMiuixInfoDialog(
+          context,
+          title: '绑定成功',
+          message: '课表已同步完成。',
+          confirmLabel: '完成',
+          dismissible: false,
+        );
+        if (mounted) AppNavigation.pop(context, true);
+        return;
+      }
+    }
+  }
+
+  String _syncFailureMessage(TimetableSyncFailure failure) => switch (failure) {
+    TimetableSyncFailure.network => '网络不可用，课表还没同步成功。',
+    TimetableSyncFailure.server => '教务服务暂时不可用，课表还没同步成功。',
+    TimetableSyncFailure.sessionExpired => '登录会话未生效，课表还没同步成功。',
+    TimetableSyncFailure.unknown || TimetableSyncFailure.none => '课表还没同步成功。',
+  };
+
+  static const _privacyHint = '凭据保存在系统安全存储中，只用于登录学校系统，不会上传到第三方服务器。';
 
   @override
   Widget build(BuildContext context) {

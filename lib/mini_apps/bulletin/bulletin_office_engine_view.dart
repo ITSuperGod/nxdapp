@@ -30,7 +30,7 @@ class BulletinOfficeEngineView extends StatefulWidget {
 }
 
 class _BulletinOfficeEngineViewState extends State<BulletinOfficeEngineView> {
-  static const _viewType = 'nuist/bulletin_office_view';
+  static const _viewType = 'com.itsupergod.xingli/bulletin_office_view';
 
   MethodChannel? _channel;
   Timer? _timeout;

@@ -6,22 +6,21 @@ import 'dart:io';
 import 'dart:ui' show Tristate;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nuist_sta_app/core/app_select.dart';
-import 'package:nuist_sta_app/core/theme.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_controller.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_course_detail_sheet.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_course_group.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_entry_add_pages.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_entry_edit_page.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_models.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_overrides.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_page.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_schedule_event.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_schedule_event_detail_sheet.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_store.dart';
+import 'package:xingli/core/app_select.dart';
+import 'package:xingli/core/theme.dart';
+import 'package:xingli/mini_apps/timetable/timetable_controller.dart';
+import 'package:xingli/mini_apps/timetable/timetable_course_detail_sheet.dart';
+import 'package:xingli/mini_apps/timetable/timetable_course_group.dart';
+import 'package:xingli/mini_apps/timetable/timetable_entry_add_pages.dart';
+import 'package:xingli/mini_apps/timetable/timetable_entry_edit_page.dart';
+import 'package:xingli/mini_apps/timetable/timetable_models.dart';
+import 'package:xingli/mini_apps/timetable/timetable_overrides.dart';
+import 'package:xingli/mini_apps/timetable/timetable_page.dart';
+import 'package:xingli/mini_apps/timetable/timetable_schedule_event.dart';
+import 'package:xingli/mini_apps/timetable/timetable_schedule_event_detail_sheet.dart';
+import 'package:xingli/mini_apps/timetable/timetable_store.dart';
 
 final _c = TimetableController.instance;
 
@@ -117,32 +116,6 @@ Future<void> _pumpLauncher(
   );
   await tester.tap(find.byKey(const Key('launcher')));
   await tester.pumpAndSettle();
-}
-
-/// 通过系统通道发送返回手势，覆盖路由是否真正接收事件。
-Future<Object?> _backGesture(
-  WidgetTester tester,
-  String method, {
-  double progress = 0,
-  int edge = 0,
-}) async {
-  ByteData? response;
-  final width = tester.view.physicalSize.width / tester.view.devicePixelRatio;
-  await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
-    'flutter/backgesture',
-    const StandardMethodCodec().encodeMethodCall(
-      MethodCall(method, {
-        'touchOffset': [edge == 0 ? 5.0 : width - 5, 300.0],
-        'progress': progress,
-        'swipeEdge': edge,
-      }),
-    ),
-    (data) => response = data,
-  );
-  expect(response, isNotNull, reason: method);
-  final result = const StandardMethodCodec().decodeEnvelope(response!);
-  await tester.pumpAndSettle();
-  return result;
 }
 
 void main() {
@@ -361,12 +334,12 @@ void main() {
     expect(_c.manualCourses, isEmpty);
   });
 
-  testWidgets('Android 预测性返回：未改可取消/完成，未保存退出提示保留与放弃', (tester) async {
+  testWidgets('Android 返回：未改可取消/完成，未保存退出提示保留与放弃', (tester) async {
     final jwxt = _course('j1', '测试课甲', source: CourseSource.jwxt);
     final manual = _course('m1', '测试课乙');
     _load(jwxt: [jwxt], manual: [manual]);
 
-    // 1. 详情页进教务编辑：未修改支持预测性返回手势取消与完成
+    // 1. 详情页进教务编辑：未修改直接返回
     await _pumpLauncher(
       tester,
       (context) => showCourseDetailSheet(
@@ -383,26 +356,9 @@ void main() {
     final field = find.byKey(const Key('course_form_name'));
     final editRoute = ModalRoute.of(tester.element(field))! as PageRoute;
     expect(editRoute.fullscreenDialog, isFalse);
-    expect(editRoute.popGestureEnabled, isTrue);
-    expect(await _backGesture(tester, 'startBackGesture', edge: 1), isTrue);
-    await _backGesture(
-      tester,
-      'updateBackGestureProgress',
-      progress: 0.4,
-      edge: 1,
-    );
-    expect(editRoute.animation!.value, closeTo(0.6, 0.001));
-    await _backGesture(tester, 'cancelBackGesture', edge: 1);
-    expect(editRoute.isCurrent, isTrue);
 
-    expect(await _backGesture(tester, 'startBackGesture', edge: 1), isTrue);
-    await _backGesture(
-      tester,
-      'updateBackGestureProgress',
-      progress: 0.4,
-      edge: 1,
-    );
-    await _backGesture(tester, 'commitBackGesture', edge: 1);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
     expect(field, findsNothing);
     expect(detailRoute.isCurrent, isTrue);
 
@@ -678,9 +634,7 @@ void main() {
   });
 
   for (final dark in [false, true]) {
-    testWidgets('${dark ? '深色' : '浅色'}日程表单未修改支持预测性返回，修改后拦截并可恢复', (
-      tester,
-    ) async {
+    testWidgets('${dark ? '深色' : '浅色'}日程表单未修改可直接返回，修改后拦截并可恢复', (tester) async {
       _load();
       await _pumpLauncher(
         tester,
@@ -689,13 +643,11 @@ void main() {
       );
       final titleField = find.byKey(const Key('schedule_form_title'));
       final route = ModalRoute.of(tester.element(titleField))! as PageRoute;
-      expect(route.popGestureEnabled, isTrue);
 
       await tester.enterText(titleField, '临时日程');
       FocusManager.instance.primaryFocus?.unfocus();
       await tester.pumpAndSettle();
       expect(route.popGestureEnabled, isFalse);
-      expect(await _backGesture(tester, 'startBackGesture'), isFalse);
 
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
@@ -710,9 +662,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(route.popGestureEnabled, isTrue);
 
-      expect(await _backGesture(tester, 'startBackGesture'), isTrue);
-      await _backGesture(tester, 'updateBackGestureProgress', progress: 0.4);
-      await _backGesture(tester, 'commitBackGesture');
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
       expect(find.byKey(const Key('schedule_form_title')), findsNothing);
     }, variant: TargetPlatformVariant.only(TargetPlatform.android));
   }
@@ -954,7 +905,7 @@ void main() {
       expect(_c.cellsForDay(6, 2).where((c) => c.activeThisWeek), hasLength(1));
     });
 
-    testWidgets('编辑页聚焦当前时段卡、点周次区域打开完整编辑浮窗且二级浮窗不接预测性返回手势', (tester) async {
+    testWidgets('编辑页聚焦当前时段卡、点周次区域打开完整编辑浮窗并逐层返回', (tester) async {
       final multi = Course(
         id: 'j_multi',
         name: '高等数学',
@@ -1007,17 +958,17 @@ void main() {
       expect(find.byKey(const Key('course_slot_editor_sheet')), findsOneWidget);
       expect(find.byKey(const Key('course_form_weeks_sheet')), findsNothing);
 
-      // 3. 「编辑上课时段」与「选择上课周次」浮窗均不接入预测性返回手势，提交返回逐层关闭。
-      expect(await _backGesture(tester, 'startBackGesture'), isFalse);
+      // 3. 「编辑上课时段」与「选择上课周次」浮窗逐层返回关闭。
       await tester.tap(find.byKey(const Key('slot_editor_weeks')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('course_form_weeks_sheet')), findsOneWidget);
-      expect(await _backGesture(tester, 'startBackGesture'), isFalse);
-      await _backGesture(tester, 'commitBackGesture');
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
       expect(find.byKey(const Key('course_form_weeks_sheet')), findsNothing);
       expect(find.byKey(const Key('course_slot_editor_sheet')), findsOneWidget);
 
-      await _backGesture(tester, 'commitBackGesture');
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
       expect(find.byKey(const Key('course_slot_editor_sheet')), findsNothing);
       expect(find.byKey(const Key('course_form_name')), findsOneWidget);
     }, variant: TargetPlatformVariant.only(TargetPlatform.android));

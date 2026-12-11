@@ -4,14 +4,14 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_colors.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_controller.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_models.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_store.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_theme.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_course_group.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_course_color.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_palette_editor_page.dart';
+import 'package:xingli/mini_apps/timetable/timetable_colors.dart';
+import 'package:xingli/mini_apps/timetable/timetable_controller.dart';
+import 'package:xingli/mini_apps/timetable/timetable_models.dart';
+import 'package:xingli/mini_apps/timetable/timetable_store.dart';
+import 'package:xingli/mini_apps/timetable/timetable_theme.dart';
+import 'package:xingli/mini_apps/timetable/timetable_course_group.dart';
+import 'package:xingli/mini_apps/timetable/timetable_course_color.dart';
+import 'package:xingli/mini_apps/timetable/timetable_palette_editor_page.dart';
 
 String _w(int n, {bool odd = false, bool even = false}) => List.generate(
   n,

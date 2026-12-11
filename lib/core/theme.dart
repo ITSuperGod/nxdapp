@@ -18,14 +18,12 @@ ThemeData _buildTheme(Brightness brightness) {
   return ThemeData(
     useMaterial3: true,
     brightness: brightness,
-    // Android 全局启用预测性返回，覆盖 go_router 与直接 push 的 Material 路由。
-    // 明暗主题共用配置，其余平台沿用 Flutter 默认转场。
+    // Android 使用 Material 3 的平滑横向转场（淡入淡出 + 轻微位移），
+    // 与多数应用一致；不启用预测性返回缩放。明暗主题共用，其余平台沿用默认。
     pageTransitionsTheme: PageTransitionsTheme(
       builders: {
         ...const PageTransitionsTheme().builders,
-        TargetPlatform.android: PredictiveBackPageTransitionsBuilder(
-          fallbackColor: palette.pageBg,
-        ),
+        TargetPlatform.android: const FadeForwardsPageTransitionsBuilder(),
       },
     ),
     // 品牌色不走 M3 seed 推导：seed 会把 primary 调成算法生成的近似色，

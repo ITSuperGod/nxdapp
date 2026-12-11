@@ -4,20 +4,17 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nuist_sta_app/core/app_directories.dart';
-import 'package:nuist_sta_app/core/logging/app_log.dart';
-import 'package:nuist_sta_app/core/privacy/privacy_consent.dart';
-import 'package:nuist_sta_app/core/theme_mode.dart';
-import 'package:nuist_sta_app/mini_apps/academic/academic_store.dart';
-import 'package:nuist_sta_app/mini_apps/bulletin/bulletin_detail_store.dart';
-import 'package:nuist_sta_app/mini_apps/bulletin/bulletin_store.dart';
-import 'package:nuist_sta_app/mini_apps/campus_map/campus_map_cache.dart';
-import 'package:nuist_sta_app/mini_apps/electricity/electricity_store.dart';
-import 'package:nuist_sta_app/mini_apps/score/score_store.dart';
-import 'package:nuist_sta_app/mini_apps/student_info/student_info_models.dart';
-import 'package:nuist_sta_app/mini_apps/student_info/student_info_store.dart';
-import 'package:nuist_sta_app/shell/announcement/announcement_store.dart';
-import 'package:nuist_sta_app/shell/update/update_store.dart';
+import 'package:xingli/core/app_directories.dart';
+import 'package:xingli/core/logging/app_log.dart';
+import 'package:xingli/core/privacy/privacy_consent.dart';
+import 'package:xingli/core/theme_mode.dart';
+import 'package:xingli/mini_apps/academic/academic_store.dart';
+import 'package:xingli/mini_apps/bulletin/bulletin_detail_store.dart';
+import 'package:xingli/mini_apps/bulletin/bulletin_store.dart';
+import 'package:xingli/mini_apps/electricity/electricity_store.dart';
+import 'package:xingli/mini_apps/score/score_store.dart';
+import 'package:xingli/mini_apps/student_info/student_info_models.dart';
+import 'package:xingli/mini_apps/student_info/student_info_store.dart';
 // 与现有 WebView 测试一致，仅使用已安装插件的平台接口验证平台注入兼容性。
 // ignore: depend_on_referenced_packages
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
@@ -494,9 +491,7 @@ void main() {
         ScoreStore.read(),
         StudentInfoStore.read(),
         ElectricityStore.readRoom(),
-        AnnouncementStore.readCache(),
         BulletinStore().read(),
-        CampusMapCache().read('default'),
       ]);
 
       final info = StudentInfo(
@@ -524,12 +519,11 @@ void main() {
         hasLength(2), // 首次失败 1 次 + 恢复后成功并缓存 1 次
       );
 
-      // 3) 支持目录：PrivacyConsent、AppThemeMode、UpdateStore 共享 1 次查询。
+      // 3) 支持目录：PrivacyConsent 与 AppThemeMode 共享 1 次查询。
       final consent = PrivacyConsent();
       await Future.wait([
         consent.load(),
         AppThemeMode.instance.set(ThemeMode.dark),
-        UpdateStore.read(),
       ]);
       expect(
         calls.where((m) => m == 'getApplicationSupportDirectory'),

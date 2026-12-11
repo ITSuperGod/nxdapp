@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nuist_sta_app/core/app_select.dart';
-import 'package:nuist_sta_app/core/theme.dart';
+import 'package:xingli/core/app_select.dart';
+import 'package:xingli/core/theme.dart';
 
 const _fieldKey = Key('select_field');
 const _terms = [

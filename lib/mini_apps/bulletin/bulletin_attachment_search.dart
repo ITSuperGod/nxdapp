@@ -9,7 +9,7 @@ import '../../core/colors.dart';
 import '../../core/ui/miuix_dialog.dart';
 import 'bulletin_attachment_preview.dart';
 
-const _channel = MethodChannel('dev.duohuo.nuist_sta_app/attachment_pdf');
+const _channel = MethodChannel('com.itsupergod.xingli/attachment_pdf');
 
 /// 附件搜索用黄色标记普通命中，用红色突出当前命中。
 extension BulletinSearchPalette on AppPalette {

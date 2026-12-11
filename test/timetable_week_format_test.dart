@@ -2,12 +2,12 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_course_cell.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_models.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_notify_plan.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_week_format.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_week_grid.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_week_widget_layout.dart';
+import 'package:xingli/mini_apps/timetable/timetable_course_cell.dart';
+import 'package:xingli/mini_apps/timetable/timetable_models.dart';
+import 'package:xingli/mini_apps/timetable/timetable_notify_plan.dart';
+import 'package:xingli/mini_apps/timetable/timetable_week_format.dart';
+import 'package:xingli/mini_apps/timetable/timetable_week_grid.dart';
+import 'package:xingli/mini_apps/timetable/timetable_week_widget_layout.dart';
 
 const _fx = 'test/fixtures/timetable';
 

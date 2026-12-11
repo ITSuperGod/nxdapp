@@ -58,15 +58,14 @@ enum WidgetPinResult {
 /// 可添加的小组件尺寸：4×2 今日课表、2×2 当前/下一节、4×6 当周课表。
 enum WidgetPinSize { wide, square, week }
 
-/// 课表提醒 / 桌面小组件的原生通道（`dev.duohuo.nuist_sta_app/notify_widget`）。
+/// 课表提醒 / 桌面小组件的原生通道（`com.itsupergod.xingli/notify_widget`）。
 ///
 /// 所有方法在非 Android 或通道缺失时安静降级，不抛异常。
 class TimetableNotifyBridge {
   static final _log = AppLog.logger('timetable.notify_bridge');
   TimetableNotifyBridge({MethodChannel? channel})
     : _channel =
-          channel ??
-          const MethodChannel('dev.duohuo.nuist_sta_app/notify_widget');
+          channel ?? const MethodChannel('com.itsupergod.xingli/notify_widget');
 
   static final TimetableNotifyBridge instance = TimetableNotifyBridge();
 

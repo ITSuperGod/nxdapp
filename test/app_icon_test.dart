@@ -4,11 +4,11 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nuist_sta_app/core/logging/app_log.dart';
-import 'package:nuist_sta_app/shell/profile/settings/app_icon_bridge.dart';
-import 'package:nuist_sta_app/shell/profile/settings/app_icon_controller.dart';
-import 'package:nuist_sta_app/shell/profile/settings/app_icon_models.dart';
-import 'package:nuist_sta_app/shell/profile/settings/app_icon_page.dart';
+import 'package:xingli/core/logging/app_log.dart';
+import 'package:xingli/shell/profile/settings/app_icon_bridge.dart';
+import 'package:xingli/shell/profile/settings/app_icon_controller.dart';
+import 'package:xingli/shell/profile/settings/app_icon_models.dart';
+import 'package:xingli/shell/profile/settings/app_icon_page.dart';
 
 const _defaultState = AppIconState(
   supported: true,
@@ -217,7 +217,7 @@ void main() {
   });
 
   test('所有平台失败保留原生原因和堆栈，诊断经统一出口脱敏', () async {
-    const channel = MethodChannel('nuist/app_icon');
+    const channel = MethodChannel('com.itsupergod.xingli/app_icon');
     final bridge = MethodChannelAppIconBridge(channel: channel);
     final records = <Map<String, Object?>>[];
     AppLog.recordListenerForTesting = records.add;
@@ -276,7 +276,7 @@ void main() {
   });
 
   test('读取状态和选图成功时保留原生降级诊断，兼容字节回执', () async {
-    const channel = MethodChannel('nuist/app_icon');
+    const channel = MethodChannel('com.itsupergod.xingli/app_icon');
     final records = <Map<String, Object?>>[];
     AppLog.recordListenerForTesting = records.add;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger

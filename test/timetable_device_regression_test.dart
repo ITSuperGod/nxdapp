@@ -5,21 +5,21 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:nuist_sta_app/app.dart';
-import 'package:nuist_sta_app/core/theme_mode.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_controller.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_course_cell.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_course_detail_sheet.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_lifecycle.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_models.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_notify_bridge.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_notify_plan.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_notify_service.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_page.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_settings_page.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_store.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_timing.dart';
-import 'package:nuist_sta_app/shell/home/home_page.dart';
+import 'package:xingli/app.dart';
+import 'package:xingli/core/theme_mode.dart';
+import 'package:xingli/mini_apps/timetable/timetable_controller.dart';
+import 'package:xingli/mini_apps/timetable/timetable_course_cell.dart';
+import 'package:xingli/mini_apps/timetable/timetable_course_detail_sheet.dart';
+import 'package:xingli/mini_apps/timetable/timetable_lifecycle.dart';
+import 'package:xingli/mini_apps/timetable/timetable_models.dart';
+import 'package:xingli/mini_apps/timetable/timetable_notify_bridge.dart';
+import 'package:xingli/mini_apps/timetable/timetable_notify_plan.dart';
+import 'package:xingli/mini_apps/timetable/timetable_notify_service.dart';
+import 'package:xingli/mini_apps/timetable/timetable_page.dart';
+import 'package:xingli/mini_apps/timetable/timetable_settings_page.dart';
+import 'package:xingli/mini_apps/timetable/timetable_store.dart';
+import 'package:xingli/mini_apps/timetable/timetable_timing.dart';
+import 'package:xingli/shell/home/home_page.dart';
 
 Map<String, Object?> row(
   int start,
@@ -199,7 +199,7 @@ void main() {
     (tester) async {
       final frameworkBack = _recordFrameworkBack(tester);
       final messenger = tester.binding.defaultBinaryMessenger;
-      const channel = MethodChannel('dev.duohuo.nuist_sta_app/notify_widget');
+      const channel = MethodChannel('com.itsupergod.xingli/notify_widget');
       TimetableController.bindingCheck = () async => false;
 
       // 1. 冷启动 ?open=widgetSettings 直达当周小组件设置，依次退回课表与首页
@@ -218,7 +218,7 @@ void main() {
         tester.platformDispatcher.clearDefaultRouteNameTestValue();
       });
       load(TimetableParser.parseKbRows([row(1, 2)]).courses);
-      await tester.pumpWidget(const NuistApp());
+      await tester.pumpWidget(const XingliApp());
       await tester.pumpAndSettle();
       final settings = find.byType(TimetableWidgetSettingsPage);
       expect(
@@ -251,7 +251,7 @@ void main() {
       addTearDown(() {
         if (!launch2.isCompleted) launch2.complete(null);
       });
-      await tester.pumpWidget(const NuistApp());
+      await tester.pumpWidget(const XingliApp());
       expect(launch2.isCompleted, isFalse);
       expect(find.byType(TimetablePage), findsOneWidget);
       expect(find.byType(HomePage), findsNothing);

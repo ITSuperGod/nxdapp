@@ -3,13 +3,13 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_controller.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_course_detail_sheet.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_day_swap_ui.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_models.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_settings_page.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_store.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_week_grid.dart';
+import 'package:xingli/mini_apps/timetable/timetable_controller.dart';
+import 'package:xingli/mini_apps/timetable/timetable_course_detail_sheet.dart';
+import 'package:xingli/mini_apps/timetable/timetable_day_swap_ui.dart';
+import 'package:xingli/mini_apps/timetable/timetable_models.dart';
+import 'package:xingli/mini_apps/timetable/timetable_settings_page.dart';
+import 'package:xingli/mini_apps/timetable/timetable_store.dart';
+import 'package:xingli/mini_apps/timetable/timetable_week_grid.dart';
 
 const _w16 = '1111111111111111';
 const _week = 7; // 2026-10-12 周一 = 第 7 周（开学 08-31）

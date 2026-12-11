@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nuist_sta_app/core/theme.dart';
-import 'package:nuist_sta_app/mini_apps/sunshine_run/sunshine_run_controller.dart';
-import 'package:nuist_sta_app/mini_apps/sunshine_run/sunshine_run_models.dart';
-import 'package:nuist_sta_app/mini_apps/sunshine_run/sunshine_run_page.dart';
-import 'package:nuist_sta_app/mini_apps/sunshine_run/sunshine_run_store.dart';
+import 'package:xingli/core/theme.dart';
+import 'package:xingli/mini_apps/sunshine_run/sunshine_run_controller.dart';
+import 'package:xingli/mini_apps/sunshine_run/sunshine_run_models.dart';
+import 'package:xingli/mini_apps/sunshine_run/sunshine_run_page.dart';
+import 'package:xingli/mini_apps/sunshine_run/sunshine_run_store.dart';
 
 SunshineRunController _controller({
   SunshineRunState? initial,

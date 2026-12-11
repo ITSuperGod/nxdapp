@@ -4,9 +4,9 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:nuist_sta_app/core/auth/portal_exceptions.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_api.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_sync_coordinator.dart';
+import 'package:xingli/core/auth/portal_exceptions.dart';
+import 'package:xingli/mini_apps/timetable/timetable_api.dart';
+import 'package:xingli/mini_apps/timetable/timetable_sync_coordinator.dart';
 
 void main() {
   group('classifySyncError & TimetableSyncCoordinator.isOffline', () {

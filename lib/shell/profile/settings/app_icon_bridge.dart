@@ -54,10 +54,11 @@ abstract interface class AppIconBridge {
   Future<AppIconState> pinCustomIcon();
 }
 
-/// 通过 `nuist/app_icon` 调用 Android 原生实现。
+/// 通过 `com.itsupergod.xingli/app_icon` 调用 Android 原生实现。
 class MethodChannelAppIconBridge implements AppIconBridge {
   MethodChannelAppIconBridge({MethodChannel? channel})
-    : _channel = channel ?? const MethodChannel('nuist/app_icon');
+    : _channel =
+          channel ?? const MethodChannel('com.itsupergod.xingli/app_icon');
 
   static final instance = MethodChannelAppIconBridge();
   static final _log = AppLog.logger('app_icon.bridge');

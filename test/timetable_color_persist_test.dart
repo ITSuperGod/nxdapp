@@ -6,12 +6,12 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_colors.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_controller.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_models.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_overrides.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_schedule_store.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_store.dart';
+import 'package:xingli/mini_apps/timetable/timetable_colors.dart';
+import 'package:xingli/mini_apps/timetable/timetable_controller.dart';
+import 'package:xingli/mini_apps/timetable/timetable_models.dart';
+import 'package:xingli/mini_apps/timetable/timetable_overrides.dart';
+import 'package:xingli/mini_apps/timetable/timetable_schedule_store.dart';
+import 'package:xingli/mini_apps/timetable/timetable_store.dart';
 
 const _w16 = '1111111111111111';
 const _a = '学术英语（1）';

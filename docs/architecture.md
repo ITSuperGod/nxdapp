@@ -2,24 +2,24 @@
 
 项目整体是「壳 + 注册表 + 小程序」三层结构。
 
-壳负责底部导航、日程首页、工具箱容器、宽屏双栏适配、应用公告和更新；每个小程序是 `lib/mini_apps/` 下的独立目录，通过 `AppManifest` 声明自己的宫格入口、卡片和详情页，在注册表里登记一行即可接入。这样拆分是为了让不同同学可以各自开发自己的模块，合并时尽量少冲突。
+壳负责底部导航、日程首页、工具箱与学习容器、宽屏双栏适配；每个小程序是 `lib/mini_apps/` 下的独立目录，通过 `AppManifest` 声明自己的宫格入口、卡片和详情页，在注册表里登记一行即可接入。这样拆分是为了让不同同学可以各自开发自己的模块，合并时尽量少冲突。
 
 ## 目录结构
 
 ```text
 lib/
-├── app.dart                 # NuistApp：MaterialApp.router、主题监听、VPN 网络切换与生命周期
+├── app.dart                 # XingliApp：MaterialApp.router、主题监听、VPN 网络切换与生命周期
 ├── router.dart              # go_router 路由表与深链入口
 ├── core/                    # 壳与所有小程序共用（尽量少放，控制准入）
 │   ├── auth/                # 统一门户登录（CAS、声明式鉴权、会话复用），见 portal-auth.md
-│   ├── config/              # campus_config.dart（校内地址与密钥 hex）、api_endpoints.dart（社团自有接口）
+│   ├── config/              # campus_config.dart（校内地址与密钥 hex）、api_endpoints.dart（第三方接口）
 │   ├── layout/              # 宽屏/折叠屏双栏计算、安全区与自适应卡片网格
 │   ├── logging/             # 结构化日志、Trace/Span、脱敏与本地轮转，见 logging.md
 │   ├── navigation/          # 固定分支导航器、所属栏跳转与预测性返回协调
-│   ├── network/             # 社团自有接口客户端、校园 VPN 状态机与 Rust FFI 封装
+│   ├── network/             # 校园 VPN 状态机与 Rust FFI 封装
 │   ├── privacy/             # 隐私政策同意状态与同意/撤回弹窗
 │   ├── refresh/             # silent_refresh.dart：静默自动刷新、失败重试与防重提示
-│   ├── schedule/            # WeeklyClasses：跨小程序「本周课程」接口（课表提供，地图读取）
+│   ├── schedule/            # WeeklyClasses：跨小程序「本周课程」接口（课表提供）
 │   ├── ui/                  # miuix_dialog.dart（Miuix 弹窗）、app_bottom_sheet.dart（统一底部弹层）
 │   ├── app_manifest.dart    # AppManifest 与 StudyCardContribution 定义
 │   ├── app_registry.dart    # 注册校验、宫格/学习卡片/入口索引
@@ -35,16 +35,15 @@ lib/
 │   ├── time_format.dart     # 时间格式化
 │   └── wip.dart             # 「开发中」占位提示
 ├── shell/                   # 主应用壳（一般开发小程序不用改）
-│   ├── root_page.dart       # 固定三分支容器、宽窄布局与底栏
+│   ├── root_page.dart       # 固定四分支容器、宽窄布局与底栏
 │   ├── deferred_while_hidden.dart # 隐藏分支的卡片延迟构建，避免抢占首帧
-│   ├── announcement/        # 应用公告
-│   ├── update/              # 应用内检查、下载与安装更新
-│   ├── home/                # 日程首页：折叠日历、当日日程/待办与编辑、AI、检索弹层
+│   ├── home/                # 日程首页：整月日历、当日日程/待办与编辑、AI、检索弹层
 │   ├── toolbox/             # 工具箱：宫格入口与常驻卡片容器
+│   ├── study/               # 学习：各模块贡献的学习卡片
 │   ├── privacy/             # 隐私政策页（渲染内置 PRIVACY.md）
 │   └── profile/             # 我的页（portal_bind/ 统一门户、settings/ 设置与多图标、about/ 关于与开源许可）
 └── mini_apps/               # 所有业务小程序，每个一个目录
-    ├── registry.dart        # 全量注册表（当前 13 个模块）
+    ├── registry.dart        # 全量注册表（当前 14 个模块）
     └── …
 ```
 
@@ -54,28 +53,27 @@ lib/
 
 | 路径 | 用途 |
 |---|---|
-| `/`、`/toolbox`、`/profile` | 三个固定 `StatefulShellRoute` 分支（日程、工具箱、我的）；宽屏下同时显示日程和工具箱 |
+| `/`、`/toolbox`、`/study`、`/profile` | 四个固定 `StatefulShellRoute` 分支（首页、工具箱、学习、我的）；宽屏下首页与工具箱合并显示 |
 | `/apps/:appId` | 小程序公开入口；未知 id 或仅卡片模块显示「小程序不存在或已下线」。`/apps/timetable` 支持 `focus=tomorrow`、`week=next`、`open=widgetSettings` 查询参数 |
 | `/today?focus=tomorrow` | 重定向到首页 `/` |
 | `/portal-bind`、`/portal-bind/register` | 统一门户状态与绑定页 |
-| `/place/:placeId` | 校园地图地物详情页（支持深链） |
 | `/about`、`/settings`、`/settings/app-icon` | 关于页、设置页、应用图标设置页 |
 | `/privacy`、`/licenses` | 隐私政策页、开源许可页（从关于页进入） |
 
 页面内打开详情统一用 `AppNavigation.push<T>(context, '/apps/<id>', extra: ...)`，返回用 `AppNavigation.pop<T>(context, result)`，不要用 `context.go`。包装器会先确认来源栏，再压入对应分支的内部详情栈（`/home/`、`/toolbox/`、`/profile/`）；在没有 `AppNavigationScope` 的独立测试环境里会自动退化成普通的 `context.push` / `context.pop`。
 
-普通业务对话框请传 `useRootNavigator: false`，底部弹层统一用 `showAppModalBottomSheet`（`lib/core/ui/app_bottom_sheet.dart`），这样弹层只盖住当前所属栏。应用公告、更新弹窗和全局提示条才走根导航器覆盖整个窗口。
+普通业务对话框请传 `useRootNavigator: false`，底部弹层统一用 `showAppModalBottomSheet`（`lib/core/ui/app_bottom_sheet.dart`），这样弹层只盖住当前所属栏。全局提示条才走根导航器覆盖整个窗口。
 
 ## 宽屏与返回行为
 
-`AppPaneLayout` 只按扣除安全区后的逻辑宽度判断，不看机型或横竖屏。宽度达到 656 dp 起左右分栏（左日程、右工具箱，每栏至少 320 dp，中间间距 16 dp）；折叠屏有竖向铰链且两侧都够宽时分居两侧，展开后的平面折痕不裁剪窗口。「我的」页及其详情始终占满全屏。三个分支固定在同一个 `Stack` 里，切换宽窄时只改布局和显隐，不重建路由树，滚动位置和表单输入都会保留。
+`AppPaneLayout` 只按扣除安全区后的逻辑宽度判断，不看机型或横竖屏。宽度达到 656 dp 起左右分栏（左侧首页和工具箱合并为一栏，右侧按当前选择显示学习或我的，每栏至少 320 dp，中间间距 16 dp）；折叠屏有竖向铰链且两侧都够宽时分居两侧，展开后的平面折痕不裁剪窗口。「我的」页及其详情始终占满全屏。四个分支固定在同一个 `Stack` 里，切换宽窄时只改布局和显隐，不重建路由树，滚动位置和表单输入都会保留。
 
-Android 预测性返回由 `AndroidManifest.xml`（`enableOnBackInvokedCallback="true"`）和 `lib/core/theme.dart`（`PredictiveBackPageTransitionsBuilder`）全局开启。写页面时注意两点：
+Android 页面转场使用 Material 3 的平滑横向动画（`lib/core/theme.dart` 的 `FadeForwardsPageTransitionsBuilder`），不启用预测性返回的跟手缩放；`AndroidManifest.xml` 的 `enableOnBackInvokedCallback="true"` 仍保留，系统返回统一走 Flutter 的 `PopScope`。写页面时注意：
 
-- 在 Android 上不要为全屏表单设置 `fullscreenDialog: true`，否则会禁用预测性返回手势；如需关闭按钮直接在顶栏配置即可，iOS 的模态语义按平台单独处理。
-- 需要拦截返回时用 `PopScope`，提前用状态算好 `canPop`（比如有未保存内容、正在写入、网页有历史、地图开着选中面板），条件消失就立刻放开；不要用已废弃的 `WillPopScope`，也不要一直把 `canPop` 设为 `false`。
+- 在 Android 上不要为全屏表单设置 `fullscreenDialog: true`，否则会禁用返回手势；如需关闭按钮直接在顶栏配置即可，iOS 的模态语义按平台单独处理。
+- 需要拦截返回时用 `PopScope`，提前用状态算好 `canPop`（比如有未保存内容、正在写入、网页有历史），条件消失就立刻放开；不要用已废弃的 `WillPopScope`，也不要一直把 `canPop` 设为 `false`。
 
-系统返回会依次交给全局弹层、最近操作栏、另一可见栏，最后才交给系统退出；手势开始后会冻结目标，避免半途切栏或窄屏退场时底栏提前重排。如果改动了路由或返回拦截，测试要从真实入口进页面，覆盖手势跟随、取消、完成和明暗主题；没做真机手势验证要在 PR 里写明。
+系统返回会依次交给全局弹层、最近操作栏、另一可见栏，最后才交给系统退出；半途切栏或窄屏退场时底栏不会提前重排。如果改动了路由或返回拦截，测试要从真实入口进页面，覆盖取消、完成和明暗主题；没做真机验证要在 PR 里写明。
 
 ## AppManifest 与注册表
 
@@ -114,7 +112,7 @@ Android 预测性返回由 `AndroidManifest.xml`（`enableOnBackInvokedCallback=
 目前壳侧保留三处显式例外：
 
 1. `shell/profile/portal_bind/portal_status_page.dart` 导入了 `student_info` 的模型和存储来展示学生信息（绑定/解绑通知已统一走 `appRegistry.notifyPortalBindingChanged`）。
-2. `router.dart` 直接导入了校园地图地物详情页、课表特殊入口和通用 H5 承载页。
+2. `router.dart` 直接导入了课表特殊入口和通用 H5 承载页。
 3. `app.dart` 导入了 `student_info_academic_source.dart` 以及课表的 `TimetableWeeklyClasses`、`TimetableCalendarSource`、`TimetableLifecycleScope`、`TimetableController`、`TimetableChangeAlert` 和 `TimetableNotifyBridge`。
 
 ## 状态管理
@@ -129,19 +127,23 @@ Android 预测性返回由 `AndroidManifest.xml`（`enableOnBackInvokedCallback=
 
 `lib/mini_apps/calendar/` 保存手动日程、待办和同步标记（`calendar/events.json`、`todos.json`、`state.json`、`snapshot.json`，带 `schemaVersion`、原子写、坏条目跳过）。课程、考试与其他教务日程不复制存储，只通过 `lib/core/schedule/calendar_source.dart` 读取课表小程序对当天课表、调课和单日修改的投影；课表在 `app.dart` 启动时登记实现，日程页只读。
 
-每次成功同步后对比课表内容指纹，得到有变化的日期并显示 `new` 标记；首次同步只建立基线不标，点开该日期后清除。冷启动每天最多自动同步一次（`state.json` 的 `lastAutoSyncDate`），手动更新按钮不受限制。AI 解析走 `kCalendarAiEndpoint`，语音输入走 Android 系统语音识别（方法通道 `nuist/speech`），两者都只在用户确认前生成草稿。
+每次成功同步后对比课表内容指纹，得到有变化的日期并显示 `new` 标记；首次同步只建立基线不标，点开该日期后清除。冷启动每天最多自动同步一次（`state.json` 的 `lastAutoSyncDate`），手动更新按钮不受限制。AI 解析走 `kCalendarAiEndpoint`，语音输入走 Android 系统语音识别（方法通道 `com.itsupergod.xingli/speech`），两者都只在用户确认前生成草稿。
 
 ## 主题与色板
 
-项目启用 Material 3，明暗模式默认跟随系统，也可在「我的 → 设置」手动切换（`AppThemeMode` 持久化）。业务代码取色一律用 `AppPalette.of(context)`，不要直接引用 `AppColors` / `AppColorsDark`。课表、电费、空教室和校园地图各自也按明暗取值。
+项目启用 Material 3，明暗模式默认跟随系统，也可在「我的 → 设置」手动切换（`AppThemeMode` 持久化）。业务代码取色一律用 `AppPalette.of(context)`，不要直接引用 `AppColors` / `AppColorsDark`。课表、电费、空教室各自也按明暗取值。
 
-少数区域刻意不随深色模式反色，都在源码里写了注释：品牌色实心块上的白字、电费折线图 tooltip、校园地图浅色底图（外围面板仍跟随主题），以及学校原始 WebView 页面。
+少数区域刻意不随深色模式反色，都在源码里写了注释：品牌色实心块上的白字、电费折线图 tooltip，以及学校原始 WebView 页面。
 
-## 自有服务与隐私同意
+## 第三方服务与隐私同意
 
-应用公告、应用更新（`kUpdateEndpoint`）、贡献者名单和课表 WakeUp 分享通过 `lib/core/network/owned_api_client.dart` 的 `createOwnedApiDio()` 访问 `api_endpoints.dart` 配置的 HTTPS 端点，不复用门户 Cookie。该客户端只校验请求是否指向自有服务原点，不附加应用版本、包名、渠道、设备标识或系统信息。
+日程 AI 解析、WakeUp 课表分享口令解析都直接使用 `lib/core/config/api_endpoints.dart` 中配置的 `rili.itbaike.cn` HTTPS 端点，使用独立的 Dio，不复用门户 Cookie：
 
-首次启动会由 `PrivacyConsent`（`lib/core/privacy/privacy_consent.dart`）弹出隐私政策同意框，设置页里支持撤回（带 10 秒倒计时）和重新同意；`PRIVACY.md` 内容变动时递增 `kPrivacyPolicyVersion` 重新询问。隐私选择当前只用于门禁课表分享与导入；自有服务的公告、更新检查和下载在三种选择下都不携带客户端元数据。具体说明见 [隐私说明](../PRIVACY.md)。
+- 日程 AI（`kCalendarAiEndpoint`）只发送用户输入、当前时间与本机最近日程的标题/起止时间。
+- WakeUp 导入（`kWakeupImportEndpoint`）只发送 32 位分享口令。
+- 两个服务共用同一 Bearer 令牌（`kThirdPartyToken`）。
+
+首次启动会由 `PrivacyConsent`（`lib/core/privacy/privacy_consent.dart`）弹出隐私政策同意框，设置页里支持撤回（带 10 秒倒计时）和重新同意；`PRIVACY.md` 内容变动时递增 `kPrivacyPolicyVersion` 重新询问。隐私选择当前只用于门禁 WakeUp 课表分享与导入。具体说明见 [隐私说明](../PRIVACY.md)。
 
 ## 校园 VPN
 
@@ -173,7 +175,7 @@ WebView 不经过 Dio，要走 VPN 需由 `lib/core/network/campus_web_vpn.dart`
 
 - 每个 WebView 页面打开时 `register`，加载前 `await prepare()`，销毁时 `release()`。栈顶页面要求走 VPN 时下发代理，否则清除，出栈后恢复下层页面的设置。
 - 不走 VPN 的页面也必须登记，否则会沿用下层页面的代理。门户绑定页固定直连：VPN 认证依赖门户绑定，绑定页走 VPN 会互相卡死。
-- 当前登记：H5 小程序按 `useCampusVpn`，公告详情的 WebView 兜底走 VPN，公告外链页和门户绑定页直连；校园地图三维模型页只访问本机回环代理，不登记。
+- 当前登记：H5 小程序按 `useCampusVpn`，公告详情的 WebView 兜底走 VPN，公告外链页和门户绑定页直连。
 - 代理设置在单条队列中串行执行；隧道重建后端口变化会自动重新下发。前台的可恢复失效（引擎退出、探活失败、网络恢复、回到前台）由协调器以遵守后台退避的方式重连；断网和解绑等主动停止不重连，页面显示错误页和「重试」。
 - 走 VPN 时页面内全部请求（含第三方资源）都经隧道发出；隧道失效期间保留旧代理设置，请求直接失败，不会悄悄改走直连。直连页出栈恢复下层 VPN 页时若隧道已失效，前台自动重连，处于后台或此前主动停止时显示错误页；VPN 页不在栈顶时调用 `prepare()` 会报错而不是按直连加载。
 - 上层直连页位于栈顶期间，下层未销毁的 VPN 页的后台请求会临时走直连（Android 进程级代理的固有限制）。系统 WebView 不支持代理覆盖时显示错误页；iOS 尚未实现原生桥接，同样按不支持处理。
@@ -184,7 +186,7 @@ debug 和 release 构建都在本机留存完整脱敏诊断日志，不自动�
 
 ## 许可证与依赖
 
-项目按 AGPL-3.0 发布，不能打包闭源的 Google Play Services（`com.google.android.gms`）和 ML Kit（`com.google.mlkit`）：定位用原生 `LocationManager`（`DeviceLocationPlugin.kt`），`android/gradle.properties` 关闭了 `maplibre_gl.playServicesLocation`，`android/app/build.gradle.kts` 全局排除了上述两个 group。
+项目按 AGPL-3.0 发布，不能打包闭源的 Google Play Services（`com.google.android.gms`）和 ML Kit（`com.google.mlkit`）：`android/app/build.gradle.kts` 全局排除了上述两个 group。
 
 「开源许可」页由 Flutter 自动汇总 Dart 依赖的 LICENSE；Rust（`native/vpn`）、Android Gradle 依赖以及 Flutter 插件内置原生库的许可证在 Android 构建期由 Gradle 自动生成到 APK 的 `assets/native_licenses.txt`，无需手工维护。
 
@@ -192,7 +194,7 @@ debug 和 release 构建都在本机留存完整脱敏诊断日志，不自动�
 
 `test/` 下现有 60 多个测试文件，主要分三类：
 
-- 纯单元测试（`test()`）：覆盖课表解析/合并/diff/调课/提醒、统一门户登录与会话复用（`portal_session_test.dart`、`portal_cookie_manager_test.dart`、`portal_binding_test.dart`、`mini_apps_auth_recovery_test.dart`）、宽屏布局计算（`wide_layout_test.dart`）、学习卡片注册与刷新分发（`study_models_test.dart`）、校园地图代理与逻辑、日志脱敏与轮转等。
+- 纯单元测试（`test()`）：覆盖课表解析/合并/diff/调课/提醒、统一门户登录与会话复用（`portal_session_test.dart`、`portal_cookie_manager_test.dart`、`portal_binding_test.dart`、`mini_apps_auth_recovery_test.dart`）、宽屏布局计算（`wide_layout_test.dart`）、学习卡片注册与刷新分发（`study_models_test.dart`）、日志脱敏与轮转等。
 - Widget 测试（`testWidgets()`）：覆盖核心交互、状态流转、隐私与权限门禁、主题对比度以及窄屏溢出（如 `widget_test.dart`、`dark_theme_test.dart`、`study_pages_test.dart`）。
 - Rust 与 FFI 测试：`native/vpn` 下的 `cargo test` 以及加载宿主机 `libnuist_vpn` 动态库的 `vpn_dio_test.dart` 等。
 

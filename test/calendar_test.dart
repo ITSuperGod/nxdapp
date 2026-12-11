@@ -4,13 +4,13 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nuist_sta_app/core/app_directories.dart';
-import 'package:nuist_sta_app/core/logging/app_log.dart';
-import 'package:nuist_sta_app/core/schedule/calendar_source.dart';
-import 'package:nuist_sta_app/mini_apps/calendar/calendar_ai.dart';
-import 'package:nuist_sta_app/mini_apps/calendar/calendar_controller.dart';
-import 'package:nuist_sta_app/mini_apps/calendar/calendar_models.dart';
-import 'package:nuist_sta_app/mini_apps/calendar/calendar_store.dart';
+import 'package:xingli/core/app_directories.dart';
+import 'package:xingli/core/logging/app_log.dart';
+import 'package:xingli/core/schedule/calendar_source.dart';
+import 'package:xingli/mini_apps/calendar/calendar_ai.dart';
+import 'package:xingli/mini_apps/calendar/calendar_controller.dart';
+import 'package:xingli/mini_apps/calendar/calendar_models.dart';
+import 'package:xingli/mini_apps/calendar/calendar_store.dart';
 
 /// 可编程的课表数据源，替换真实课表小程序。
 class _FakeSource implements CalendarSchoolSource {

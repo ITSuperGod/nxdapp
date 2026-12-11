@@ -17,10 +17,6 @@ String _decodeHex(String hex) => String.fromCharCodes([
 // 校园根域
 const String _rootHex = '6e756973742e6564752e636e';
 
-// 校园地图后端地址（HTTPS 域名）
-const String _mapBaseUrlHex =
-    '68747470733a2f2f6d61702e64756f68756f2e6f72672e636e';
-
 // 公交公开页面与状态服务主机
 const String _shuttlePageUrlHex =
     '687474703a2f2f7777772e6e732d7265732e636e2f68796478666c61742f696e646578656c63742e68746d6c';
@@ -33,9 +29,6 @@ const String _vpnSpaKeyHex = '456e6c696e6b40313233';
 
 /// 校园根域，所有子域由它派生。
 final String kCampusRootDomain = _decodeHex(_rootHex);
-
-/// 校园地图后端地址；空串表示未配置。
-final String kCampusMapBaseUrl = _decodeHex(_mapBaseUrlHex);
 
 /// 公交公开页面，用于发现当前登录接口。
 final String kCampusShuttlePageUrl = _decodeHex(_shuttlePageUrlHex);

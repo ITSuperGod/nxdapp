@@ -2,19 +2,19 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nuist_sta_app/core/app_registry.dart';
-import 'package:nuist_sta_app/core/logging/app_log.dart';
-import 'package:nuist_sta_app/core/refresh/silent_refresh.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_api.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_change_format.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_controller.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_models.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_schedule_event.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_schedule_store.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_store.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_sync_diff.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_manifest.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_exams_manifest.dart';
+import 'package:xingli/core/app_registry.dart';
+import 'package:xingli/core/logging/app_log.dart';
+import 'package:xingli/core/refresh/silent_refresh.dart';
+import 'package:xingli/mini_apps/timetable/timetable_api.dart';
+import 'package:xingli/mini_apps/timetable/timetable_change_format.dart';
+import 'package:xingli/mini_apps/timetable/timetable_controller.dart';
+import 'package:xingli/mini_apps/timetable/timetable_models.dart';
+import 'package:xingli/mini_apps/timetable/timetable_schedule_event.dart';
+import 'package:xingli/mini_apps/timetable/timetable_schedule_store.dart';
+import 'package:xingli/mini_apps/timetable/timetable_store.dart';
+import 'package:xingli/mini_apps/timetable/timetable_sync_diff.dart';
+import 'package:xingli/mini_apps/timetable/timetable_manifest.dart';
+import 'package:xingli/mini_apps/timetable/timetable_exams_manifest.dart';
 
 // 虚构数据；时钟注入，不真正等待。
 Course _course(String id) => Course(

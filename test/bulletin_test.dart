@@ -10,19 +10,19 @@ import 'dart:async';
 // ignore: depend_on_referenced_packages
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nuist_sta_app/core/app_directories.dart';
-import 'package:nuist_sta_app/core/config/campus_config.dart';
-import 'package:nuist_sta_app/core/theme.dart';
-import 'package:nuist_sta_app/mini_apps/bulletin/bulletin_api.dart';
-import 'package:nuist_sta_app/mini_apps/bulletin/bulletin_attachment_preview.dart';
-import 'package:nuist_sta_app/mini_apps/bulletin/bulletin_controller.dart';
-import 'package:nuist_sta_app/mini_apps/bulletin/bulletin_detail_parser.dart';
-import 'package:nuist_sta_app/mini_apps/bulletin/bulletin_detail_repository.dart';
-import 'package:nuist_sta_app/mini_apps/bulletin/bulletin_detail_store.dart';
-import 'package:nuist_sta_app/mini_apps/bulletin/bulletin_home_card.dart';
-import 'package:nuist_sta_app/mini_apps/bulletin/bulletin_models.dart';
-import 'package:nuist_sta_app/mini_apps/bulletin/bulletin_store.dart';
-import 'package:nuist_sta_app/mini_apps/bulletin/bulletin_tagger.dart';
+import 'package:xingli/core/app_directories.dart';
+import 'package:xingli/core/config/campus_config.dart';
+import 'package:xingli/core/theme.dart';
+import 'package:xingli/mini_apps/bulletin/bulletin_api.dart';
+import 'package:xingli/mini_apps/bulletin/bulletin_attachment_preview.dart';
+import 'package:xingli/mini_apps/bulletin/bulletin_controller.dart';
+import 'package:xingli/mini_apps/bulletin/bulletin_detail_parser.dart';
+import 'package:xingli/mini_apps/bulletin/bulletin_detail_repository.dart';
+import 'package:xingli/mini_apps/bulletin/bulletin_detail_store.dart';
+import 'package:xingli/mini_apps/bulletin/bulletin_home_card.dart';
+import 'package:xingli/mini_apps/bulletin/bulletin_models.dart';
+import 'package:xingli/mini_apps/bulletin/bulletin_store.dart';
+import 'package:xingli/mini_apps/bulletin/bulletin_tagger.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -378,7 +378,7 @@ void main() {
   });
 
   group('附件预览与缓存清理', () {
-    const pdfChannel = MethodChannel('dev.duohuo.nuist_sta_app/attachment_pdf');
+    const pdfChannel = MethodChannel('com.itsupergod.xingli/attachment_pdf');
     final png = base64Decode(
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGMwnvn/PwAFmQLLFOU//QAAAABJRU5ErkJggg==',
     );

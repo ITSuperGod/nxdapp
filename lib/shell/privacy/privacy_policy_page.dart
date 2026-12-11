@@ -3,7 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../../core/colors.dart';
 import '../../core/logging/app_log.dart';
-import '../update/update_markdown.dart';
+import 'privacy_markdown.dart';
 
 /// 隐私政策页：渲染随安装包打包的 `PRIVACY.md`，与仓库中的文件保持同一份。
 class PrivacyPolicyPage extends StatefulWidget {
@@ -67,7 +67,7 @@ class _PrivacyPolicyPageState extends State<PrivacyPolicyPage> {
           if (!snapshot.hasData) {
             return const Center(child: CircularProgressIndicator());
           }
-          return UpdateChangelog.scrollable(data: snapshot.data!);
+          return PrivacyMarkdown(data: snapshot.data!);
         },
       ),
     );

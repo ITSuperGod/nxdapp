@@ -6,7 +6,9 @@ import '../../core/logging/app_log.dart';
 
 /// 只负责明日提醒的原生通道，与课前 N 分钟提醒独立。
 class NextDayReminderChannel {
-  static const _channel = MethodChannel('nuist/timetable_next_day');
+  static const _channel = MethodChannel(
+    'com.itsupergod.xingli/timetable_next_day',
+  );
   static final _log = AppLog.logger('timetable.next_day_reminder');
 
   /// 更新原生缓存并重排；不支持的平台/测试环境退化为无通知。

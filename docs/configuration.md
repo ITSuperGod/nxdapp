@@ -6,12 +6,11 @@
 
 ## 唯一配置入口
 
-`lib/core/config/campus_config.dart` 存放 6 个 hex 常量：
+`lib/core/config/campus_config.dart` 存放 5 个 hex 常量：
 
 | 常量（hex） | 解码后 |
 |---|---|
 | `_rootHex` | 校园根域名，所有校内子域由它派生 |
-| `_mapBaseUrlHex` | 校园地图后端地址（`duohuo.org.cn` 的 HTTPS 地图子域） |
 | `_shuttlePageUrlHex` | 校园小公交公开页面地址（第三方 HTTP 页面） |
 | `_shuttleApiHostHex` | 校园小公交实时状态服务主机（第三方公网 IP） |
 | `_physicalTestHostHex` | 体测成绩查询系统主机（校内 IP，仅 HTTP，经校园 VPN 访问） |
@@ -19,9 +18,13 @@
 
 导出的 `CampusHosts` 中，`authserver`、`jwxt`、`icard`、`iportal`、`bulletin`、`labor`（CAS 要求首字母大写）、`cxcyjy`、`cxxf`、`library`、`vpnController` 由根域派生，`shuttleApi` 直接解码自 `_shuttleApiHostHex`，`physicalTest` 直接解码自 `_physicalTestHostHex`。业务代码只引用 `CampusHosts`。
 
-社团自有服务（应用公告、应用更新 `kUpdateEndpoint`、贡献者名单、课表 WakeUp 分享与导入）不属于校内地址，以明文常量放在 `lib/core/config/api_endpoints.dart`。
+公网第三方服务以明文常量放在 `lib/core/config/api_endpoints.dart`：
 
-日程 AI 解析使用第三方服务 `https://rili.itbaike.cn/api.php`（`kCalendarAiEndpoint`），只发送用户输入、当前时间与本机最近日程的标题/起止时间，不携带门户凭据、Cookie 或学号；其 Bearer 令牌同样以 hex 形式存放在 `api_endpoints.dart`。语音输入只调用 Android 系统 `SpeechRecognizer`，结果留在本机。
+- 日程 AI 解析 `https://rili.itbaike.cn/api.php`（`kCalendarAiEndpoint`），只发送用户输入、当前时间与本机最近日程的标题/起止时间，不携带门户凭据、Cookie 或学号。
+- WakeUp 课表分享口令解析 `https://rili.itbaike.cn/wakeup.php`（`kWakeupImportEndpoint`），只发送 32 位分享口令。
+- 两个服务共用的 Bearer 令牌同样以 hex 形式存放在 `api_endpoints.dart`。
+
+语音输入只调用 Android 系统 `SpeechRecognizer`，结果留在本机。
 
 需要修改地址或密钥时，只改 `campus_config.dart` 一处即可（仅支持 ASCII）：
 
@@ -34,9 +37,9 @@ python3 -c "print('your-host.example'.encode().hex())"
 
 ## Android 明文放行清单（NSC）
 
-Android 的网络安全配置是原生 XML，无法执行 Dart。`android/app/build.gradle.kts` 在构建时会用正则读取 `campus_config.dart` 里的 `_mapBaseUrlHex`、`_shuttlePageUrlHex`、`_shuttleApiHostHex` 和 `_physicalTestHostHex`，解码后动态生成 NSC 到 `build/app/generated/nsc/`（不入库）：
+Android 的网络安全配置是原生 XML，无法执行 Dart。`android/app/build.gradle.kts` 在构建时会用正则读取 `campus_config.dart` 里的 `_shuttlePageUrlHex`、`_shuttleApiHostHex` 和 `_physicalTestHostHex`，解码后动态生成 NSC 到 `build/app/generated/nsc/`（不入库）：
 
-- `release`：放行地图主机、两个小公交主机、体测成绩主机、`duohuo.org.cn` 和 `127.0.0.1`。小公交和体测成绩系统只有 HTTP，必须放行；`127.0.0.1` 供校园地图本地环回代理（`CampusMapProxy`）使用，让 MapLibre 原生层在校外经内置 VPN 加载资源；地图后端已切 HTTPS，保留放行只是方便本地联调临时切 HTTP。
+- `release`：放行两个小公交主机、体测成绩主机和 `127.0.0.1`。小公交和体测成绩系统只有 HTTP，必须放行；`127.0.0.1` 供 WebView 代理本地环回使用。
 - `debug`：在 `release` 基础上额外放行 `localhost` 和 `10.0.2.2`，并信任用户 CA 证书（抓包用）。
 
 ## 代码约定与检查

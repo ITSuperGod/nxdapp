@@ -1,38 +1,35 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nuist_sta_app/core/app_manifest.dart';
-import 'package:nuist_sta_app/core/app_registry.dart';
-import 'package:nuist_sta_app/core/app_select.dart';
-import 'package:nuist_sta_app/core/auth/portal_exceptions.dart';
-import 'package:nuist_sta_app/core/navigation/app_navigation.dart';
-import 'package:nuist_sta_app/core/theme.dart';
-import 'package:nuist_sta_app/mini_apps/academic/academic_controller.dart';
-import 'package:nuist_sta_app/mini_apps/academic/academic_models.dart';
-import 'package:nuist_sta_app/mini_apps/academic/academic_summary_card.dart';
-import 'package:nuist_sta_app/mini_apps/free_classroom/free_classroom_controller.dart';
-import 'package:nuist_sta_app/mini_apps/free_classroom/free_classroom_models.dart';
-import 'package:nuist_sta_app/mini_apps/free_classroom/free_classroom_page.dart';
-import 'package:nuist_sta_app/mini_apps/free_classroom/free_classroom_sheets.dart';
-import 'package:nuist_sta_app/mini_apps/innovation_credit/innovation_credit_card.dart';
-import 'package:nuist_sta_app/mini_apps/innovation_credit/innovation_credit_controller.dart';
-import 'package:nuist_sta_app/mini_apps/innovation_credit/innovation_credit_models.dart';
-import 'package:nuist_sta_app/mini_apps/innovation_credit/innovation_credit_page.dart';
-import 'package:nuist_sta_app/mini_apps/labor_score/labor_score_card.dart';
-import 'package:nuist_sta_app/mini_apps/labor_score/labor_score_controller.dart';
-import 'package:nuist_sta_app/mini_apps/labor_score/labor_score_models.dart';
-import 'package:nuist_sta_app/mini_apps/score/score_card.dart';
-import 'package:nuist_sta_app/mini_apps/score/score_controller.dart';
-import 'package:nuist_sta_app/mini_apps/score/score_models.dart';
-import 'package:nuist_sta_app/mini_apps/score/score_page.dart';
-import 'package:nuist_sta_app/mini_apps/student_info/student_info_card.dart';
-import 'package:nuist_sta_app/mini_apps/student_info/student_info_controller.dart';
-import 'package:nuist_sta_app/mini_apps/student_info/student_info_models.dart';
-import 'package:nuist_sta_app/router.dart';
-import 'package:nuist_sta_app/shell/announcement/announcement_api.dart';
-import 'package:nuist_sta_app/shell/announcement/announcement_controller.dart';
-import 'package:nuist_sta_app/shell/deferred_while_hidden.dart';
+import 'package:xingli/core/app_manifest.dart';
+import 'package:xingli/core/app_registry.dart';
+import 'package:xingli/core/app_select.dart';
+import 'package:xingli/core/auth/portal_exceptions.dart';
+import 'package:xingli/core/navigation/app_navigation.dart';
+import 'package:xingli/core/theme.dart';
+import 'package:xingli/mini_apps/academic/academic_controller.dart';
+import 'package:xingli/mini_apps/academic/academic_models.dart';
+import 'package:xingli/mini_apps/academic/academic_summary_card.dart';
+import 'package:xingli/mini_apps/free_classroom/free_classroom_controller.dart';
+import 'package:xingli/mini_apps/free_classroom/free_classroom_models.dart';
+import 'package:xingli/mini_apps/free_classroom/free_classroom_page.dart';
+import 'package:xingli/mini_apps/free_classroom/free_classroom_sheets.dart';
+import 'package:xingli/mini_apps/innovation_credit/innovation_credit_card.dart';
+import 'package:xingli/mini_apps/innovation_credit/innovation_credit_controller.dart';
+import 'package:xingli/mini_apps/innovation_credit/innovation_credit_models.dart';
+import 'package:xingli/mini_apps/innovation_credit/innovation_credit_page.dart';
+import 'package:xingli/mini_apps/labor_score/labor_score_card.dart';
+import 'package:xingli/mini_apps/labor_score/labor_score_controller.dart';
+import 'package:xingli/mini_apps/labor_score/labor_score_models.dart';
+import 'package:xingli/mini_apps/score/score_card.dart';
+import 'package:xingli/mini_apps/score/score_controller.dart';
+import 'package:xingli/mini_apps/score/score_models.dart';
+import 'package:xingli/mini_apps/score/score_page.dart';
+import 'package:xingli/mini_apps/student_info/student_info_card.dart';
+import 'package:xingli/mini_apps/student_info/student_info_controller.dart';
+import 'package:xingli/mini_apps/student_info/student_info_models.dart';
+import 'package:xingli/router.dart';
+import 'package:xingli/shell/deferred_while_hidden.dart';
 
 void main() {
   group('工具箱懒加载与状态恢复', () {
@@ -53,13 +50,8 @@ void main() {
         },
       );
       final navigation = AppNavigationController();
-      final announcements = AnnouncementController.test(
-        fetch: ({etag, lastModified}) async =>
-            const AnnouncementFetchResult(notModified: false, items: []),
-      );
       final router = buildRouter(
         navigation: navigation,
-        announcementController: announcements,
         ignorePlatformInitialRoute: true,
         registry: AppRegistry([
           AppManifest(
@@ -76,7 +68,6 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
         navigation.dispose();
         router.dispose();
-        announcements.dispose();
       });
       await tester.pumpWidget(
         MaterialApp.router(
@@ -94,7 +85,7 @@ void main() {
       );
       await tester.pump(const Duration(seconds: 4));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('工具箱'));
+      await tester.tap(find.text('学习'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byKey(const Key('pane-input')), '保留输入');
       tester.view.viewInsets = const FakeViewPadding(bottom: 300);
@@ -108,7 +99,7 @@ void main() {
       );
       expect(
         MediaQuery.viewInsetsOf(
-          navigation.branchNavigatorKeys[1].currentContext!,
+          navigation.branchNavigatorKeys[2].currentContext!,
         ).bottom,
         greaterThan(0),
       );
@@ -129,21 +120,15 @@ void main() {
 
       final fixture = _StudyFixture();
       final navigation = AppNavigationController();
-      final announcements = AnnouncementController.test(
-        fetch: ({etag, lastModified}) async =>
-            const AnnouncementFetchResult(notModified: false, items: []),
-      );
       final router = buildRouter(
         navigation: navigation,
         registry: fixture.registry,
-        announcementController: announcements,
         ignorePlatformInitialRoute: true,
       );
       addTearDown(() async {
         await tester.pumpWidget(const SizedBox.shrink());
         navigation.dispose();
         router.dispose();
-        announcements.dispose();
         fixture.dispose();
       });
 
@@ -156,19 +141,10 @@ void main() {
 
       await tester.pump(const Duration(seconds: 4));
       await tester.pump();
-      expect(fixture.reads, {
-        'student-info': 1,
-        'academic': 1,
-        'scores': 1,
-        'innovation-credit': 1,
-        'labor-score': 1,
-      });
+      expect(fixture.reads, isEmpty);
       expect(fixture.totalFetches, 0);
-      for (final text in _StudyFixture.cachedTexts) {
-        expect(find.text(text, skipOffstage: false), findsOneWidget);
-      }
 
-      await tester.tap(find.text('工具箱'));
+      await tester.tap(find.text('学习'));
       await tester.pumpAndSettle();
 
       expect(fixture.reads, {
@@ -308,10 +284,6 @@ void main() {
         bindingCheck: () async => true,
       );
       final navigation = AppNavigationController();
-      final announcements = AnnouncementController.test(
-        fetch: ({etag, lastModified}) async =>
-            const AnnouncementFetchResult(notModified: false, items: []),
-      );
       final router = buildRouter(
         navigation: navigation,
         registry: AppRegistry([
@@ -327,20 +299,18 @@ void main() {
             ),
           ),
         ]),
-        announcementController: announcements,
         ignorePlatformInitialRoute: true,
       );
       addTearDown(() async {
         await tester.pumpWidget(const SizedBox.shrink());
         router.dispose();
         navigation.dispose();
-        announcements.dispose();
         score.dispose();
       });
       await tester.pumpWidget(
         MaterialApp.router(theme: appDarkTheme(), routerConfig: router),
       );
-      await tester.tap(find.text('工具箱'));
+      await tester.tap(find.text('学习'));
       await tester.pumpAndSettle();
       expect(score.report, isNull);
       expect(score.portalBound, isTrue);
@@ -354,41 +324,13 @@ void main() {
       expect(find.text('成绩概览'), findsNothing);
       final context = tester.element(find.byType(ScorePage));
       expect(Theme.of(context).brightness, Brightness.dark);
-      final route = ModalRoute.of(context)! as PageRoute;
 
-      Future<void> gesture(String method, [double progress = 0]) async {
-        const codec = StandardMethodCodec();
-        ByteData? response;
-        await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
-          'flutter/backgesture',
-          codec.encodeMethodCall(
-            MethodCall(method, {
-              'touchOffset': [5.0, 300.0],
-              'progress': progress,
-              'swipeEdge': 0,
-            }),
-          ),
-          (data) => response = data,
-        );
-        if (method == 'startBackGesture') {
-          expect(codec.decodeEnvelope(response!), isTrue);
-        }
-        await tester.pumpAndSettle();
-      }
-
-      await gesture('startBackGesture');
-      await gesture('updateBackGestureProgress', 0.4);
-      expect(route.animation!.value, lessThan(1));
-      await gesture('cancelBackGesture');
-      expect(find.text('暂无体测成绩'), findsOneWidget);
-
-      await gesture('startBackGesture');
-      await gesture('updateBackGestureProgress', 0.4);
-      await gesture('commitBackGesture');
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
       expect(find.byType(ScorePage), findsNothing);
       expect(find.byType(ScoreCard).hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);
-    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+    });
 
     testWidgets('从历史课程切换到体测时展示最近学期概览并逐批显示成绩', (tester) async {
       final score = _scoreController(
@@ -950,14 +892,6 @@ class _StudyFixture {
       ),
     ]);
   }
-
-  static const cachedTexts = [
-    '2025-2026-1',
-    '3.500',
-    '2025-2026-2',
-    '缓存双创项目',
-    '核算于 10-01',
-  ];
 
   static const freshTexts = [
     '2026-2027-2',

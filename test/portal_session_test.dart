@@ -6,22 +6,22 @@ import 'dart:typed_data';
 import 'package:cookie_jar/cookie_jar.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nuist_sta_app/core/auth/cas_session.dart';
-import 'package:nuist_sta_app/core/auth/campus_transport.dart';
-import 'package:nuist_sta_app/core/auth/established_store.dart';
-import 'package:nuist_sta_app/core/auth/nuist_login.dart';
-import 'package:nuist_sta_app/core/auth/portal_credentials.dart';
-import 'package:nuist_sta_app/core/auth/portal_cookie_manager.dart';
-import 'package:nuist_sta_app/core/auth/portal_cookie_store.dart';
-import 'package:nuist_sta_app/core/auth/portal_exceptions.dart';
-import 'package:nuist_sta_app/core/auth/portal_http.dart';
-import 'package:nuist_sta_app/core/auth/portal_session.dart';
-import 'package:nuist_sta_app/core/auth/service_auth_spec.dart';
-import 'package:nuist_sta_app/core/auth/session_executor.dart';
-import 'package:nuist_sta_app/core/config/campus_config.dart';
-import 'package:nuist_sta_app/core/logging/app_log.dart';
-import 'package:nuist_sta_app/core/network/vpn_auth.dart';
-import 'package:nuist_sta_app/mini_apps/library/library_api.dart';
+import 'package:xingli/core/auth/cas_session.dart';
+import 'package:xingli/core/auth/campus_transport.dart';
+import 'package:xingli/core/auth/established_store.dart';
+import 'package:xingli/core/auth/nuist_login.dart';
+import 'package:xingli/core/auth/portal_credentials.dart';
+import 'package:xingli/core/auth/portal_cookie_manager.dart';
+import 'package:xingli/core/auth/portal_cookie_store.dart';
+import 'package:xingli/core/auth/portal_exceptions.dart';
+import 'package:xingli/core/auth/portal_http.dart';
+import 'package:xingli/core/auth/portal_session.dart';
+import 'package:xingli/core/auth/service_auth_spec.dart';
+import 'package:xingli/core/auth/session_executor.dart';
+import 'package:xingli/core/config/campus_config.dart';
+import 'package:xingli/core/logging/app_log.dart';
+import 'package:xingli/core/network/vpn_auth.dart';
+import 'package:xingli/mini_apps/library/library_api.dart';
 // 与现有 WebView 测试一致，仅使用已安装插件的平台接口模拟 Cookie 写入。
 // ignore: depend_on_referenced_packages
 import 'package:webview_flutter_platform_interface/webview_flutter_platform_interface.dart';
@@ -587,9 +587,7 @@ void main() {
         })!;
         reference = Map<String, Object?>.from(evidence['record_ref'] as Map);
         await AppLog.snapshot();
-        final attachments = Directory(
-          '${temp.path}/nuist_sta_app/logs/records',
-        );
+        final attachments = Directory('${temp.path}/xingli/logs/records');
         final attachment = await attachments
             .list()
             .where((entry) => entry is File)

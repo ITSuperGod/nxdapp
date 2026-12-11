@@ -21,8 +21,12 @@ class CalendarVoice {
 
   static final instance = CalendarVoice._();
 
-  static const MethodChannel _methods = MethodChannel('nuist/speech');
-  static const EventChannel _events = EventChannel('nuist/speech/events');
+  static const MethodChannel _methods = MethodChannel(
+    'com.itsupergod.xingli/speech',
+  );
+  static const EventChannel _events = EventChannel(
+    'com.itsupergod.xingli/speech/events',
+  );
 
   Stream<CalendarSpeechEvent>? _stream;
 

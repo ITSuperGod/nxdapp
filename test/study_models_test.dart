@@ -2,12 +2,12 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nuist_sta_app/core/app_manifest.dart';
-import 'package:nuist_sta_app/core/app_registry.dart';
-import 'package:nuist_sta_app/mini_apps/academic/academic_models.dart';
-import 'package:nuist_sta_app/mini_apps/free_classroom/free_classroom_models.dart';
-import 'package:nuist_sta_app/mini_apps/registry.dart';
-import 'package:nuist_sta_app/mini_apps/score/score_models.dart';
+import 'package:xingli/core/app_manifest.dart';
+import 'package:xingli/core/app_registry.dart';
+import 'package:xingli/mini_apps/academic/academic_models.dart';
+import 'package:xingli/mini_apps/free_classroom/free_classroom_models.dart';
+import 'package:xingli/mini_apps/registry.dart';
+import 'package:xingli/mini_apps/score/score_models.dart';
 
 AcademicSummary _parseAcademic(Map<String, dynamic> json) =>
     AcademicSummary.fromJson(json, fetchedAt: DateTime(2025, 9, 1));
@@ -479,7 +479,7 @@ void main() {
       expect(() => registry.byId.clear(), throwsUnsupportedError);
     });
 
-    test('实际工具箱保持五张卡片及三个详情入口', () {
+    test('实际工具箱保持五张卡片及九个宫格入口', () {
       expect(appRegistry.studyApps.map((app) => app.id), [
         'student-info',
         'academic',
@@ -487,7 +487,7 @@ void main() {
         'innovation-credit',
         'labor-score',
       ]);
-      expect(appRegistry.homeGridApps, hasLength(10));
+      expect(appRegistry.homeGridApps, hasLength(9));
       expect(appRegistry.byId.containsKey('student-info'), isFalse);
       expect(appRegistry.byId.containsKey('academic'), isFalse);
       for (final id in ['scores', 'innovation-credit', 'labor-score']) {

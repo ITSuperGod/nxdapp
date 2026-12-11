@@ -12,7 +12,7 @@ import '../logging/app_log.dart';
 /// Flutter 的 [SystemUiMode.edgeToEdge] 只在 Android 10（API 29）及以上生效，
 /// Android 8–9 内容不延伸到导航栏下，导航栏改用页面底部的实心底色。
 abstract final class AppSystemBars {
-  static const _channel = MethodChannel('nuist/system_bars');
+  static const _channel = MethodChannel('com.itsupergod.xingli/system_bars');
   static final _log = AppLog.logger('core.system_bars');
 
   /// Flutter 全面屏模式生效的最低 Android 版本。

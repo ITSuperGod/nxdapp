@@ -2,10 +2,10 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nuist_sta_app/core/auth/portal_exceptions.dart';
-import 'package:nuist_sta_app/core/network/campus_web_vpn.dart';
-import 'package:nuist_sta_app/core/network/vpn_gateway.dart';
-import 'package:nuist_sta_app/core/network/web_proxy_bridge.dart';
+import 'package:xingli/core/auth/portal_exceptions.dart';
+import 'package:xingli/core/network/campus_web_vpn.dart';
+import 'package:xingli/core/network/vpn_gateway.dart';
+import 'package:xingli/core/network/web_proxy_bridge.dart';
 
 class _FakeTunnel implements VpnSessionSource {
   final _changes = StreamController<VpnSessionChange>.broadcast();

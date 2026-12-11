@@ -10,7 +10,6 @@ import 'timetable_schedule_event_detail_sheet.dart';
 import 'timetable_schedule_event.dart';
 import 'timetable_change_alert.dart';
 import 'timetable_controller.dart';
-import 'timetable_export_page.dart';
 import 'timetable_notify_bridge.dart' show WidgetPinSize;
 import 'timetable_import_page.dart';
 import 'timetable_perf.dart';
@@ -628,14 +627,6 @@ class _TimetablePageState extends State<TimetablePage> {
     );
   }
 
-  void _openExport() {
-    Navigator.of(context).push(
-      AppPageRoute<void>(
-        builder: (_) => TimetableExportPage(controller: _controller),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     if (AppNavigation.isVisibleOf(context) &&
@@ -708,7 +699,6 @@ class _TimetablePageState extends State<TimetablePage> {
                                                 TimetableSyncStatus.syncing),
                                     syncError: _showSyncErrorDot,
                                     onSettings: _openSettings,
-                                    onExport: _openExport,
                                   ),
                                 ),
                                 Expanded(
@@ -885,7 +875,6 @@ class _TopBar extends StatelessWidget {
     required this.onAdd,
     required this.onSync,
     required this.onSettings,
-    required this.onExport,
   });
 
   final int week;
@@ -906,7 +895,6 @@ class _TopBar extends StatelessWidget {
   final void Function(BuildContext anchorContext) onAdd;
   final VoidCallback onSync;
   final VoidCallback onSettings;
-  final VoidCallback onExport;
 
   @override
   Widget build(BuildContext context) {
@@ -1062,12 +1050,6 @@ class _TopBar extends StatelessWidget {
                 onTap: () => onAdd(buttonContext),
                 tooltip: '添加',
               ),
-            ),
-            _IconBtn(
-              key: const Key('timetable_export_button'),
-              icon: Icons.ios_share,
-              onTap: onExport,
-              tooltip: '导出到 WakeUp',
             ),
             if (syncing)
               SizedBox(

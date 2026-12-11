@@ -4,24 +4,24 @@ import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nuist_sta_app/core/app_registry.dart';
-import 'package:nuist_sta_app/core/logging/diagnostic_error.dart';
+import 'package:xingli/core/app_registry.dart';
+import 'package:xingli/core/logging/diagnostic_error.dart';
 import 'package:cookie_jar/cookie_jar.dart';
-import 'package:nuist_sta_app/core/auth/campus_transport.dart';
-import 'package:nuist_sta_app/core/auth/cas_session.dart';
-import 'package:nuist_sta_app/core/auth/portal_cookie_store.dart';
-import 'package:nuist_sta_app/core/auth/portal_exceptions.dart';
-import 'package:nuist_sta_app/core/auth/session_executor.dart';
-import 'package:nuist_sta_app/core/config/campus_config.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_api.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_controller.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_exams_manifest.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_manifest.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_models.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_overrides.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_schedule_event.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_schedule_store.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_store.dart';
+import 'package:xingli/core/auth/campus_transport.dart';
+import 'package:xingli/core/auth/cas_session.dart';
+import 'package:xingli/core/auth/portal_cookie_store.dart';
+import 'package:xingli/core/auth/portal_exceptions.dart';
+import 'package:xingli/core/auth/session_executor.dart';
+import 'package:xingli/core/config/campus_config.dart';
+import 'package:xingli/mini_apps/timetable/timetable_api.dart';
+import 'package:xingli/mini_apps/timetable/timetable_controller.dart';
+import 'package:xingli/mini_apps/timetable/timetable_exams_manifest.dart';
+import 'package:xingli/mini_apps/timetable/timetable_manifest.dart';
+import 'package:xingli/mini_apps/timetable/timetable_models.dart';
+import 'package:xingli/mini_apps/timetable/timetable_overrides.dart';
+import 'package:xingli/mini_apps/timetable/timetable_schedule_event.dart';
+import 'package:xingli/mini_apps/timetable/timetable_schedule_store.dart';
+import 'package:xingli/mini_apps/timetable/timetable_store.dart';
 
 Course _course(String id, {int day = 1}) => Course(
   id: id,

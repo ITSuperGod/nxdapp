@@ -4,14 +4,14 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nuist_sta_app/core/app_info.dart';
-import 'package:nuist_sta_app/core/privacy/privacy_consent.dart';
-import 'package:nuist_sta_app/core/privacy/privacy_consent_dialog.dart';
-import 'package:nuist_sta_app/core/theme.dart';
-import 'package:nuist_sta_app/shell/privacy/privacy_policy_page.dart';
-import 'package:nuist_sta_app/shell/profile/about/about_page.dart';
-import 'package:nuist_sta_app/shell/profile/about/native_licenses.dart';
-import 'package:nuist_sta_app/shell/profile/settings/settings_page.dart';
+import 'package:xingli/core/app_info.dart';
+import 'package:xingli/core/privacy/privacy_consent.dart';
+import 'package:xingli/core/privacy/privacy_consent_dialog.dart';
+import 'package:xingli/core/theme.dart';
+import 'package:xingli/shell/privacy/privacy_policy_page.dart';
+import 'package:xingli/shell/profile/about/about_page.dart';
+import 'package:xingli/shell/profile/about/native_licenses.dart';
+import 'package:xingli/shell/profile/settings/settings_page.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -278,7 +278,7 @@ void main() {
   group('静态资源与原生许可证', () {
     test('打包的 PRIVACY.md 可读取并包含适用范围说明', () async {
       final text = await rootBundle.loadString(PrivacyPolicyPage.assetPath);
-      expect(text, allOf(contains('不携带应用版本'), contains('课表分享')));
+      expect(text, allOf(contains('不携带应用版本'), contains('WakeUp 课表导入')));
     });
 
     test('按分隔行解析，跳过空条目', () {

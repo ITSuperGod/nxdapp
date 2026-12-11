@@ -13,20 +13,19 @@ import '../../mini_apps/registry.dart';
 import '../deferred_while_hidden.dart';
 import '../home/app_grid_item.dart';
 
-/// 工具箱：全部小程序宫格 + 原学习页卡片。
+/// 工具箱：全部小程序宫格与首页卡片。
 ///
-/// 首页改为日程后，查询类入口都收在这里；下拉同时刷新这些模块的卡片。
+/// 首页改为日程后，查询类入口都收在这里；下拉刷新这些模块的卡片。
 class ToolboxPage extends StatelessWidget {
   const ToolboxPage({super.key, this.registry});
 
   /// 可覆盖注册表；未指定时使用应用的全量注册信息。
   final AppRegistry? registry;
 
-  static Future<void> _refreshAll(AppRegistry apps) =>
-      SilentRefresh.runAll('shell.toolbox', {
-        for (final app in apps.apps)
-          app.id: ?(app.onHomeRefresh ?? app.studyCard?.onRefresh),
-      });
+  static Future<void> _refreshAll(AppRegistry apps) => SilentRefresh.runAll(
+    'shell.toolbox',
+    {for (final app in apps.apps) app.id: ?app.onHomeRefresh},
+  );
 
   Future<void> _openApp(BuildContext context, AppManifest app) async {
     if (app.entryNotice case final notice?) {
@@ -51,7 +50,6 @@ class ToolboxPage extends StatelessWidget {
       for (final app in apps.apps)
         if (app.homeCard case final card?) (app: app, builder: card),
     ];
-    final cards = apps.studyApps;
     return Scaffold(
       appBar: AppBar(title: const Text('工具箱')),
       body: PullToRefresh(
@@ -122,29 +120,6 @@ class ToolboxPage extends StatelessWidget {
                 },
               ),
             ),
-            if (cards.isNotEmpty) ...[
-              const SizedBox(height: 18),
-              Padding(
-                padding: const EdgeInsets.only(left: 4, bottom: 6),
-                child: Text(
-                  '常用',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: palette.labelText,
-                  ),
-                ),
-              ),
-              for (final (index, app) in cards.indexed) ...[
-                if (index > 0) const SizedBox(height: 12),
-                // 页签在后台预加载：卡片空闲时逐张构建并仅读本地缓存。
-                DeferredWhileHidden(
-                  key: ValueKey(app.id),
-                  delay: Duration(milliseconds: 2000 + index * 200),
-                  builder: app.studyCard!.builder,
-                ),
-              ],
-            ],
           ],
         ),
       ),

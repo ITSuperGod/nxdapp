@@ -1,4 +1,4 @@
-name: Build Release APK
+﻿name: Build Release APK
 
 on:
   push:
@@ -58,7 +58,7 @@ jobs:
           if [ "$EVENT_NAME" = "push" ]; then
             CHANNEL=release
             RELEASE_TAG="$REF_NAME"
-            ARTIFACT_FILE="NUIST++-android-arm64.apk"
+            ARTIFACT_FILE="xingli-android-arm64.apk"
           else
             CHANNEL="$INPUT_CHANNEL"
             case "$CHANNEL" in
@@ -77,7 +77,7 @@ jobs:
             BASE_VERSION="$(sed -n 's/^version:[[:space:]]*\([^+[:space:]]*\).*/\1/p' pubspec.yaml)"
             test -n "$BASE_VERSION"
             BUILD_NAME="${BASE_VERSION}+${SHORT_SHA}"
-            ARTIFACT_FILE="NUIST++-${CHANNEL}-${SHORT_SHA}-android-arm64.apk"
+            ARTIFACT_FILE="xingli-${CHANNEL}-${SHORT_SHA}-android-arm64.apk"
           fi
           PUBLISH=false
           if [ -n "$RELEASE_TAG" ]; then
@@ -97,10 +97,10 @@ jobs:
           fi
           {
             # 写入 GITHUB_ENV 的变量会传给后续所有步骤（包括第三方 Action），
-            # 统一加 NUIST_ 前缀，避免与 flutter-action 内部的 CHANNEL 等变量冲突。
-            echo "NUIST_APP_CHANNEL=$CHANNEL"
-            echo "NUIST_BUILD_NAME=$BUILD_NAME"
-            echo "NUIST_ARTIFACT_FILE=$ARTIFACT_FILE"
+            # 统一加 XINGLI_ 前缀，避免与 flutter-action 内部的 CHANNEL 等变量冲突。
+            echo "XINGLI_APP_CHANNEL=$CHANNEL"
+            echo "XINGLI_BUILD_NAME=$BUILD_NAME"
+            echo "XINGLI_ARTIFACT_FILE=$ARTIFACT_FILE"
           } >> "$GITHUB_ENV"
           {
             echo "publish=$PUBLISH"
@@ -201,15 +201,15 @@ jobs:
           set -euo pipefail
           # 手动触发时版本号带短 SHA；tag 触发沿用 pubspec.yaml 的版本号。
           EXTRA_ARGS=()
-          if [ -n "$NUIST_BUILD_NAME" ]; then
-            EXTRA_ARGS+=(--build-name="$NUIST_BUILD_NAME")
+          if [ -n "$XINGLI_BUILD_NAME" ]; then
+            EXTRA_ARGS+=(--build-name="$XINGLI_BUILD_NAME")
           fi
           flutter build apk --release --target-platform android-arm64 --obfuscate \
             --split-debug-info=build/app/outputs/symbols \
-            --dart-define=APP_CHANNEL="$NUIST_APP_CHANNEL" "${EXTRA_ARGS[@]}"
+            --dart-define=APP_CHANNEL="$XINGLI_APP_CHANNEL" "${EXTRA_ARGS[@]}"
 
       - name: Rename Release APK
-        run: mv build/app/outputs/flutter-apk/app-release.apk "build/app/outputs/flutter-apk/$NUIST_ARTIFACT_FILE"
+        run: mv build/app/outputs/flutter-apk/app-release.apk "build/app/outputs/flutter-apk/$XINGLI_ARTIFACT_FILE"
 
       - name: Clean up Keystore
         if: always()
@@ -219,7 +219,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: release-apk
-          path: build/app/outputs/flutter-apk/${{ env.NUIST_ARTIFACT_FILE }}
+          path: build/app/outputs/flutter-apk/${{ env.XINGLI_ARTIFACT_FILE }}
           if-no-files-found: error
 
   publish:
@@ -310,7 +310,7 @@ jobs:
           shopt -s nullglob
           apks=(release-artifact/*.apk)
           test "${#apks[@]}" -eq 1
-          mv "${apks[0]}" "release-artifact/NUIST++-${RELEASE_TAG}-android-arm64.apk"
+          mv "${apks[0]}" "release-artifact/xingli-${RELEASE_TAG}-android-arm64.apk"
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
@@ -318,4 +318,4 @@ jobs:
           tag_name: ${{ steps.release-tag.outputs.release_tag }}
           name: ${{ steps.release-tag.outputs.release_tag }}
           body_path: release-notes.md
-          files: release-artifact/NUIST++-${{ steps.release-tag.outputs.release_tag }}-android-arm64.apk
+          files: release-artifact/xingli-${{ steps.release-tag.outputs.release_tag }}-android-arm64.apk

@@ -6,9 +6,6 @@ import 'package:go_router/go_router.dart';
 import '../core/colors.dart';
 import '../core/layout/app_pane_layout.dart';
 import '../core/navigation/app_navigation.dart';
-import 'announcement/announcement_controller.dart';
-import 'announcement/announcement_overlay.dart';
-import 'update/update_controller.dart';
 
 /// 按窗口宽度展示一个或两个分支，各导航器始终留在同一个 Stack 槽位。
 class RootPage extends StatefulWidget {
@@ -17,17 +14,11 @@ class RootPage extends StatefulWidget {
     required this.navigationShell,
     required this.navigation,
     required this.children,
-    this.updates,
-    this.announcements,
   });
 
   final StatefulNavigationShell navigationShell;
   final AppNavigationController navigation;
   final List<Widget> children;
-
-  /// 宽屏全局通知入口与首页共用的控制器。
-  final UpdateController? updates;
-  final AnnouncementController? announcements;
 
   @override
   State<RootPage> createState() => _RootPageState();
@@ -71,13 +62,15 @@ class _RootPageState extends State<RootPage> {
   }
 
   static const _phoneItems = <_TabItem>[
-    _TabItem(Icons.calendar_today_outlined, Icons.calendar_today, '日程', 0),
+    _TabItem(Icons.calendar_today_outlined, Icons.calendar_today, '首页', 0),
     _TabItem(Icons.widgets_outlined, Icons.widgets, '工具箱', 1),
-    _TabItem(Icons.person_outline, Icons.person, '我的', 2),
+    _TabItem(Icons.school_outlined, Icons.school, '学习', 2),
+    _TabItem(Icons.person_outline, Icons.person, '我的', 3),
   ];
   static const _wideItems = <_TabItem>[
-    _TabItem(Icons.dashboard_outlined, Icons.dashboard, '日程+工具箱', 0),
-    _TabItem(Icons.person_outline, Icons.person, '我的', 2),
+    _TabItem(Icons.dashboard_outlined, Icons.dashboard, '首页+工具箱', 0),
+    _TabItem(Icons.school_outlined, Icons.school, '学习', 2),
+    _TabItem(Icons.person_outline, Icons.person, '我的', 3),
   ];
 
   @override
@@ -98,16 +91,20 @@ class _RootPageState extends State<RootPage> {
             );
             final navigation = widget.navigation;
             final current = navigation.updateLayout(wide: layout.wide);
-            final combined = layout.wide && current != 2;
+            final combined = layout.wide && (current == 0 || current == 1);
             final showBar = layout.wide || !navigation.hasDetails(current);
             Widget tabButton(_TabItem item) => _TabButton(
               item: item,
               selected: layout.wide
-                  ? (item.branch == 2) == (current == 2)
+                  ? item.branch == 3
+                        ? current == 3
+                        : item.branch == 0
+                        ? current == 0 || current == 1
+                        : current == item.branch
                   : item.branch == current,
               onTap: () => navigation.showBranch(item.branch),
             );
-            final region = current == 2
+            final region = current == 3
                 ? layout.windowRegion
                 : combined
                 ? layout.region
@@ -161,23 +158,6 @@ class _RootPageState extends State<RootPage> {
                       visible: rects.containsKey(index),
                       wide: layout.wide,
                     ),
-                  if (combined &&
-                      !(navigation.branchNavigatorKeys[1].currentState
-                              ?.canPop() ??
-                          false))
-                    Positioned(
-                      left: safeRects[1]!.right - kMinInteractiveDimension,
-                      top: safeRects[1]!.top,
-                      width: kMinInteractiveDimension,
-                      height: kToolbarHeight,
-                      child: Center(
-                        // 全局入口不改变活动栏，弹层也由根导航器统一管理。
-                        child: AnnouncementBell(
-                          updates: widget.updates ?? UpdateController.instance,
-                          controller: widget.announcements,
-                        ),
-                      ),
-                    ),
                 ],
               ),
               // 真实底栏参与 Scaffold 几何，浮动提示显示在入口上方。
@@ -210,27 +190,11 @@ class _RootPageState extends State<RootPage> {
                                       height: barHeight,
                                       child: Row(
                                         children: [
-                                          if (combined &&
-                                              layout.separatedByHinge) ...[
-                                            SizedBox(
-                                              width: layout.home!.width,
-                                              child: tabButton(_wideItems[0]),
-                                            ),
-                                            SizedBox(
-                                              width:
-                                                  layout.study!.left -
-                                                  layout.home!.right,
-                                            ),
-                                            SizedBox(
-                                              width: layout.study!.width,
-                                              child: tabButton(_wideItems[1]),
-                                            ),
-                                          ] else
-                                            for (final item
-                                                in layout.wide
-                                                    ? _wideItems
-                                                    : _phoneItems)
-                                              Expanded(child: tabButton(item)),
+                                          for (final item
+                                              in layout.wide
+                                                  ? _wideItems
+                                                  : _phoneItems)
+                                            Expanded(child: tabButton(item)),
                                         ],
                                       ),
                                     ),

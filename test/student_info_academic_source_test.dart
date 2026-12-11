@@ -4,14 +4,14 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nuist_sta_app/core/app_directories.dart';
-import 'package:nuist_sta_app/core/auth/enrollment_year.dart' as core_year;
-import 'package:nuist_sta_app/core/auth/student_academic_info.dart';
-import 'package:nuist_sta_app/core/logging/app_log.dart';
-import 'package:nuist_sta_app/mini_apps/student_info/student_info_academic_source.dart';
-import 'package:nuist_sta_app/mini_apps/student_info/student_info_models.dart';
-import 'package:nuist_sta_app/mini_apps/student_info/student_info_store.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_multi_models.dart'
+import 'package:xingli/core/app_directories.dart';
+import 'package:xingli/core/auth/enrollment_year.dart' as core_year;
+import 'package:xingli/core/auth/student_academic_info.dart';
+import 'package:xingli/core/logging/app_log.dart';
+import 'package:xingli/mini_apps/student_info/student_info_academic_source.dart';
+import 'package:xingli/mini_apps/student_info/student_info_models.dart';
+import 'package:xingli/mini_apps/student_info/student_info_store.dart';
+import 'package:xingli/mini_apps/timetable/timetable_multi_models.dart'
     as timetable;
 
 const _studentId = '202512340001';

@@ -48,7 +48,7 @@ Future<void> main() async {
   // 任一项读取异常缓慢时各自独立 300ms 超时放行、互不拖累，
   // 主题读到后仍会切换，隐私读取缓慢时按未选择处理（只发匿名元数据）。
   await preloadBeforeFirstFrame();
-  runApp(const NuistApp());
+  runApp(const XingliApp());
   // 日志轮转和旧附件恢复不阻塞首帧；初始化前事件由日志出口按序暂存。
   unawaited(AppLog.initialize());
 }

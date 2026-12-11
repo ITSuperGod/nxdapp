@@ -5,7 +5,6 @@ import 'core/app_manifest.dart';
 import 'core/app_registry.dart';
 import 'core/navigation/app_navigation.dart';
 import 'core/navigation/app_page.dart';
-import 'mini_apps/campus_map/campus_place_detail_page.dart';
 import 'mini_apps/registry.dart';
 import 'mini_apps/timetable/timetable_page.dart';
 import 'mini_apps/timetable/timetable_schedule_event.dart';
@@ -20,10 +19,8 @@ import 'shell/profile/profile_page.dart';
 import 'shell/profile/settings/app_icon_page.dart';
 import 'shell/profile/settings/settings_page.dart';
 import 'shell/root_page.dart';
-import 'shell/announcement/announcement_controller.dart';
-import 'shell/announcement/announcement_overlay.dart';
+import 'shell/study/study_page.dart';
 import 'shell/toolbox/toolbox_page.dart';
-import 'shell/update/update_controller.dart';
 
 /// 系统通知和桌面小组件进入课表时直接显示内容，返回仍沿用 Material 手势。
 const timetableDirectLaunch = 'timetableDirectLaunch';
@@ -43,13 +40,12 @@ class TimetableWidgetLaunchRequest extends TimetableLaunchExtra {
 bool isTimetableDirectLaunch(Object? extra) =>
     extra == timetableDirectLaunch || extra is TimetableLaunchExtra;
 
-/// 创建一次固定的三分支路由树；宽窄变化仅由壳改变导航器的布局。
+/// 创建一次固定的四分支路由树；宽窄变化仅由壳改变导航器的布局。
 ///
-/// AppNavigation 将公开详情路径放入所属分支；无来源深链进入首页分支。
-/// 所有分支复用同一份详情构建逻辑，保留 [AppManifest.entry]、查询参数和 extra。
+/// 分支依次为首页、工具箱、学习与我的；AppNavigation 将公开详情路径放入
+/// 所属分支，无来源深链进入首页分支。所有分支复用同一份详情构建逻辑，
+/// 保留 [AppManifest.entry]、查询参数和 extra。
 GoRouter buildRouter({
-  UpdateController? updateController,
-  AnnouncementController? announcementController,
   AppNavigationController? navigation,
   AppRegistry? registry,
   bool ignorePlatformInitialRoute = false,
@@ -61,7 +57,6 @@ GoRouter buildRouter({
     public: public,
     navigation: panes,
     registry: apps,
-    updateController: updateController,
   );
   final router = GoRouter(
     initialLocation: ignorePlatformInitialRoute ? '/' : null,
@@ -81,20 +76,13 @@ GoRouter buildRouter({
             RootPage(
               navigationShell: navigationShell,
               navigation: panes,
-              updates: updateController,
-              announcements: announcementController,
               children: children,
             ),
         pageBuilder: (context, state, navigationShell) => AppPage<void>(
           key: state.pageKey,
           navigation: panes,
           isShellRoot: true,
-          child: Builder(
-            builder: (context) => AnnouncementRouteScope(
-              isCurrent: ModalRoute.isCurrentOf(context) ?? true,
-              child: navigationShell,
-            ),
-          ),
+          child: navigationShell,
         ),
         branches: [
           StatefulShellBranch(
@@ -107,11 +95,7 @@ GoRouter buildRouter({
                 pageBuilder: (_, state) => AppPage<void>(
                   key: state.pageKey,
                   navigation: panes,
-                  child: HomePage(
-                    updates: updateController,
-                    announcements: announcementController,
-                    registry: apps,
-                  ),
+                  child: HomePage(registry: apps),
                 ),
                 routes: details('home/'),
               ),
@@ -136,6 +120,21 @@ GoRouter buildRouter({
           StatefulShellBranch(
             navigatorKey: panes.branchNavigatorKeys[2],
             observers: [panes.branchObservers[2]],
+            routes: [
+              GoRoute(
+                path: '/study',
+                pageBuilder: (_, state) => AppPage<void>(
+                  key: state.pageKey,
+                  navigation: panes,
+                  child: StudyPage(registry: apps),
+                ),
+                routes: details(''),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            navigatorKey: panes.branchNavigatorKeys[3],
+            observers: [panes.branchObservers[3]],
             routes: [
               GoRoute(
                 path: '/profile',
@@ -163,7 +162,6 @@ List<GoRoute> _detailRoutes({
   required bool public,
   required AppNavigationController navigation,
   required AppRegistry registry,
-  UpdateController? updateController,
 }) {
   AppPage<void> page(GoRouterState state, Widget child) =>
       AppPage<void>(key: state.pageKey, navigation: navigation, child: child);
@@ -208,14 +206,6 @@ List<GoRoute> _detailRoutes({
       },
     ),
     GoRoute(
-      path: '${prefix}place/:placeId',
-      redirect: redirect,
-      pageBuilder: (_, state) => page(
-        state,
-        CampusPlaceDetailPage(placeId: state.pathParameters['placeId']!),
-      ),
-    ),
-    GoRoute(
       path: '${prefix}portal-bind',
       redirect: redirect,
       pageBuilder: (_, state) => page(state, const PortalStatusPage()),
@@ -229,8 +219,7 @@ List<GoRoute> _detailRoutes({
     GoRoute(
       path: '${prefix}about',
       redirect: redirect,
-      pageBuilder: (_, state) =>
-          page(state, AboutPage(updates: updateController)),
+      pageBuilder: (_, state) => page(state, const AboutPage()),
     ),
     GoRoute(
       path: '${prefix}privacy',

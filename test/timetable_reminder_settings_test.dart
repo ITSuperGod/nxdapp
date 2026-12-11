@@ -6,17 +6,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nuist_sta_app/core/ui/miuix_dialog.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_color_picker.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_controller.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_models.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_notify_bridge.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_settings_page.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_store.dart';
+import 'package:xingli/core/ui/miuix_dialog.dart';
+import 'package:xingli/mini_apps/timetable/timetable_color_picker.dart';
+import 'package:xingli/mini_apps/timetable/timetable_controller.dart';
+import 'package:xingli/mini_apps/timetable/timetable_models.dart';
+import 'package:xingli/mini_apps/timetable/timetable_notify_bridge.dart';
+import 'package:xingli/mini_apps/timetable/timetable_settings_page.dart';
+import 'package:xingli/mini_apps/timetable/timetable_store.dart';
 
 final _c = TimetableController.instance;
 const _saveError = '课表保存失败，请检查设备剩余空间后重试';
-const _nextDayChannel = MethodChannel('nuist/timetable_next_day');
+const _nextDayChannel = MethodChannel(
+  'com.itsupergod.xingli/timetable_next_day',
+);
 
 class _FakeActions extends ReminderActions {
   _FakeActions(this.perm) : super(controller: _c);

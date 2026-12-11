@@ -5,13 +5,13 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/services.dart';
-import 'package:nuist_sta_app/core/config/campus_config.dart';
-import 'package:nuist_sta_app/core/logging/app_log.dart';
-import 'package:nuist_sta_app/core/logging/diagnostic_error.dart';
-import 'package:nuist_sta_app/core/logging/diagnostic_redactor.dart';
-import 'package:nuist_sta_app/core/logging/diagnostic_worker.dart';
-import 'package:nuist_sta_app/core/logging/http_diagnostics.dart';
-import 'package:nuist_sta_app/core/network/vpn_native.dart';
+import 'package:xingli/core/config/campus_config.dart';
+import 'package:xingli/core/logging/app_log.dart';
+import 'package:xingli/core/logging/diagnostic_error.dart';
+import 'package:xingli/core/logging/diagnostic_redactor.dart';
+import 'package:xingli/core/logging/diagnostic_worker.dart';
+import 'package:xingli/core/logging/http_diagnostics.dart';
+import 'package:xingli/core/network/vpn_native.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -406,11 +406,11 @@ void main() {
       'failed',
       error: StateError('可定位的原始错误'),
       stackTrace: StackTrace.fromString(
-        '#0 connect (https://service.example/path?ticket=synthetic-ticket:1:2)\n#1 main (package:nuist_sta_app/main.dart:9:2)',
+        '#0 connect (https://service.example/path?ticket=synthetic-ticket:1:2)\n#1 main (package:xingli/main.dart:9:2)',
       ),
     );
     final stack = (records.single['attrs'] as Map)['stack_trace'] as String;
-    expect(stack, contains('#1 main (package:nuist_sta_app/main.dart:9:2)'));
+    expect(stack, contains('#1 main (package:xingli/main.dart:9:2)'));
     expect(stack, isNot(contains('synthetic-ticket')));
     expect(AppLog.formatDetails(records.single), contains('可定位的原始错误'));
   });
@@ -440,7 +440,7 @@ void main() {
     final temp = await Directory.systemTemp.createTemp(
       'native_diagnostics_test_',
     );
-    const channel = MethodChannel('nuist/diagnostic_logging');
+    const channel = MethodChannel('com.itsupergod.xingli/diagnostic_logging');
     final at = DateTime.now().toUtc().subtract(const Duration(minutes: 3));
     final milliseconds = at.millisecondsSinceEpoch;
     final acknowledgements = <Object?>[];
@@ -516,7 +516,7 @@ void main() {
     final temp = await Directory.systemTemp.createTemp(
       'native_diagnostics_failure_test_',
     );
-    const channel = MethodChannel('nuist/diagnostic_logging');
+    const channel = MethodChannel('com.itsupergod.xingli/diagnostic_logging');
     var acknowledged = false;
     addTearDown(() async {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -526,7 +526,7 @@ void main() {
     });
     await AppLog.initialize(directory: temp);
     await AppLog.snapshot();
-    final logs = Directory('${temp.path}/nuist_sta_app/logs');
+    final logs = Directory('${temp.path}/xingli/logs');
     await logs.delete(recursive: true);
     await File(logs.path).writeAsString('synthetic occupied path');
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger

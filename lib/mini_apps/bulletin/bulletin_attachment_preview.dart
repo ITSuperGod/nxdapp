@@ -27,9 +27,7 @@ const _legacyOfficeMimeTypes = {
   'ppt': 'application/vnd.ms-powerpoint',
 };
 
-const _previewChannel = MethodChannel(
-  'dev.duohuo.nuist_sta_app/attachment_pdf',
-);
+const _previewChannel = MethodChannel('com.itsupergod.xingli/attachment_pdf');
 
 /// 按文件内容识别预览类型，兼容没有后缀的 PDF、图片和 Office 附件。
 Future<({BulletinPreviewKind kind, String? mimeType})> detectBulletinPreview(

@@ -7,7 +7,7 @@ import 'logging/app_log.dart';
 
 /// App 的明暗模式：跟随系统 / 浅色 / 深色。
 ///
-/// 全局单例，[NuistApp] 监听它切换 `MaterialApp.themeMode`。选择存在应用支持
+/// 全局单例，[XingliApp] 监听它切换 `MaterialApp.themeMode`。选择存在应用支持
 /// 目录的 `settings/theme_mode`，内容就是 [ThemeMode.name]。数据不敏感，不占安全存储。
 class AppThemeMode extends ValueNotifier<ThemeMode> {
   AppThemeMode._() : super(ThemeMode.system);

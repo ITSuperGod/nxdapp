@@ -2,22 +2,22 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nuist_sta_app/core/auth/portal_credentials.dart';
-import 'package:nuist_sta_app/core/auth/portal_exceptions.dart';
-import 'package:nuist_sta_app/core/refresh/silent_refresh.dart';
-import 'package:nuist_sta_app/mini_apps/academic/academic_controller.dart';
-import 'package:nuist_sta_app/mini_apps/academic/academic_models.dart';
-import 'package:nuist_sta_app/mini_apps/electricity/electricity_controller.dart';
-import 'package:nuist_sta_app/mini_apps/electricity/electricity_models.dart';
-import 'package:nuist_sta_app/mini_apps/innovation_credit/innovation_credit_controller.dart';
-import 'package:nuist_sta_app/mini_apps/innovation_credit/innovation_credit_models.dart';
-import 'package:nuist_sta_app/mini_apps/labor_score/labor_score_controller.dart';
-import 'package:nuist_sta_app/mini_apps/labor_score/labor_score_models.dart';
-import 'package:nuist_sta_app/mini_apps/score/score_controller.dart';
-import 'package:nuist_sta_app/mini_apps/score/score_models.dart';
-import 'package:nuist_sta_app/mini_apps/student_info/student_info_controller.dart';
-import 'package:nuist_sta_app/mini_apps/student_info/student_info_models.dart';
-import 'package:nuist_sta_app/shell/profile/portal_bind/portal_binding_actions.dart';
+import 'package:xingli/core/auth/portal_credentials.dart';
+import 'package:xingli/core/auth/portal_exceptions.dart';
+import 'package:xingli/core/refresh/silent_refresh.dart';
+import 'package:xingli/mini_apps/academic/academic_controller.dart';
+import 'package:xingli/mini_apps/academic/academic_models.dart';
+import 'package:xingli/mini_apps/electricity/electricity_controller.dart';
+import 'package:xingli/mini_apps/electricity/electricity_models.dart';
+import 'package:xingli/mini_apps/innovation_credit/innovation_credit_controller.dart';
+import 'package:xingli/mini_apps/innovation_credit/innovation_credit_models.dart';
+import 'package:xingli/mini_apps/labor_score/labor_score_controller.dart';
+import 'package:xingli/mini_apps/labor_score/labor_score_models.dart';
+import 'package:xingli/mini_apps/score/score_controller.dart';
+import 'package:xingli/mini_apps/score/score_models.dart';
+import 'package:xingli/mini_apps/student_info/student_info_controller.dart';
+import 'package:xingli/mini_apps/student_info/student_info_models.dart';
+import 'package:xingli/shell/profile/portal_bind/portal_binding_actions.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -29,7 +29,7 @@ void main() {
       savedAt: DateTime(2026, 11, 6),
     );
 
-    test('凭据保存与会话清理完成后只通知一次，后台刷新不阻塞绑定完成', () async {
+    test('凭据保存与会话清理完成后只通知一次，并等待刷新结果', () async {
       final events = <String>[];
       final saved = Completer<void>();
       final cleared = Completer<void>();
@@ -58,11 +58,17 @@ void main() {
       await pumpEventQueue();
       expect(events, ['save', 'clear']);
       cleared.complete();
-      await binding;
-      expect(events, ['save', 'clear', 'notify']);
-      expect(refreshed.isCompleted, isFalse);
-      refreshed.complete(true);
       await pumpEventQueue();
+      expect(events, ['save', 'clear', 'notify']);
+      var finished = false;
+      final tracked = binding.then((value) {
+        finished = true;
+        return value;
+      });
+      await pumpEventQueue();
+      expect(finished, isFalse);
+      refreshed.complete(true);
+      expect(await tracked, isTrue);
     });
 
     for (final failedStep in ['save', 'clear']) {

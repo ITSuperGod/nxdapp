@@ -5,26 +5,25 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nuist_sta_app/core/config/api_endpoints.dart';
-import 'package:nuist_sta_app/core/privacy/privacy_consent.dart';
-import 'package:nuist_sta_app/core/theme.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_colors.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_controller.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_exam_parser.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_export_page.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_import_api.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_import_models.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_import_page.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_models.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_multi_models.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_page.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_schedule_event.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_schedule_event_cell.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_schedule_event_layout.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_settings_page.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_store.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_switcher_sheet.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_week_grid.dart';
+import 'package:xingli/core/config/api_endpoints.dart';
+import 'package:xingli/core/privacy/privacy_consent.dart';
+import 'package:xingli/core/theme.dart';
+import 'package:xingli/mini_apps/timetable/timetable_colors.dart';
+import 'package:xingli/mini_apps/timetable/timetable_controller.dart';
+import 'package:xingli/mini_apps/timetable/timetable_exam_parser.dart';
+import 'package:xingli/mini_apps/timetable/timetable_import_api.dart';
+import 'package:xingli/mini_apps/timetable/timetable_import_models.dart';
+import 'package:xingli/mini_apps/timetable/timetable_import_page.dart';
+import 'package:xingli/mini_apps/timetable/timetable_models.dart';
+import 'package:xingli/mini_apps/timetable/timetable_multi_models.dart';
+import 'package:xingli/mini_apps/timetable/timetable_page.dart';
+import 'package:xingli/mini_apps/timetable/timetable_schedule_event.dart';
+import 'package:xingli/mini_apps/timetable/timetable_schedule_event_cell.dart';
+import 'package:xingli/mini_apps/timetable/timetable_schedule_event_layout.dart';
+import 'package:xingli/mini_apps/timetable/timetable_settings_page.dart';
+import 'package:xingli/mini_apps/timetable/timetable_store.dart';
+import 'package:xingli/mini_apps/timetable/timetable_switcher_sheet.dart';
+import 'package:xingli/mini_apps/timetable/timetable_week_grid.dart';
 
 class _StubAdapter implements HttpClientAdapter {
   _StubAdapter(this.handler);
@@ -66,6 +65,75 @@ Course _jwxtCourse(String id, String name) => Course(
     ),
   ],
 );
+
+/// 与线上 WakeUp 分享服务同构的多行 JSON 载荷（shareData）。
+Map<String, dynamic> _demoWakeupPayload({String name = '测试导入课表'}) => {
+  'shareData': [
+    jsonEncode({'courseLen': 45, 'id': 1, 'name': name}),
+    jsonEncode([
+      {'node': 1, 'startTime': '08:00', 'endTime': '08:45', 'timeTable': 1},
+      {'node': 2, 'startTime': '08:55', 'endTime': '09:40', 'timeTable': 1},
+      {'node': 3, 'startTime': '10:10', 'endTime': '10:55', 'timeTable': 1},
+      {'node': 4, 'startTime': '11:05', 'endTime': '11:50', 'timeTable': 1},
+      {'node': 5, 'startTime': '13:45', 'endTime': '14:30', 'timeTable': 1},
+      {'node': 6, 'startTime': '14:40', 'endTime': '15:25', 'timeTable': 1},
+    ]),
+    jsonEncode({
+      'id': 1,
+      'tableName': name,
+      'startDate': '2026-08-31',
+      'maxWeek': 20,
+      'nodes': 11,
+    }),
+    jsonEncode([
+      {'id': 1, 'courseName': '数据结构与算法', 'credit': 4.0, 'color': '#3B82F6'},
+      {'id': 2, 'courseName': '操作系统', 'credit': 3.5, 'color': '#10B981'},
+    ]),
+    jsonEncode([
+      {
+        'id': 1,
+        'day': 1,
+        'startWeek': 1,
+        'endWeek': 16,
+        'type': 0,
+        'startNode': 1,
+        'step': 2,
+        'room': '揽江楼 N302',
+        'teacher': '王老师',
+      },
+      {
+        'id': 2,
+        'day': 2,
+        'startWeek': 1,
+        'endWeek': 16,
+        'type': 0,
+        'startNode': 5,
+        'step': 2,
+        'room': '明德楼 S208',
+        'teacher': '李老师',
+      },
+    ]),
+  ].join('\n'),
+};
+
+WakeupImportResult _demoWakeupResult({String name = '测试导入课表'}) =>
+    WakeupImportParser.parsePayload(_demoWakeupPayload(name: name));
+
+/// 离线返回固定课表的导入 API，避免 Widget 测试访问真实网络。
+class _StubImportApi extends TimetableImportApi {
+  _StubImportApi(this.result);
+
+  final WakeupImportResult result;
+
+  @override
+  Future<WakeupImportResult> fetchByShareText(
+    String rawInput, {
+    CancelToken? cancelToken,
+  }) async => result;
+
+  @override
+  void close() {}
+}
 
 void main() {
   final c = TimetableController.instance;
@@ -213,7 +281,7 @@ void main() {
       expect(res.userColors[course.id], 0xFF3B82F6);
     });
 
-    test('API 支持内置 Mock 口令、真实 getv2 接口格式与 404 错误区分', () async {
+    test('API 解析第三方分享原文并区分服务端错误', () async {
       RequestOptions? captured;
       final dio = Dio()
         ..httpClientAdapter = _StubAdapter((options) async {
@@ -221,90 +289,50 @@ void main() {
           final code = (options.data as Map)['code'];
           if (code == 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb') {
             return _jsonResponse({
-              'code': 0,
-              'data': {
-                'table': {
-                  'tableName': '远端解析课表',
-                  'startDate': '2026-08-31',
-                  'maxWeek': 18,
-                  'nodes': 11,
-                },
-                'courses': [
-                  {
-                    'id': 1,
-                    'courseName': '大学物理',
-                    'color': '#3B82F6',
-                    'credit': 3.5,
-                  },
-                ],
-                'details': [
-                  {
-                    'id': 1,
-                    'day': 3,
-                    'startNode': 3,
-                    'step': 2,
-                    'startWeek': 1,
-                    'endWeek': 8,
-                    'type': 0,
-                    'room': '文德楼 N201',
-                    'teacher': '陈老师',
-                  },
-                ],
-              },
+              'shareData': _demoWakeupPayload(name: '远端解析课表')['shareData'],
             });
           }
           if (code == 'dddddddddddddddddddddddddddddddd') {
             return _jsonResponse({
-              'code': 1,
-              'message': '口令无效或已过期，请让朋友重新分享',
+              'error': '口令无效或已过期，请让朋友重新分享',
             }, statusCode: 404);
           }
           return _jsonResponse({'detail': 'Not Found'}, statusCode: 404);
         });
       final api = TimetableImportApi(dio: dio);
 
-      final mockRes = await api.fetchByShareText(
-        TimetableImportApi.demoShareText,
-      );
-      expect(mockRes.isMock, isTrue);
-      expect(mockRes.courseCount, greaterThan(0));
-      expect(captured, isNull);
-
       final remoteRes = await api.fetchByShareText(
         'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
       );
-      expect(captured?.uri.toString(), kTimetableWakeupImportEndpoint);
+      expect(captured?.uri.toString(), kWakeupImportEndpoint);
+      expect(captured?.headers['Authorization'], 'Bearer $kThirdPartyToken');
       expect(
         (captured?.data as Map)['code'],
         'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
       );
-      expect(remoteRes.isMock, isFalse);
       expect(remoteRes.defaultName, '远端解析课表');
-      final phys = remoteRes.snapshot.courses.single;
-      expect(phys.name, '大学物理');
-      expect(phys.slots.single.startNode, 3);
-      expect(phys.slots.single.endNode, 4);
-      expect(phys.slots.single.location, '文德楼 N201');
-      expect(phys.slots.single.teacher, '陈老师');
+      expect(remoteRes.courseCount, 2);
+      final first = remoteRes.snapshot.courses.first;
+      expect(first.name, '数据结构与算法');
+      expect(first.slots.first.startNode, 1);
+      expect(first.slots.first.endNode, 2);
+      expect(first.slots.first.location, '揽江楼 N302');
+      expect(first.slots.first.teacher, '王老师');
 
       await expectLater(
         () => api.fetchByShareText('dddddddddddddddddddddddddddddddd'),
         throwsA(
-          isA<TimetableImportException>()
-              .having((e) => e.message, 'message', '口令无效或已过期，请让朋友重新分享')
-              .having((e) => e.mockSupported, 'mockSupported', isFalse),
+          isA<TimetableImportException>().having(
+            (e) => e.message,
+            'message',
+            '口令无效或已过期，请让朋友重新分享',
+          ),
         ),
       );
 
       await expectLater(
         () => api.fetchByShareText('cccccccccccccccccccccccccccccccc'),
-        throwsA(
-          isA<TimetableImportException>().having(
-            (e) => e.mockSupported,
-            'mockSupported',
-            isTrue,
-          ),
-        ),
+        throwsA(isA<TimetableImportException>()),
       );
       api.close();
     });
@@ -331,11 +359,7 @@ void main() {
       expect(c.viewingScheduleId, kDefaultScheduleId);
 
       // 导入他人 WakeUp 课表，可自定义命名，且默认不覆盖主课表。
-      final api = TimetableImportApi();
-      final wakeupRes = await api.fetchByShareText(
-        TimetableImportApi.demoShareText,
-      );
-      api.close();
+      final wakeupRes = _demoWakeupResult();
 
       final importedMeta = await c.importWakeupSchedule(
         wakeupRes,
@@ -447,10 +471,10 @@ void main() {
       expect(c.scheduleMetaOf(springId)?.name, '大一下');
 
       // 导入课表在退出登录时保留，教务当前及往年课表清理。
-      final api = TimetableImportApi();
-      final wk = await api.fetchByShareText(TimetableImportApi.demoShareText);
-      api.close();
-      final wkMeta = await c.importWakeupSchedule(wk, name: '好友课表');
+      final wkMeta = await c.importWakeupSchedule(
+        _demoWakeupResult(),
+        name: '好友课表',
+      );
 
       await c.handleLogout(clearJwxt: true);
       expect(c.importedSchedules.map((s) => s.id), [wkMeta.id]);
@@ -839,10 +863,14 @@ void main() {
       }
     }
 
-    testWidgets('WakeUp 口令导入、顶栏周数与课表切换、设为主课表及导出指定课表', (tester) async {
+    testWidgets('WakeUp 口令导入、顶栏周数与课表切换及设为主课表', (tester) async {
       tester.view.physicalSize = const Size(1080, 2400);
       tester.view.devicePixelRatio = 2.625;
       addTearDown(tester.view.reset);
+      PrivacyConsent.instance.value = PrivacyDecision.accepted;
+      addTearDown(
+        () => PrivacyConsent.instance.value = PrivacyDecision.undecided,
+      );
 
       await tester.runAsync(c.ensureStarted);
       c.debugSetSnapshot(
@@ -862,13 +890,18 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: appDarkTheme(),
-          home: TimetableImportPage(controller: c),
+          home: TimetableImportPage(
+            controller: c,
+            api: _StubImportApi(_demoWakeupResult()),
+          ),
         ),
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('tt_import_demo_chip')));
-      await tester.pump();
+      await tester.enterText(
+        find.byKey(const Key('tt_import_input')),
+        'a1b2c3d4e5f60718293a4b5c6d7e8f90',
+      );
       await tester.tap(find.byKey(const Key('tt_import_parse_btn')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('tt_import_preview')), findsOneWidget);
@@ -911,7 +944,7 @@ void main() {
       expect(find.byKey(const Key('timetable_viewing_banner')), findsNothing);
       expect(find.text('操作系统'), findsOneWidget);
 
-      // 点顶栏周数直接弹出周数与课表切换面板，并通过菜单导出非当前课表
+      // 点顶栏周数直接弹出周数与课表切换面板
       await tester.runAsync(() => c.setPrimarySchedule(imported.id));
       expect(c.primaryScheduleId, imported.id);
       await tester.runAsync(() => c.switchViewingSchedule(kDefaultScheduleId));
@@ -921,28 +954,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('timetable_week_strip')), findsOneWidget);
       expect(find.byKey(const Key('timetable_week_slider')), findsOneWidget);
-
-      await tester.ensureVisible(
-        find.byKey(Key('tt_schedule_menu_${imported.id}')),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(Key('tt_schedule_menu_${imported.id}')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('导出到 WakeUp'));
-      await pumpIo(tester);
-
-      expect(find.byType(TimetableExportPage), findsOneWidget);
-      expect(
-        find.descendant(
-          of: find.byType(TimetableExportPage),
-          matching: find.text('学霸同学课表'),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const Key('timetable_export_generate')),
-        findsOneWidget,
-      );
     });
 
     testWidgets('切换面板支持重命名与确认删除、往期课表无删除支持重拉及导入考试渲染', (tester) async {
@@ -1162,21 +1173,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('需要同意隐私政策'), findsNothing);
       expect(directApi.calls, 1);
-    });
-
-    testWidgets('内置演示口令只在本地解析，不要求同意', (tester) async {
-      final real = TimetableImportApi();
-      addTearDown(real.close);
-      await openImport(tester, PrivacyDecision.undecided, real: real);
-      await tester.tap(find.byKey(const Key('tt_import_demo_chip')));
-      await tester.pump();
-      await tester.tap(find.byKey(const Key('tt_import_parse_btn')));
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 100)),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('需要同意隐私政策'), findsNothing);
-      expect(find.byKey(const Key('tt_import_preview')), findsOneWidget);
     });
   });
 }

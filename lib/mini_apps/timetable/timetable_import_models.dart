@@ -13,14 +13,10 @@ class TimetableImportException implements Exception, DiagnosticError {
     this.cause,
     this.causeStackTrace,
     this.code = 'import_invalid_data',
-    this.mockSupported = false,
   });
 
   final String message;
   final String code;
-
-  /// 是否属于服务端尚未部署导致失败（UI 可提示使用示例口令体验 Mock）。
-  final bool mockSupported;
 
   @override
   final Object? cause;
@@ -29,7 +25,7 @@ class TimetableImportException implements Exception, DiagnosticError {
   @override
   Map<String, Object?> get diagnosticContext => {
     'endpoint': 'timetable.import',
-    'service': 'community',
+    'service': 'external',
     'stage': 'import.parse',
     'reason_code': code,
   };
@@ -80,7 +76,6 @@ class WakeupImportResult {
     this.exams = const [],
     this.userColors = const {},
     this.skippedCount = 0,
-    this.isMock = false,
     this.warnings = const [],
   });
 
@@ -97,21 +92,17 @@ class WakeupImportResult {
   /// 导入课程附带的自定义 ARGB 颜色（`course.id -> ARGB`）。
   final Map<String, int> userColors;
   final int skippedCount;
-  final bool isMock;
   final List<String> warnings;
 }
 
-/// 将服务端返回的 WakeUp 标准化 JSON（或 Mock 数据）解析为 [WakeupImportResult]。
+/// 将 WakeUp 服务返回的标准化 JSON 解析为 [WakeupImportResult]。
 class WakeupImportParser {
   WakeupImportParser._();
 
   static const int _maxAllowedWeeks = 30;
   static const int _maxAllowedNodes = 20;
 
-  static WakeupImportResult parsePayload(
-    Map<String, dynamic> rawData, {
-    bool isMock = false,
-  }) {
+  static WakeupImportResult parsePayload(Map<String, dynamic> rawData) {
     final data = _unwrapWakeupPayload(rawData);
     final tableMap = data['table'] is Map
         ? Map<String, dynamic>.from(data['table'] as Map)
@@ -438,7 +429,6 @@ class WakeupImportParser {
       exams: List.unmodifiable(exams),
       userColors: Map.unmodifiable(userColors),
       skippedCount: skipped,
-      isMock: isMock,
       warnings: List.unmodifiable(warnings),
     );
   }

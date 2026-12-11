@@ -1,7 +1,6 @@
 import '../core/app_registry.dart';
 import 'academic/academic_manifest.dart';
 import 'bulletin/bulletin_manifest.dart';
-import 'campus_map/campus_map_manifest.dart';
 import 'chaoxing_work/chaoxing_work_manifest.dart';
 import 'electricity/electricity_manifest.dart';
 import 'free_classroom/free_classroom_manifest.dart';
@@ -23,7 +22,6 @@ final appRegistry = AppRegistry([
   bulletinManifest,
   electricityManifest,
   freeClassroomManifest,
-  campusMapManifest,
   timetableManifest,
   // 考试安排：课表考试在主页的直观入口（issue #30），数据复用课表。
   examScheduleManifest,

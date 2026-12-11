@@ -6,7 +6,8 @@ import 'package:flutter/services.dart';
 class WebProxyBridge {
   /// 可注入通道供测试替换。
   const WebProxyBridge({MethodChannel? channel})
-    : _channel = channel ?? const MethodChannel('nuist/web_proxy');
+    : _channel =
+          channel ?? const MethodChannel('com.itsupergod.xingli/web_proxy');
 
   final MethodChannel _channel;
 

@@ -9,21 +9,21 @@ import 'package:asn1lib/asn1lib.dart';
 // ignore: depend_on_referenced_packages
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nuist_sta_app/core/auth/aia_trust.dart';
-import 'package:nuist_sta_app/core/auth/portal_http.dart';
-import 'package:nuist_sta_app/core/auth/portal_exceptions.dart';
-import 'package:nuist_sta_app/core/auth/campus_transport.dart';
-import 'package:nuist_sta_app/core/auth/portal_cookie_manager.dart';
-import 'package:nuist_sta_app/core/logging/app_log.dart';
-import 'package:nuist_sta_app/core/logging/diagnostic_error.dart';
-import 'package:nuist_sta_app/core/logging/http_diagnostics.dart';
-import 'package:nuist_sta_app/core/network/vpn_dio.dart';
-import 'package:nuist_sta_app/core/network/vpn_auth.dart';
-import 'package:nuist_sta_app/core/network/vpn_gateway.dart';
-import 'package:nuist_sta_app/core/network/vpn_http_adapter.dart';
-import 'package:nuist_sta_app/core/network/vpn_log.dart';
-import 'package:nuist_sta_app/core/network/vpn_native.dart';
-import 'package:nuist_sta_app/core/network/vpn_spa.dart';
+import 'package:xingli/core/auth/aia_trust.dart';
+import 'package:xingli/core/auth/portal_http.dart';
+import 'package:xingli/core/auth/portal_exceptions.dart';
+import 'package:xingli/core/auth/campus_transport.dart';
+import 'package:xingli/core/auth/portal_cookie_manager.dart';
+import 'package:xingli/core/logging/app_log.dart';
+import 'package:xingli/core/logging/diagnostic_error.dart';
+import 'package:xingli/core/logging/http_diagnostics.dart';
+import 'package:xingli/core/network/vpn_dio.dart';
+import 'package:xingli/core/network/vpn_auth.dart';
+import 'package:xingli/core/network/vpn_gateway.dart';
+import 'package:xingli/core/network/vpn_http_adapter.dart';
+import 'package:xingli/core/network/vpn_log.dart';
+import 'package:xingli/core/network/vpn_native.dart';
+import 'package:xingli/core/network/vpn_spa.dart';
 
 class LocalConnector implements VpnConnector {
   int connections = 0;

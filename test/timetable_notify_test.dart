@@ -4,18 +4,18 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/services.dart';
-import 'package:nuist_sta_app/core/logging/app_log.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_api.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_colors.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_controller.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_import_models.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_models.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_next_day_reminder.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_notify_bridge.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_notify_plan.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_notify_service.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_schedule_event.dart';
-import 'package:nuist_sta_app/mini_apps/timetable/timetable_store.dart';
+import 'package:xingli/core/logging/app_log.dart';
+import 'package:xingli/mini_apps/timetable/timetable_api.dart';
+import 'package:xingli/mini_apps/timetable/timetable_colors.dart';
+import 'package:xingli/mini_apps/timetable/timetable_controller.dart';
+import 'package:xingli/mini_apps/timetable/timetable_import_models.dart';
+import 'package:xingli/mini_apps/timetable/timetable_models.dart';
+import 'package:xingli/mini_apps/timetable/timetable_next_day_reminder.dart';
+import 'package:xingli/mini_apps/timetable/timetable_notify_bridge.dart';
+import 'package:xingli/mini_apps/timetable/timetable_notify_plan.dart';
+import 'package:xingli/mini_apps/timetable/timetable_notify_service.dart';
+import 'package:xingli/mini_apps/timetable/timetable_schedule_event.dart';
+import 'package:xingli/mini_apps/timetable/timetable_store.dart';
 
 NotifyClass _c(String name, DateTime s, {int minutes = 95, String loc = ''}) =>
     NotifyClass(
@@ -1997,7 +1997,7 @@ void main() {
     });
 
     test('开启后台 Isolate 计算明日提醒时生成 400 天且不扰动缓存', () async {
-      const channel = MethodChannel('nuist/timetable_next_day');
+      const channel = MethodChannel('com.itsupergod.xingli/timetable_next_day');
       Map<Object?, Object?>? sent;
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, (call) async {
@@ -2069,7 +2069,7 @@ void main() {
       final tmp = await Directory.systemTemp.createTemp('tt_start_ready');
       final originalBinding = TimetableController.bindingCheck;
       final originalClock = TimetableController.syncClock;
-      const channel = MethodChannel('nuist/timetable_next_day');
+      const channel = MethodChannel('com.itsupergod.xingli/timetable_next_day');
       final messenger =
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
       final nativeDone = Completer<void>();
@@ -2333,7 +2333,7 @@ void main() {
       final tmp = await Directory.systemTemp.createTemp('tt_reminder');
       final originalBindingCheck = TimetableController.bindingCheck;
       final originalClock = TimetableController.syncClock;
-      const channel = MethodChannel('nuist/timetable_next_day');
+      const channel = MethodChannel('com.itsupergod.xingli/timetable_next_day');
       Map<Object?, Object?>? configuration;
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, (call) async {
@@ -2393,7 +2393,7 @@ void main() {
       final originalBindingCheck = TimetableController.bindingCheck;
       final originalClock = TimetableController.syncClock;
       var now = DateTime(2026, 8, 31);
-      const channel = MethodChannel('nuist/timetable_next_day');
+      const channel = MethodChannel('com.itsupergod.xingli/timetable_next_day');
       final configurations = <Map<Object?, Object?>>[];
       final messenger =
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -2474,7 +2474,7 @@ void main() {
 
     test('提醒原生失败后可重试，成功后相同配置不再重复发送', () async {
       final c = TimetableController.instance;
-      const channel = MethodChannel('nuist/timetable_next_day');
+      const channel = MethodChannel('com.itsupergod.xingli/timetable_next_day');
       final messenger =
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
       var calls = 0;
@@ -2507,7 +2507,7 @@ void main() {
       final tmp = await Directory.systemTemp.createTemp('tt_reminder_maxweeks');
       final originalBindingCheck = TimetableController.bindingCheck;
       final originalClock = TimetableController.syncClock;
-      const channel = MethodChannel('nuist/timetable_next_day');
+      const channel = MethodChannel('com.itsupergod.xingli/timetable_next_day');
       final messenger =
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
       final configurations = <Map<Object?, Object?>>[];

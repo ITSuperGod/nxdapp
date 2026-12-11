@@ -21,7 +21,7 @@ flutter pub get
 
 ### 本地包名与调试签名
 
-本地构建的包名固定带 `.debug` 后缀（`dev.duohuo.nuist_sta_app.debug`），`debug` 和 `release` 都一样，方便和正式版共存。不要通过 `APP_ID_SUFFIX` 或改 `android/app/build.gradle.kts` 去掉后缀，也不要在本地传 `APP_CHANNEL=release`——正式包名和 `release` 渠道只由 GitHub Actions 发版流程注入。
+本地构建的包名固定带 `.debug` 后缀（`com.itsupergod.xingli.debug`），`debug` 和 `release` 都一样，方便和正式版共存。不要通过 `APP_ID_SUFFIX` 或改 `android/app/build.gradle.kts` 去掉后缀，也不要在本地传 `APP_CHANNEL=release`——正式包名和 `release` 渠道只由 GitHub Actions 发版流程注入。
 
 本地统一用仓库里的团队调试签名 `android/app/debug-team.keystore`（keystore 密码、别名 `androiddebugkey`、key 密码都是 Android 默认值 `android`）。不要换成个人签名，否则同设备上的调试包无法直接覆盖安装。
 
@@ -64,7 +64,7 @@ flutter test --dart-define=VPN_NATIVE_LIBRARY=build/rust-host/debug/libnuist_vpn
 ```text
 lib/
 ├── core/               # 壳与小程序共用的能力（统一门户、VPN、日志、主题、布局、导航）
-├── shell/              # 首页、学习、我的、公告、更新等主壳
+├── shell/              # 首页、工具箱、学习、我的等主壳
 ├── mini_apps/          # 每个小程序一个目录
 │   └── registry.dart   # 全量注册表，增删模块通常只改这里
 ├── app.dart            # MaterialApp.router、主题和全局生命周期
@@ -84,7 +84,7 @@ lib/
 - 取色一律用 `AppPalette.of(context)`，不要直接引用 `AppColors` / `AppColorsDark`，也不要假定界面一定是浅色。
 - Controller 用 `ChangeNotifier` 单例和幂等的 `ensureStarted()`；API 层管网络和解析，Store 层管本地 JSON，页面层只管展示和交互。
 - 日志统一用 `AppLog`，不要直接调 `print`、`debugPrint` 或 `developer.log`。
-- 不引入遥测、崩溃上报或统计 SDK；除学校系统和现有非学校出口（社团自有服务、校园地图后端、小公交公开服务）外，新增外联先和维护者确认，且非学校出口不能带凭据、Cookie 或学号。
+- 不引入遥测、崩溃上报或统计 SDK；除学校系统和现有非学校出口（日程 AI 与 WakeUp 口令解析、小公交公开服务）外，新增外联先和维护者确认，且非学校出口不能带凭据、Cookie 或学号。
 - 项目采用 AGPL-3.0，不能引入闭源的 `com.google.android.gms` 和 `com.google.mlkit`。增删或升级依赖前在 PR 里说明理由，并一并提交 `pubspec.lock`（Rust/Gradle/插件内置原生库的许可证在 Android 构建期自动生成，无需手工维护），不要顺手跑 `flutter pub upgrade`。
 
 ## 日志写法

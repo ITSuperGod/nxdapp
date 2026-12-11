@@ -12,7 +12,6 @@ import 'package:package_info_plus/package_info_plus.dart';
 
 import '../app_directories.dart';
 import '../config/campus_config.dart';
-import '../config/api_endpoints.dart';
 import 'diagnostic_error.dart';
 import 'diagnostic_redactor.dart';
 import 'diagnostic_worker.dart';
@@ -170,7 +169,9 @@ class AppLog {
   static final _startupRecords = <Map<String, Object?>>[];
   static int _startupRecordBytes = 0;
   static int _startupDropped = 0;
-  static const _consoleChannel = MethodChannel('nuist/diagnostic_logging');
+  static const _consoleChannel = MethodChannel(
+    'com.itsupergod.xingli/diagnostic_logging',
+  );
   static final bool _inFlutterTest = Platform.environment.containsKey(
     'FLUTTER_TEST',
   );
@@ -223,11 +224,11 @@ class AppLog {
       final base = directory ?? await AppDirectories.temporary();
       final store = RotatingLogStore(
         Directory(
-          '${base.path}${Platform.pathSeparator}nuist_sta_app'
+          '${base.path}${Platform.pathSeparator}xingli'
           '${Platform.pathSeparator}logs',
         ),
         exportDirectory: Directory(
-          '${base.path}${Platform.pathSeparator}nuist_sta_app'
+          '${base.path}${Platform.pathSeparator}xingli'
           '${Platform.pathSeparator}exports',
         ),
         sanitizeRecord: _sanitizePersistedRecord,
@@ -402,9 +403,7 @@ class AppLog {
     CampusHosts.cxxf: 'innovation',
     CampusHosts.vpnController: 'vpn',
     CampusHosts.shuttleApi: 'shuttle',
-    Uri.tryParse(kCampusMapBaseUrl)?.host: 'campus_map',
     Uri.tryParse(kCampusShuttlePageUrl)?.host: 'shuttle',
-    Uri.tryParse(kContributorsEndpoint)?.host: 'community',
   };
 
   /// 错误分类只依赖类型和网络枚举，不求值异常正文。
@@ -1570,8 +1569,6 @@ class AppLog {
     'innovation_credit': '双创学分',
     'labor_score': '劳动积分',
     'electricity': '电费',
-    'announcement': '应用公告',
-    'contributors': '贡献者名单',
     'cas': '统一认证',
     'jwxt': '教务',
     'icard': '校园卡',
@@ -1581,8 +1578,6 @@ class AppLog {
     'innovation': '双创',
     'vpn': '校园 VPN',
     'shuttle': '小公交',
-    'campus_map': '校园地图',
-    'community': '社团服务',
     'external': '外部服务',
     'request.prepare': '请求准备',
     'vpn.authenticate': 'VPN 认证',
@@ -1994,8 +1989,6 @@ class AppLog {
       'innovation',
       'vpn',
       'shuttle',
-      'campus_map',
-      'community',
       'external',
     },
     'redirect_service': {
@@ -2008,8 +2001,6 @@ class AppLog {
       'innovation',
       'vpn',
       'shuttle',
-      'campus_map',
-      'community',
       'external',
     },
     'route': {'VPN', '直连', '请求准备'},

@@ -16,7 +16,7 @@ plugins {
 }
 
 android {
-    namespace = "dev.duohuo.nuist_sta_app"
+    namespace = "com.itsupergod.xingli"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -137,9 +137,7 @@ dependencies {
     implementation("androidx.glance:glance-material3:1.2.0")
 }
 
-// 项目按 AGPL-3.0 发布，不能打包闭源的 Google Play 服务。定位走系统 LocationManager
-// （DeviceLocationPlugin）；maplibre_gl 自带的 GMS 定位引擎只在设置了高精度定位请求
-// 时才会用到，本项目不使用，这里整体排除。
+// 项目按 AGPL-3.0 发布，不能打包闭源的 Google Play 服务，这里整体排除。
 configurations.all {
     exclude(group = "com.google.android.gms")
     exclude(group = "com.google.mlkit")
@@ -164,19 +162,6 @@ fun parseCampusConfigHex(key: String): String {
     return hex.chunked(2).map { it.toInt(16).toChar() }.joinToString("")
 }
 
-val campusMapBaseUrl: String = parseCampusConfigHex("_mapBaseUrlHex")
-val campusMapHost: String = if (campusMapBaseUrl.isEmpty()) {
-    ""
-} else {
-    Regex("^[a-zA-Z][a-zA-Z0-9+.-]*://([^/:]+)")
-        .find(campusMapBaseUrl)
-        ?.groupValues
-        ?.get(1)
-        ?.takeIf { it.isNotEmpty() }
-        ?: throw GradleException("Failed to extract host from _mapBaseUrlHex in ${campusConfigFile.name}")
-}
-
-// 只提供 HTTP、必须放行明文的固定主机：小公交页面与状态服务、体测成绩系统。
 val campusCleartextHosts: List<String> = listOf(
     "_shuttlePageUrlHex",
     "_shuttleApiHostHex",
@@ -197,9 +182,6 @@ val campusCleartextHosts: List<String> = listOf(
 
 abstract class GenerateNetworkSecurityConfig : DefaultTask() {
     @get:Input
-    abstract val mapHost: Property<String>
-
-    @get:Input
     abstract val cleartextHosts: ListProperty<String>
 
     @get:Input
@@ -210,15 +192,9 @@ abstract class GenerateNetworkSecurityConfig : DefaultTask() {
 
     @TaskAction
     fun generate() {
-        val host = mapHost.get()
         val debug = debugConfig.get()
         val cleartextDomains = cleartextHosts.get().joinToString("\n                    ") {
             "<domain includeSubdomains=\"false\">$it</domain>"
-        }
-        val mapDomain = when {
-            host.isEmpty() -> ""
-            debug -> "        <domain>$host</domain>"
-            else -> "        <domain includeSubdomains=\"false\">$host</domain>"
         }
         val text = if (debug) {
             """
@@ -233,9 +209,7 @@ abstract class GenerateNetworkSecurityConfig : DefaultTask() {
                     </trust-anchors>
                 </base-config>
                 <domain-config cleartextTrafficPermitted="true">
-            $mapDomain
                     $cleartextDomains
-                    <domain>duohuo.org.cn</domain>
                     <domain>127.0.0.1</domain>
                     <domain>localhost</domain>
                     <domain>10.0.2.2</domain>
@@ -254,9 +228,7 @@ abstract class GenerateNetworkSecurityConfig : DefaultTask() {
                     </trust-anchors>
                 </base-config>
                 <domain-config cleartextTrafficPermitted="true">
-            $mapDomain
                     $cleartextDomains
-                    <domain includeSubdomains="false">duohuo.org.cn</domain>
                     <domain includeSubdomains="false">127.0.0.1</domain>
                 </domain-config>
             </network-security-config>
@@ -274,7 +246,6 @@ androidComponents.onVariants { variant ->
         "generate${variant.name.replaceFirstChar { it.uppercase() }}NetworkSecurityConfig",
     ) {
         inputs.file(campusConfigFile)
-        mapHost.set(campusMapHost)
         cleartextHosts.set(campusCleartextHosts)
         debugConfig.set(debug)
         outputDirectory.set(layout.buildDirectory.dir("generated/nsc/${variant.name}"))

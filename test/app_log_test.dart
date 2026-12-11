@@ -4,11 +4,11 @@ import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nuist_sta_app/core/config/campus_config.dart';
-import 'package:nuist_sta_app/core/auth/portal_exceptions.dart';
-import 'package:nuist_sta_app/core/logging/app_log.dart';
-import 'package:nuist_sta_app/core/logging/log_store.dart';
-import 'package:nuist_sta_app/core/logging/diagnostic_redactor.dart';
+import 'package:xingli/core/config/campus_config.dart';
+import 'package:xingli/core/auth/portal_exceptions.dart';
+import 'package:xingli/core/logging/app_log.dart';
+import 'package:xingli/core/logging/log_store.dart';
+import 'package:xingli/core/logging/diagnostic_redactor.dart';
 
 Map<String, Object?>? _redactStoredRecord(Map<String, Object?> record) => {
   ...record,
@@ -497,14 +497,14 @@ void main() {
       'os: android arch: arm64 comp: no sim: no',
       'isolate_dso_base: 7abc0000, vm_dso_base: 7abc0000',
       '#00 abs 000000007abc1234 virt 0000000000001234 _kDartIsolateSnapshotInstructions+0x1234',
-      '#0 ScoreController.refresh.<anonymous closure> (package:nuist_sta_app/app.dart:24:1)',
+      '#0 ScoreController.refresh.<anonymous closure> (package:xingli/app.dart:24:1)',
       '#1 List.[] (dart:core-patch/growable_array.dart:264:36)',
       '#2 main (file:///home/synthetic-user/project/main.dart:9:2)',
       r'#3 main (C:\workspace\project\main.dart:12:3)',
       '<asynchronous suspension>',
       '',
       for (var index = 4; index < 40; index++)
-        '#$index SyntheticController.load.<anonymous closure> (package:nuist_sta_app/synthetic_controller.dart:42:7)',
+        '#$index SyntheticController.load.<anonymous closure> (package:xingli/synthetic_controller.dart:42:7)',
       '',
     ].join('\n');
     Map<String, Object?>? record;
@@ -529,7 +529,7 @@ void main() {
     for (var attempt = 0; attempt < 2; attempt++) {
       expectStack((await AppLog.snapshot()).content);
       expectStack(
-        await File('${temp.path}/nuist_sta_app/logs/app.log').readAsString(),
+        await File('${temp.path}/xingli/logs/app.log').readAsString(),
       );
     }
     final exported = await AppLog.createExport({});
@@ -541,7 +541,7 @@ void main() {
     final frames = [
       '#00 abs 000000007abc1234 _kDartIsolateSnapshotInstructions+0x1234',
       for (var index = 0; index < 12; index++)
-        '#$index main (package:nuist_sta_app/main.dart:9:2)',
+        '#$index main (package:xingli/main.dart:9:2)',
       '<asynchronous suspension>',
       '#12 _rootRun (dart:async/zone.dart:1525:13)',
     ];
@@ -790,7 +790,7 @@ void main() {
       await AppLog.resetForTesting();
       await temp.delete(recursive: true);
     });
-    final logs = Directory('${temp.path}/nuist_sta_app/logs');
+    final logs = Directory('${temp.path}/xingli/logs');
     await logs.create(recursive: true);
     const stack =
         '#00 abs 000000007abc1234 _kDartIsolateSnapshotInstructions+0x1234\n'
@@ -963,7 +963,7 @@ void main() {
     });
     AppLog.flushIntervalForTesting = const Duration(seconds: 10);
     await AppLog.initialize(directory: temp);
-    final logFile = File('${temp.path}/nuist_sta_app/logs/app.log');
+    final logFile = File('${temp.path}/xingli/logs/app.log');
     // session.started 本身是 info 级，批量窗口内尚未刷盘；先观察其大小。
     final beforeBytes = await logFile.exists() ? await logFile.length() : 0;
 

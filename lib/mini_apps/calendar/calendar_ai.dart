@@ -100,7 +100,7 @@ class CalendarAiClient {
         options: Options(
           headers: {
             'Content-Type': 'application/json; charset=utf-8',
-            'Authorization': 'Bearer $kCalendarAiToken',
+            'Authorization': 'Bearer $kThirdPartyToken',
           },
           responseType: ResponseType.plain,
           validateStatus: (_) => true,
@@ -108,9 +108,7 @@ class CalendarAiClient {
         cancelToken: cancelToken,
       );
       final raw = response.data;
-      final body = raw is String && raw.isNotEmpty
-          ? jsonDecode(raw)
-          : const <String, dynamic>{};
+      final body = raw is String && raw.isNotEmpty ? jsonDecode(raw) : raw;
       if (body is! Map) throw const CalendarAiException('服务器返回格式不正确');
       final status = response.statusCode ?? 0;
       if (status < 200 || status >= 300) {
