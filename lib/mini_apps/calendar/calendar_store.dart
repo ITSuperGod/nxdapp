@@ -139,8 +139,7 @@ abstract final class CalendarStore {
   static Future<List<CalendarEvent>> readEvents() => _log.inSpan(() async {
     final raw = await _read(eventsFile);
     return [
-      for (final item in _list(raw, 'events'))
-        if (CalendarEvent.tryFromJson(item) case final event?) event,
+      for (final item in _list(raw, 'events')) ?CalendarEvent.tryFromJson(item),
     ];
   });
 
@@ -153,8 +152,7 @@ abstract final class CalendarStore {
   static Future<List<CalendarTodo>> readTodos() => _log.inSpan(() async {
     final raw = await _read(todosFile);
     return [
-      for (final item in _list(raw, 'todos'))
-        if (CalendarTodo.tryFromJson(item) case final todo?) todo,
+      for (final item in _list(raw, 'todos')) ?CalendarTodo.tryFromJson(item),
     ];
   });
 

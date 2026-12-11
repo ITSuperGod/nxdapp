@@ -25,8 +25,7 @@ class ToolboxPage extends StatelessWidget {
   static Future<void> _refreshAll(AppRegistry apps) =>
       SilentRefresh.runAll('shell.toolbox', {
         for (final app in apps.apps)
-          if ((app.onHomeRefresh ?? app.studyCard?.onRefresh) case final task?)
-            app.id: task,
+          app.id: ?(app.onHomeRefresh ?? app.studyCard?.onRefresh),
       });
 
   Future<void> _openApp(BuildContext context, AppManifest app) async {

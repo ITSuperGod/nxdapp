@@ -168,7 +168,6 @@ class _CollapsingCalendarState extends State<CollapsingCalendar> {
   }
 
   Widget _buildMonth(BuildContext context) {
-    final month = widget.month;
     return Column(
       children: [
         _weekdayHeader(context),

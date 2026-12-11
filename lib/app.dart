@@ -289,7 +289,7 @@ class _NuistAppState extends State<NuistApp> with WidgetsBindingObserver {
   /// 后台自动重登需要验证码时，等根导航可用后弹出一次输入框。
   Future<String?> _showCaptchaDialog(PortalCaptchaChallenge challenge) async {
     final context = await _rootNavigatorContext();
-    if (context == null) return null;
+    if (context == null || !context.mounted) return null;
     return showPortalCaptchaDialog(context, challenge);
   }
 
