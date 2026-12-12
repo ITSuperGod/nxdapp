@@ -435,6 +435,8 @@ class _XingliAppState extends State<XingliApp> with WidgetsBindingObserver {
       valueListenable: AppThemeMode.instance,
       builder: (context, themeMode, _) => MaterialApp.router(
         title: kAppName,
+        // 不显示右上角的 DEBUG 角标：CI 产物给日常安装使用。
+        debugShowCheckedModeBanner: false,
         scaffoldMessengerKey: _messengerKey,
         theme: appLightTheme(),
         darkTheme: appDarkTheme(),
