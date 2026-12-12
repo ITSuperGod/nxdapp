@@ -9,6 +9,7 @@ import 'package:pointycastle/block/aes.dart';
 import 'package:pointycastle/block/modes/cbc.dart';
 
 import '../config/campus_config.dart';
+import 'mfa_fingerprint.dart';
 import 'portal_credentials.dart';
 import 'portal_exceptions.dart';
 import 'portal_http.dart';
@@ -30,6 +31,7 @@ class NuistLogin {
     this.credentials,
     this.onStage,
     this.cancelToken,
+    this.deviceFingerprint,
     Random? random,
   }) : _random = random ?? Random.secure();
 
@@ -39,6 +41,11 @@ class NuistLogin {
   /// [submit] 时传入。
   final PortalCredentials? credentials;
   final CancelToken? cancelToken;
+
+  /// 学校 CAS 的「可信设备」标识，由 `MfaDevice` 长期保存。
+  ///
+  /// 为空时本次登录临时生成一个：二次认证仍能通过，只是下次会被当成新设备。
+  final String? deviceFingerprint;
 
   /// 阶段回调，用于给界面显示进度；不含任何凭据信息。
   final void Function(String stage)? onStage;
@@ -53,6 +60,7 @@ class NuistLogin {
   static const reauthSubmitPath = '/authserver/reAuthCheck/reAuthSubmit.do';
   static const reauthDynamicCodePath =
       '/authserver/dynamicCode/getDynamicCodeByReauth.do';
+  static const bfpPath = '/authserver/bfp/info';
 
   /// 学校用这些 `reAuthType` 表示「短信 / 微信 / 邮件等一次性验证码」。
   static const _reauthCodeTypes = {'3', '4', '5', '11', '12', '13', '15'};
@@ -94,6 +102,14 @@ class NuistLogin {
   String? _reauthPageUrl;
   String? _reauthPhone;
   bool _smsSent = false;
+
+  /// 本次登录是否已经让服务端认出这台设备（上报指纹成功）。
+  ///
+  /// 只有认得出设备时 `skipTmpReAuth=true`（信任此设备）才会生效；否则服务端
+  /// 会保留 TGT 的待二次认证锁定态，表现为「验证成功」后又跳回二次认证页。
+  bool _trustedDevice = false;
+  bool _deviceFingerprintTried = false;
+  String? _deviceFingerprint;
 
   /// 最近一次提交登录用的凭据；密码型二次认证需要重新加密提交。
   PortalCredentials? _pendingCredentials;
@@ -158,7 +174,60 @@ class NuistLogin {
     }
     _execution = page.execution;
     _salt = page.salt;
+    await _prepareTrustedDevice(loginUrl);
     return null;
+  }
+
+  /// 复刻浏览器 `common-header.js`：登录页出现后先向认证服务上报设备指纹。
+  ///
+  /// 二次认证里的 `skipTmpReAuth=true`（信任此设备）只有服务端认得出这台设备时
+  /// 才会生效。必须在拿到登录表单之后再调用：`bfp/info` 会顺带清掉 CASTGC，此时
+  /// 本来就没有可用票根；反过来在 SSO 复用前调用会直接把已登录状态踢掉。
+  Future<void> _prepareTrustedDevice(String loginUrl) async {
+    if (_deviceFingerprintTried) return;
+    _deviceFingerprintTried = true;
+    final base = _base ?? authserverNormal;
+    final fingerprint = _deviceFingerprint ??= _resolveDeviceFingerprint();
+    final uri = Uri.parse('$base$bfpPath').replace(
+      queryParameters: {
+        'bfp': fingerprint,
+        '_': '${DateTime.now().millisecondsSinceEpoch}',
+      },
+    );
+    try {
+      final response = await http.get(
+        uri,
+        cancelToken: cancelToken,
+        headers: {
+          'Accept': 'application/json, text/plain, */*',
+          'Referer': loginUrl,
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+      );
+      _trustedDevice = response.statusCode == 200;
+      portalLog(
+        'authentication.device_fingerprint',
+        fields: {
+          'outcome': _trustedDevice ? 'registered' : 'rejected',
+          'details': {'status_code': response.statusCode},
+        },
+      );
+    } catch (error) {
+      _trustedDevice = false;
+      portalLog(
+        'authentication.device_fingerprint',
+        fields: const {'outcome': 'failed'},
+      );
+    }
+  }
+
+  String _resolveDeviceFingerprint() {
+    if (deviceFingerprint case final provided?) {
+      if (normalizeDeviceFingerprint(provided) case final normalized?) {
+        return normalized;
+      }
+    }
+    return generateDeviceFingerprint(_random);
   }
 
   /// 询问服务端该学号是否需要图形验证码。
@@ -488,8 +557,9 @@ class NuistLogin {
         'answer1': '',
         'answer2': '',
         'otpCode': type == '10' ? (code ?? '') : '',
-        // 信任当前设备，避免每次后台重登都要用户再输一次验证码。
-        'skipTmpReAuth': 'true',
+        // 信任当前设备，避免每次后台重登都要用户再输一次验证码；设备认不出来
+        // 时只能按「仅本次」提交，否则服务端不会解锁 TGT。
+        'skipTmpReAuth': _trustedDevice ? 'true' : 'false',
       },
       headers: {
         'Accept': 'application/json, text/plain, */*',
@@ -522,7 +592,10 @@ class NuistLogin {
     }
     portalLog(
       'authentication.reauth_passed',
-      fields: {'outcome': result.isEmpty ? 'unknown' : result},
+      fields: {
+        'outcome': result.isEmpty ? 'unknown' : result,
+        'details': {'trust_device': _trustedDevice},
+      },
     );
     return _finishReauth();
   }
@@ -542,7 +615,13 @@ class NuistLogin {
       followServiceRedirects: _followServiceRedirects,
     );
     if (_isReauthLanding(landed)) {
-      portalLog('authentication.reauth_loop', fields: {'stage': 'cas.reauth'});
+      portalLog(
+        'authentication.reauth_loop',
+        fields: {
+          'stage': 'cas.reauth',
+          'details': {'trust_device': _trustedDevice},
+        },
+      );
       throw const PortalLoginError(
         '二次认证未通过，请稍后重试',
         code: 'reauth_loop',

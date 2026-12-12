@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
 import '../../../core/auth/cas_session.dart';
+import '../../../core/auth/mfa_device.dart';
 import '../../../core/auth/nuist_login.dart';
 import '../../../core/auth/portal_credentials.dart';
 import '../../../core/auth/portal_exceptions.dart';
@@ -76,7 +77,10 @@ class _PortalBindPageState extends State<PortalBindPage> {
         () => CasSession.instance.createBindingClient(),
         fields: const {'stage': 'binding.client'},
       );
-      final login = NuistLogin(http: http);
+      final login = NuistLogin(
+        http: http,
+        deviceFingerprint: await MfaDevice.fingerprint(),
+      );
       final landing = await login.open(_service, followServiceRedirects: false);
       // 独立会话里不该有 CASTGC；真出现说明客户端被意外复用，重新来一次。
       if (landing != null) {

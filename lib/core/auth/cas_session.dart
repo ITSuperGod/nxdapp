@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import '../config/campus_config.dart';
 import '../network/vpn_log.dart';
 import 'aia_trust.dart';
+import 'mfa_device.dart';
 import 'nuist_login.dart';
 import 'portal_captcha.dart';
 import 'portal_cookie_manager.dart';
@@ -33,18 +34,27 @@ class CasSession {
   CasSession({
     PortalCookieStore? cookies,
     Future<PortalCredentials?> Function()? readCredential,
+    Future<String?> Function()? readDeviceFingerprint,
     this.createHttp,
     this.authenticationTimeout = const Duration(seconds: 40),
     Future<String?> Function(PortalCaptchaChallenge challenge)? captchaPrompt,
     Future<String?> Function(PortalSmsChallenge challenge)? smsPrompt,
   }) : cookies = cookies ?? PortalCookieStore.instance,
        _readCredential = readCredential ?? PortalCredentialStore.read,
+       _readDeviceFingerprint = readDeviceFingerprint ?? _noDeviceFingerprint,
        _captchaPrompt = captchaPrompt ?? PortalCaptchaGate.instance.request,
        _smsPrompt = smsPrompt ?? PortalSmsGate.instance.request;
 
-  static final instance = CasSession();
+  static final instance = CasSession(
+    readDeviceFingerprint: MfaDevice.fingerprint,
+  );
   final PortalCookieStore cookies;
   final Future<PortalCredentials?> Function() _readCredential;
+
+  /// 可信设备指纹来源；为空表示本次登录临时生成一个。
+  final Future<String?> Function() _readDeviceFingerprint;
+
+  static Future<String?> _noDeviceFingerprint() async => null;
   final Future<String?> Function(PortalCaptchaChallenge challenge)
   _captchaPrompt;
   final Future<String?> Function(PortalSmsChallenge challenge) _smsPrompt;
@@ -231,11 +241,17 @@ class CasSession {
         }
 
         late final NuistLogin login;
+        final deviceFingerprint = await timed(
+          'cas.device',
+          _readDeviceFingerprint,
+        );
+        check();
         try {
           login = NuistLogin(
             http: http,
             credentials: credentials,
             cancelToken: cancel,
+            deviceFingerprint: deviceFingerprint,
             onStage: (value) {
               stage = 'cas.$value';
               onStage?.call(value);

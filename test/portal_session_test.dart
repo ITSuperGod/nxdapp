@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:cookie_jar/cookie_jar.dart';
@@ -9,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:xingli/core/auth/cas_session.dart';
 import 'package:xingli/core/auth/campus_transport.dart';
 import 'package:xingli/core/auth/established_store.dart';
+import 'package:xingli/core/auth/mfa_fingerprint.dart';
 import 'package:xingli/core/auth/nuist_login.dart';
 import 'package:xingli/core/auth/portal_credentials.dart';
 import 'package:xingli/core/auth/portal_cookie_manager.dart';
@@ -16,6 +18,7 @@ import 'package:xingli/core/auth/portal_cookie_store.dart';
 import 'package:xingli/core/auth/portal_exceptions.dart';
 import 'package:xingli/core/auth/portal_http.dart';
 import 'package:xingli/core/auth/portal_session.dart';
+import 'package:xingli/core/auth/portal_sms.dart';
 import 'package:xingli/core/auth/service_auth_spec.dart';
 import 'package:xingli/core/auth/session_executor.dart';
 import 'package:xingli/core/config/campus_config.dart';
@@ -1920,7 +1923,8 @@ void main() {
       expect((await vpn.obtain()).token, 'synthetic-token');
       expect(callbacks, 2);
       expect(campus.assertions, 1);
-      expect(campus.authRequests, 5);
+      // 完整登录多一次 `/authserver/bfp/info`：登录页出现后要先上报设备指纹。
+      expect(campus.authRequests, 6);
       expect(campus.cookies.generation, 0);
     }
   });
@@ -2324,5 +2328,136 @@ void main() {
       ),
       isFalse,
     );
+  });
+
+  test('设备指纹固定是32位大写十六进制，可复现且能归一化', () {
+    final created = generateDeviceFingerprint(Random(7));
+    expect(created, hasLength(32));
+    expect(isDeviceFingerprint(created), isTrue);
+    expect(generateDeviceFingerprint(Random(7)), created);
+    expect(
+      normalizeDeviceFingerprint('  0123456789abcdef0123456789abcdef '),
+      '0123456789ABCDEF0123456789ABCDEF',
+    );
+    expect(normalizeDeviceFingerprint('not-a-fingerprint'), isNull);
+    expect(normalizeDeviceFingerprint(''), isNull);
+  });
+
+  test('登录页出现后上报设备指纹，二次认证按「信任此设备」提交', () async {
+    const fingerprint = '0123456789ABCDEF0123456789ABCDEF';
+    const service = 'https://jwxt.test/landing';
+    const auth = 'https://authserver.nuist.edu.cn';
+
+    Future<({List<String?> fingerprints, List<String> submits, String landing})>
+    run({int bfpStatus = 200}) async {
+      final fingerprints = <String?>[];
+      final submits = <String>[];
+      var reauthDone = false;
+      final http = _http(CookieJar(), (options) {
+        final uri = options.uri;
+        if (uri.path == NuistLogin.bfpPath) {
+          fingerprints.add(uri.queryParameters['bfp']);
+          return ResponseBody.fromString(
+            '',
+            bfpStatus,
+            headers: {
+              Headers.contentTypeHeader: [Headers.jsonContentType],
+              if (bfpStatus == 200)
+                HttpHeaders.setCookieHeader: [
+                  'MULTIFACTOR_BROWSER_FINGERPRINT=$fingerprint; '
+                      'Max-Age=2147483647; Path=/; HttpOnly',
+                ],
+            },
+          );
+        }
+        if (uri.path == NuistLogin.loginPath) {
+          if (options.method == 'POST') {
+            return _redirect(
+              '$auth${NuistLogin.reauthCheckPath}'
+              '?isMultifactor=true&service=${Uri.encodeComponent(service)}',
+            );
+          }
+          if (reauthDone) return _redirect(service);
+          return ResponseBody.fromString(
+            _Campus._loginForm,
+            200,
+            headers: const {
+              Headers.contentTypeHeader: ['text/html; charset=utf-8'],
+            },
+          );
+        }
+        if (uri.path == NuistLogin.reauthCheckPath) {
+          return ResponseBody.fromString(
+            '<script>var reAuthParams = '
+            '{"reAuthType":"3","service":"$service",'
+            '"reAuthUserId":"202512340001","isMultifactor":"true",'
+            '"pwdEncryptSalt":"ABCDEFGHIJKLMNOP"};</script>',
+            200,
+            headers: const {
+              Headers.contentTypeHeader: ['text/html; charset=utf-8'],
+            },
+          );
+        }
+        if (uri.path == NuistLogin.reauthDynamicCodePath) {
+          return _json({'res': 'success', 'mobile': '13800000000'});
+        }
+        if (uri.path == NuistLogin.reauthSubmitPath) {
+          final form = switch (options.data) {
+            final Map data => {
+              for (final entry in data.entries)
+                '${entry.key}': '${entry.value}',
+            },
+            final String data => Uri.splitQueryString(data),
+            _ => const <String, String>{},
+          };
+          submits.add(form['skipTmpReAuth'] ?? '');
+          reauthDone = true;
+          return _json({'code': 'reAuth_success', 'msg': '验证成功'});
+        }
+        throw StateError('未预期的请求：${options.method} $uri');
+      });
+      final login = NuistLogin(
+        http: http,
+        credentials: _credentials(),
+        deviceFingerprint: fingerprint,
+      );
+      expect(await login.open(service, followServiceRedirects: false), isNull);
+      await expectLater(
+        login.submit(captcha: '1234', followServiceRedirects: false),
+        throwsA(isA<PortalSmsRequired>()),
+      );
+      final landing = await login.submitSmsCode('654321');
+      return (fingerprints: fingerprints, submits: submits, landing: landing);
+    }
+
+    final trusted = await run();
+    expect(trusted.fingerprints, [fingerprint]);
+    expect(trusted.submits, ['true']);
+    expect(trusted.landing, service);
+
+    final untrusted = await run(bfpStatus: 502);
+    expect(untrusted.fingerprints, [fingerprint]);
+    expect(untrusted.submits, ['false']);
+    expect(untrusted.landing, service);
+  });
+
+  test('票根仍然有效时不重新上报设备指纹，避免清掉已登录状态', () async {
+    var bfpCalls = 0;
+    final http = _http(CookieJar(), (options) {
+      if (options.uri.path == NuistLogin.bfpPath) bfpCalls++;
+      return _redirect('https://jwxt.test/landing');
+    });
+    final login = NuistLogin(
+      http: http,
+      deviceFingerprint: '0123456789ABCDEF0123456789ABCDEF',
+    );
+    expect(
+      await login.open(
+        'https://jwxt.test/landing',
+        followServiceRedirects: false,
+      ),
+      'https://jwxt.test/landing',
+    );
+    expect(bfpCalls, 0);
   });
 }
