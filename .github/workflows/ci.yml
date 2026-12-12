@@ -41,7 +41,7 @@ jobs:
         working-directory: native/vpn
         run: cargo test --locked --target-dir ../../build/rust-host
 
-  build-debug-apk:
+  build-release-apk:
     if: "!startsWith(github.event.head_commit.message, 'chore(release)') && !startsWith(github.event.pull_request.title, 'chore(release)')"
     runs-on: ubuntu-latest
     steps:
@@ -117,18 +117,28 @@ jobs:
           key: ${{ hashFiles('native/vpn/rust-toolchain.toml') }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
-      - name: Build debug APK
+      - name: Build release APK
+        env:
+          # 日常安装包走 release 变体：不执行 debug 断言、无 DEBUG 角标、体积更小。
+          # 用与本地 debug 包同一把 android/app/debug-team.keystore 签名，
+          # 包名仍带 .debug 后缀（APP_ID_SUFFIX 不覆盖），可直接覆盖安装现有包。
+          SIGNING_KEY_PATH: debug-team.keystore
+          KEYSTORE_PASSWORD: android
+          KEY_ALIAS: androiddebugkey
+          KEY_PASSWORD: android
+          # Android Lint 由独立的 android-lint 任务把关，打包阶段跳过以免与 R8 争抢 CPU。
+          SKIP_RELEASE_LINT: 'true'
         run: |
           BASE_VERSION="$(sed -n 's/^version:[[:space:]]*\([^+[:space:]]*\).*/\1/p' pubspec.yaml)"
           SHORT_SHA="$(git rev-parse --short=7 HEAD)"
           test -n "$BASE_VERSION"
-          flutter build apk --debug --target-platform android-arm64 \
+          flutter build apk --release --target-platform android-arm64 \
             --build-name="${BASE_VERSION}+${SHORT_SHA}" --dart-define=APP_CHANNEL=ci
 
       - name: Verify generated native licenses
         run: |
           set -euo pipefail
-          licenses="$(unzip -p build/app/outputs/flutter-apk/app-debug.apk assets/native_licenses.txt)"
+          licenses="$(unzip -p build/app/outputs/flutter-apk/app-release.apk assets/native_licenses.txt)"
           test -n "$licenses"
           for expected in smoltcp rustls ring webpki-roots org.apache.poi:poi net.sourceforge.jexcelapi:jxl app.opendocument:odr-core-android; do
             grep -qiF "$expected" <<<"$licenses" || {
@@ -143,11 +153,11 @@ jobs:
             fi
           done
 
-      - name: Upload debug APK
+      - name: Upload release APK
         uses: actions/upload-artifact@v7
         with:
-          name: debug-apk
-          path: build/app/outputs/flutter-apk/app-debug.apk
+          name: release-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
           retention-days: 14
           if-no-files-found: error
 

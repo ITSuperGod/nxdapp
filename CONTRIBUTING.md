@@ -124,7 +124,7 @@ flutter test
 cd native/vpn && cargo test --locked --target-dir ../../build/rust-host && cd ../..
 ```
 
-CI（`.github/workflows/ci.yml`）会并行跑三个任务：`rust-test`、`flutter-test`（含依赖方向检查、敏感字面量扫描、图标一致性校验、本机 VPN 动态库编译、格式化、静态分析与 FFI 测试）和 `build-debug-apk`。
+CI（`.github/workflows/ci.yml`）会并行跑三个任务：`rust-test`、`flutter-test`（含依赖方向检查、敏感字面量扫描、图标一致性校验、本机 VPN 动态库编译、格式化、静态分析与 FFI 测试）和 `build-release-apk`。
 
 纯 Markdown 改动会跳过 `ci.yml`，但仍会走 `commit-lint.yml` 检查提交格式和身份。
 
