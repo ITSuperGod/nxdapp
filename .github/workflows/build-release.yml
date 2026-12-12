@@ -1,4 +1,4 @@
-﻿name: Build Release APK
+name: Build Release APK
 
 on:
   push:
@@ -313,7 +313,7 @@ jobs:
           mv "${apks[0]}" "release-artifact/xingli-${RELEASE_TAG}-android-arm64.apk"
 
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.release-tag.outputs.release_tag }}
           name: ${{ steps.release-tag.outputs.release_tag }}
