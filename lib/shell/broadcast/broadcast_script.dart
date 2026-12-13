@@ -4,6 +4,8 @@
 /// 方便单元测试；实际数据由首页从日历、课表与天气客户端取出后传入。
 library;
 
+import 'dart:math';
+
 import 'broadcast_settings.dart';
 
 /// 播报内容分段；勾选开关与这里的枚举一一对应。
@@ -304,6 +306,54 @@ String dailyMusicQuery(BroadcastSettings settings, DateTime date) {
     )];
   }
   return defaultMusicQueries[_index(day, defaultMusicQueries.length)];
+}
+
+/// 「下一首」的候选查询词：喜欢的歌曲 → 喜欢的歌手 → 内置精选，去重保序。
+///
+/// 喜欢的歌曲和歌手排在前面，但只有这两类时也能一直往下点，所以内置精选始终兜底。
+List<String> musicQueryPool(BroadcastSettings settings) {
+  final pool = <String>[];
+  final seen = <String>{};
+  for (final item in <String>[
+    ...settings.favoriteSongs,
+    ...settings.favoriteArtists,
+    ...defaultMusicQueries,
+  ]) {
+    final text = item.trim();
+    if (text.isEmpty || !seen.add(text)) continue;
+    pool.add(text);
+  }
+  return pool;
+}
+
+/// 一轮内不重复的随机点歌机；一轮用完后重新洗牌，不会立刻重复当前这首。
+class MusicQueryRotation {
+  MusicQueryRotation({Random? random}) : _random = random ?? Random();
+
+  final Random _random;
+  final List<String> _pending = <String>[];
+
+  /// 取下一首的查询词；[avoid] 通常是正在播放的那首，避免连点两次听到同一首。
+  ///
+  /// 池子为空时返回 null。
+  String? next({required List<String> pool, String? avoid}) {
+    if (pool.isEmpty) return null;
+    // 用户改了喜好后，池子里已经没有的查询词直接丢掉。
+    if (_pending.isNotEmpty) _pending.removeWhere((q) => !pool.contains(q));
+    final limit = pool.length * 2 + 2;
+    for (var attempt = 0; attempt < limit; attempt++) {
+      if (_pending.isEmpty) {
+        _pending
+          ..clear()
+          ..addAll(pool)
+          ..shuffle(_random);
+      }
+      final candidate = _pending.removeAt(0);
+      if (candidate != avoid) return candidate;
+    }
+    // 池子里只有正在播的那一首时，只能再播一次。
+    return pool.firstWhere((query) => query != avoid, orElse: () => pool.first);
+  }
 }
 
 int _index(int day, int length) {

@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:xingli/shell/broadcast/broadcast_script.dart';
 import 'package:xingli/shell/broadcast/broadcast_settings.dart';
@@ -229,6 +231,54 @@ void main() {
         favoriteArtists: ['李健'],
       );
       expect(dailyMusicQuery(settings, DateTime(2026, 12, 13)), '晴天');
+    });
+  });
+
+  group('musicQueryPool', () {
+    test('歌曲在前、歌手其次、内置精选取底且去重', () {
+      const settings = BroadcastSettings(
+        favoriteSongs: ['晴天', '卡农'],
+        favoriteArtists: ['李健'],
+      );
+      final pool = musicQueryPool(settings);
+      expect(pool.take(3), ['晴天', '卡农', '李健']);
+      expect(pool.length, greaterThan(3));
+      expect(pool.where((query) => query == '卡农').length, 1);
+    });
+
+    test('没有偏好时只用内置精选', () {
+      expect(musicQueryPool(const BroadcastSettings()), defaultMusicQueries);
+    });
+  });
+
+  group('MusicQueryRotation', () {
+    test('一轮内不重复，用完自动洗牌', () {
+      final rotation = MusicQueryRotation(random: Random(7));
+      const pool = ['甲', '乙', '丙'];
+      final first = <String>{
+        rotation.next(pool: pool)!,
+        rotation.next(pool: pool)!,
+        rotation.next(pool: pool)!,
+      };
+      expect(first, {'甲', '乙', '丙'});
+      expect(pool, contains(rotation.next(pool: pool)!));
+    });
+
+    test('不会立刻重复当前这首', () {
+      final rotation = MusicQueryRotation(random: Random(1));
+      const pool = ['甲', '乙'];
+      for (var i = 0; i < 12; i++) {
+        expect(rotation.next(pool: pool, avoid: '甲'), '乙');
+      }
+    });
+
+    test('池子只有一首时仍能返回它', () {
+      final rotation = MusicQueryRotation(random: Random(1));
+      expect(rotation.next(pool: const ['甲'], avoid: '甲'), '甲');
+    });
+
+    test('空池子返回 null', () {
+      expect(MusicQueryRotation().next(pool: const []), isNull);
     });
   });
 }

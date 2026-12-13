@@ -325,6 +325,14 @@ class BroadcastMusicBar extends StatelessWidget {
                     ),
                   ),
                   IconButton(
+                    key: const Key('home_music_next'),
+                    tooltip: '下一首',
+                    onPressed: phase == BroadcastMusicPhase.preparing
+                        ? null
+                        : controller.next,
+                    icon: const Icon(Icons.skip_next_rounded),
+                  ),
+                  IconButton(
                     key: const Key('home_music_stop'),
                     tooltip: '停止播放',
                     onPressed: controller.stop,

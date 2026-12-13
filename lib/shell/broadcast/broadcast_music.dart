@@ -156,6 +156,7 @@ class BroadcastMusicController extends ChangeNotifier {
   String? _message;
   AudioPlayer? _player;
   StreamSubscription<PlayerState>? _stateSubscription;
+  final MusicQueryRotation _rotation = MusicQueryRotation();
 
   BroadcastMusicPhase get phase => _phase;
   BroadcastTrack? get track => _track;
@@ -276,15 +277,27 @@ class BroadcastMusicController extends ChangeNotifier {
     await player?.stop();
   }
 
+  /// 下一首：按偏好随机挑一个查询词，不会立刻重复当前这首。
+  ///
+  /// 一个查询词解析不到可播放版本时会停在那里（[message] 给出原因），
+  /// 不会自动连环重试，避免把限流打满。
+  Future<void> next() async {
+    final pool = musicQueryPool(BroadcastSettingsController.instance.value);
+    final picked = _rotation.next(pool: pool, avoid: _query);
+    if (picked == null) return;
+    await play(query: picked);
+  }
+
   AudioPlayer _createPlayer() {
     final player = AudioPlayer();
     _player = player;
     _stateSubscription = player.playerStateStream.listen((state) {
       if (state.processingState != ProcessingState.completed) return;
       if (_phase != BroadcastMusicPhase.playing) return;
-      // 播完一遍就回到空闲，不循环；再点一次重新解析。
+      // 一首放完接着放下一首，像电台一样连续；按停止就不再续播。
       _phase = BroadcastMusicPhase.idle;
       notifyListeners();
+      unawaited(next());
     });
     return player;
   }
