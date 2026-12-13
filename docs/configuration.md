@@ -22,7 +22,9 @@
 
 - 日程 AI 解析 `https://rili.itbaike.cn/api.php`（`kCalendarAiEndpoint`），只发送用户输入、当前时间与本机最近日程的标题/起止时间，不携带门户凭据、Cookie 或学号。
 - WakeUp 课表分享口令解析 `https://rili.itbaike.cn/wakeup.php`（`kWakeupImportEndpoint`），只发送 32 位分享口令。
-- 两个服务共用的 Bearer 令牌同样以 hex 形式存放在 `api_endpoints.dart`。
+- 天气代理 `https://rili.itbaike.cn/weather.php`（`kWeatherEndpoint`），只发送「设置 → 播报」里填写的城市名。
+- 音乐直链解析 `https://rili.itbaike.cn/music.php`（`kMusicEndpoint`），只发送歌名或歌手名，返回可免费播放的曲目直链；不中转音频。
+- 四个服务共用的 Bearer 令牌同样以 hex 形式存放在 `api_endpoints.dart`。
 
 语音输入只调用 Android 系统 `SpeechRecognizer`，结果留在本机。
 

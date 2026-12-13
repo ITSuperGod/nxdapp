@@ -12,6 +12,18 @@ const String kCalendarAiEndpoint = 'https://rili.itbaike.cn/api.php';
 /// 只发送 32 位分享口令，不携带门户凭据、Cookie 或学号。
 const String kWakeupImportEndpoint = 'https://rili.itbaike.cn/wakeup.php';
 
+/// 天气代理（第三方，非学校系统）。
+///
+/// 只发送播报设置里用户填写的城市名，由服务端转发给天气源；不携带门户凭据、
+/// Cookie 或学号。
+const String kWeatherEndpoint = 'https://rili.itbaike.cn/weather.php';
+
+/// 今日推荐音乐的直链解析服务（第三方，非学校系统）。
+///
+/// 只发送用户填写的歌名或歌手名，服务端返回一首可免费播放的曲目直链；
+/// 不携带门户凭据、Cookie 或学号。
+const String kMusicEndpoint = 'https://rili.itbaike.cn/music.php';
+
 // 第三方服务要求的 Bearer 令牌；hex 编码只为避免仓库出现明文密钥，
 // 拿到源码或 APK 的人都能还原，按公开值对待。
 const String _thirdPartyTokenHex = '69747375706572676f646a69757368697368756169';

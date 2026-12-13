@@ -19,6 +19,7 @@ import '../../../core/logging/log_store.dart';
 import '../../../core/privacy/privacy_consent.dart';
 import '../../../core/privacy/privacy_consent_dialog.dart';
 import '../../../core/theme_mode.dart';
+import '../../broadcast/broadcast_settings.dart';
 import 'app_icon_controller.dart';
 
 /// App 级设置页：外观模式、应用图标，以及本地诊断日志的导出、详细模式与清理。
@@ -101,6 +102,17 @@ class SettingsPage extends StatelessWidget {
             ),
             const _AppIconEntry(),
           ],
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 20, 4, 6),
+            child: Semantics(
+              header: true,
+              child: Text(
+                '播报',
+                style: TextStyle(color: palette.labelText, fontSize: 13),
+              ),
+            ),
+          ),
+          const _BroadcastEntry(),
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 20, 4, 6),
             child: Semantics(
@@ -262,6 +274,51 @@ class _AppIconEntryState extends State<_AppIconEntry>
                 ],
               ),
             ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// 设置页里的播报入口：展示已勾选的内容与音色，点击进入播报设置。
+class _BroadcastEntry extends StatelessWidget {
+  const _BroadcastEntry();
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    final settings = BroadcastSettingsController.instance;
+    return Material(
+      color: palette.surface,
+      borderRadius: BorderRadius.circular(12),
+      clipBehavior: Clip.antiAlias,
+      child: ListenableBuilder(
+        listenable: settings,
+        builder: (context, _) {
+          final value = settings.value;
+          final parts = <String>[
+            if (value.weatherEnabled) '天气',
+            if (value.coursesEnabled) '课程',
+            if (value.todosEnabled) '待办',
+            if (value.musicEnabled) '音乐',
+          ];
+          final summary =
+              '${parts.isEmpty ? '未选择内容' : parts.join(' · ')}'
+              ' · ${value.voiceName}';
+          return ListTile(
+            key: const Key('settings_broadcast'),
+            contentPadding: const EdgeInsets.fromLTRB(16, 4, 12, 4),
+            leading: Icon(Icons.campaign_outlined, color: palette.accent),
+            title: const Text('今日播报'),
+            subtitle: Text(summary),
+            trailing: Icon(Icons.chevron_right, color: palette.chevron),
+            onTap: () async {
+              await settings.load();
+              if (context.mounted) {
+                await AppNavigation.push(context, '/settings/broadcast');
+              }
+            },
           );
         },
       ),

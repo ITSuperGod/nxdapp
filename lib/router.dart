@@ -17,6 +17,7 @@ import 'shell/profile/portal_bind/portal_bind_page.dart';
 import 'shell/profile/portal_bind/portal_status_page.dart';
 import 'shell/profile/profile_page.dart';
 import 'shell/profile/settings/app_icon_page.dart';
+import 'shell/profile/settings/broadcast_settings_page.dart';
 import 'shell/profile/settings/settings_page.dart';
 import 'shell/root_page.dart';
 import 'shell/study/study_page.dart';
@@ -239,6 +240,10 @@ List<GoRoute> _detailRoutes({
         GoRoute(
           path: 'app-icon',
           pageBuilder: (_, state) => page(state, const AppIconPage()),
+        ),
+        GoRoute(
+          path: 'broadcast',
+          pageBuilder: (_, state) => page(state, const BroadcastSettingsPage()),
         ),
       ],
     ),

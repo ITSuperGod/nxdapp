@@ -169,6 +169,9 @@ class MainActivity : FlutterActivity() {
         if (!flutterEngine.plugins.has(SpeechPlugin::class.java)) {
             flutterEngine.plugins.add(SpeechPlugin())
         }
+        if (!flutterEngine.plugins.has(TtsPlugin::class.java)) {
+            flutterEngine.plugins.add(TtsPlugin())
+        }
         // Flutter 全面屏模式只在 API 29+ 生效，Dart 侧据此决定导航栏透明还是实心。
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.itsupergod.xingli/system_bars")
             .setMethodCallHandler { call, result ->

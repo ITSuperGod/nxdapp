@@ -4,10 +4,15 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../core/app_registry.dart';
+import '../../core/app_snack_bar.dart';
 import '../../core/colors.dart';
 import '../../core/navigation/app_navigation.dart';
 import '../../mini_apps/calendar/calendar_controller.dart';
 import '../../mini_apps/calendar/calendar_models.dart';
+import '../broadcast/broadcast_controller.dart';
+import '../broadcast/broadcast_music.dart';
+import '../broadcast/broadcast_settings.dart';
+import '../broadcast/broadcast_widgets.dart';
 import 'calendar_ai_sheet.dart';
 import 'calendar_event_editor_sheet.dart';
 import 'calendar_library_sheet.dart';
@@ -40,6 +45,7 @@ class _HomePageState extends State<HomePage> {
     unawaited(_calendar.ensureStarted());
     // 冷启动每天只自动更新一次；加载与同步都在控制器内部去重。
     unawaited(_calendar.onAppStart());
+    unawaited(BroadcastSettingsController.instance.load());
   }
 
   @override
@@ -117,6 +123,20 @@ class _HomePageState extends State<HomePage> {
       curve: collapse ? Curves.easeOutCubic : Curves.easeInOutCubic,
     );
     return false;
+  }
+
+  /// 点「今日播报」：先在本地拼文稿，再交给系统语音合成。
+  Future<void> _startBroadcast() async {
+    final outcome = await BroadcastController.instance.start();
+    if (!mounted) return;
+    final message = outcome.message;
+    if (message == null) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      AppSnackBar(
+        content: Text(message),
+        tone: outcome.started ? AppSnackBarTone.warning : AppSnackBarTone.info,
+      ),
+    );
   }
 
   Future<void> _showAddMenu() async {
@@ -233,104 +253,132 @@ class _HomePageState extends State<HomePage> {
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
-    return Scaffold(
-      appBar: AppBar(
-        title: ListenableBuilder(
-          listenable: _calendar,
-          builder: (context, _) => Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(
-                '${_calendar.selectedDate.year}年'
-                '${_calendar.selectedDate.month}月',
-                style: const TextStyle(fontSize: 19),
-              ),
-              Text(
-                _dateLabel(_calendar.selectedDate),
-                style: TextStyle(fontSize: 12, color: palette.hint),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(onPressed: _calendar.selectToday, child: const Text('今天')),
-          IconButton(
-            tooltip: '检索日程',
-            onPressed: () => showCalendarLibrarySheet(context, _calendar),
-            icon: const Icon(Icons.search),
-          ),
-          ListenableBuilder(
+    final broadcast = BroadcastController.instance;
+    final music = BroadcastMusicController.instance;
+    final broadcastSettings = BroadcastSettingsController.instance;
+    return ListenableBuilder(
+      listenable: Listenable.merge([broadcast, music, broadcastSettings]),
+      builder: (context, _) => Scaffold(
+        appBar: AppBar(
+          title: ListenableBuilder(
             listenable: _calendar,
-            builder: (context, _) => IconButton(
-              tooltip: '更新课表与考试',
-              onPressed: _calendar.syncing ? null : () => _calendar.syncNow(),
-              icon: _calendar.syncing
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.sync),
+            builder: (context, _) => Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  '${_calendar.selectedDate.year}年'
+                  '${_calendar.selectedDate.month}月',
+                  style: const TextStyle(fontSize: 19),
+                ),
+                Text(
+                  _dateLabel(_calendar.selectedDate),
+                  style: TextStyle(fontSize: 12, color: palette.hint),
+                ),
+              ],
             ),
           ),
-        ],
-      ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _showAddMenu,
-        tooltip: '添加日程',
-        child: const Icon(Icons.add),
-      ),
-      body: ListenableBuilder(
-        listenable: _calendar,
-        builder: (context, _) {
-          if (_calendar.loading) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          return LayoutBuilder(
-            builder: (context, constraints) {
-              // 与原版一致：展开 384，收起 80，折叠按钮 32。
-              final expandedHeight = math.min(
-                384.0,
-                math.max(240.0, constraints.maxHeight - 160),
-              );
-              _expandedHeight = expandedHeight;
-              // 头部内容只在日历数据变化时重建；折叠过程只重新裁剪 / 重绘，
-              // 避免滚动时反复重建 42 个日期格。
-              final calendar = CollapsingCalendar(
-                progress: _collapseProgress,
-                expandedHeight: expandedHeight,
-                selectedDate: _calendar.selectedDate,
-                month: _calendar.visibleMonth,
-                countFor: _calendar.countFor,
-                isBadged: _calendar.isBadged,
-                onSelectDate: _selectDate,
-                onMonthChanged: _calendar.showMonth,
-                onToggle: _toggleCalendar,
-              );
-              return NotificationListener<ScrollEndNotification>(
-                onNotification: _onScrollEnd,
-                child: NestedScrollView(
-                  key: _nestedKey,
-                  controller: _scrollController,
-                  physics: const ClampingScrollPhysics(),
-                  // 日历是 pinned 的持久头部：上滑时先收起日历，收完才滚列表；
-                  // 下拉时列表先回顶，继续下拉才展开日历。
-                  headerSliverBuilder: (context, innerBoxIsScrolled) => [
-                    SliverPersistentHeader(
-                      pinned: true,
-                      delegate: _CalendarHeaderDelegate(
-                        content: calendar,
-                        expandedHeight: expandedHeight,
+          actions: [
+            TextButton(
+              onPressed: _calendar.selectToday,
+              child: const Text('今天'),
+            ),
+            IconButton(
+              tooltip: '检索日程',
+              onPressed: () => showCalendarLibrarySheet(context, _calendar),
+              icon: const Icon(Icons.search),
+            ),
+            ListenableBuilder(
+              listenable: _calendar,
+              builder: (context, _) => IconButton(
+                tooltip: '更新课表与考试',
+                onPressed: _calendar.syncing ? null : () => _calendar.syncNow(),
+                icon: _calendar.syncing
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.sync),
+              ),
+            ),
+          ],
+        ),
+        floatingActionButton:
+            broadcast.phase == BroadcastPhase.idle && !music.active
+            ? FloatingActionButton(
+                onPressed: _showAddMenu,
+                tooltip: '添加日程',
+                child: const Icon(Icons.add),
+              )
+            : null,
+        body: Stack(
+          children: [
+            ListenableBuilder(
+              listenable: _calendar,
+              builder: (context, _) {
+                if (_calendar.loading) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                return LayoutBuilder(
+                  builder: (context, constraints) {
+                    // 与原版一致：展开 384，收起 80，折叠按钮 32。
+                    final expandedHeight = math.min(
+                      384.0,
+                      math.max(240.0, constraints.maxHeight - 160),
+                    );
+                    _expandedHeight = expandedHeight;
+                    // 头部内容只在日历数据变化时重建；折叠过程只重新裁剪 / 重绘，
+                    // 避免滚动时反复重建 42 个日期格。
+                    final calendar = CollapsingCalendar(
+                      progress: _collapseProgress,
+                      expandedHeight: expandedHeight,
+                      selectedDate: _calendar.selectedDate,
+                      month: _calendar.visibleMonth,
+                      countFor: _calendar.countFor,
+                      isBadged: _calendar.isBadged,
+                      onSelectDate: _selectDate,
+                      onMonthChanged: _calendar.showMonth,
+                      onToggle: _toggleCalendar,
+                    );
+                    return NotificationListener<ScrollEndNotification>(
+                      onNotification: _onScrollEnd,
+                      child: NestedScrollView(
+                        key: _nestedKey,
+                        controller: _scrollController,
+                        physics: const ClampingScrollPhysics(),
+                        // 日历是 pinned 的持久头部：上滑时先收起日历，收完才滚列表；
+                        // 下拉时列表先回顶，继续下拉才展开日历。
+                        headerSliverBuilder: (context, innerBoxIsScrolled) => [
+                          SliverPersistentHeader(
+                            pinned: true,
+                            delegate: _CalendarHeaderDelegate(
+                              content: calendar,
+                              expandedHeight: expandedHeight,
+                            ),
+                          ),
+                        ],
+                        body: _buildList(context),
                       ),
-                    ),
-                  ],
-                  body: _buildList(context),
-                ),
-              );
-            },
-          );
-        },
+                    );
+                  },
+                );
+              },
+            ),
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: broadcast.phase != BroadcastPhase.idle
+                  ? BroadcastBar(
+                      controller: broadcast,
+                      onShowScript: () =>
+                          showBroadcastScriptSheet(context, broadcast),
+                    )
+                  : BroadcastMusicBar(controller: music),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -347,6 +395,12 @@ class _HomePageState extends State<HomePage> {
       children: [
         if (_calendar.message case final message?)
           _Banner(message: message, onClose: _calendar.clearMessage),
+        BroadcastEntryCard(
+          phase: BroadcastController.instance.phase,
+          music: BroadcastMusicController.instance,
+          musicEnabled: BroadcastSettingsController.instance.value.musicEnabled,
+          onStart: _startBroadcast,
+        ),
         _sectionHeader(
           context,
           '${_calendar.selectedDate.month}月'
