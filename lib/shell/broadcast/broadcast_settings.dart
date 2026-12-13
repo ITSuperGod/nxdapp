@@ -8,8 +8,8 @@ import '../../core/logging/app_log.dart';
 
 /// 一个可选音色。
 ///
-/// 目前只有系统自带的女声；后续接入服务端音色克隆后，这里会追加用户保存的音色 id，
-/// [id] 与设置里的 [BroadcastSettings.voiceId] 对应。
+/// [id] 与设置里的 [BroadcastSettings.voiceId] 对应：系统音色是 `female_default`，
+/// 其余是在线音色的 edge-tts 名称（形如 `zh-CN-XiaoxiaoNeural`）。
 class BroadcastVoice {
   const BroadcastVoice({
     required this.id,
@@ -28,6 +28,9 @@ class BroadcastVoice {
   );
 
   static const builtIn = <BroadcastVoice>[defaultFemale];
+
+  /// [id] 是否指向服务端在线音色；空值和系统音色都返回 false。
+  static bool isOnlineId(String id) => id.isNotEmpty && id != defaultFemale.id;
 }
 
 /// 今日播报的本地偏好；全部不敏感，存在应用支持目录的 `settings/broadcast.json`。

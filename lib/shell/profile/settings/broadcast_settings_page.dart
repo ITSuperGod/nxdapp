@@ -6,6 +6,7 @@ import '../../../core/app_snack_bar.dart';
 import '../../../core/colors.dart';
 import '../../broadcast/broadcast_settings.dart';
 import '../../broadcast/broadcast_tts.dart';
+import '../../broadcast/broadcast_voice.dart';
 
 /// 设置 → 播报：内容勾选、城市、语速、音色与推荐音乐偏好。
 class BroadcastSettingsPage extends StatefulWidget {
@@ -24,12 +25,17 @@ class _BroadcastSettingsPageState extends State<BroadcastSettingsPage> {
   bool _previewing = false;
   StreamSubscription<BroadcastTtsEvent>? _previewSubscription;
 
+  List<BroadcastOnlineVoice> _onlineVoices = const <BroadcastOnlineVoice>[];
+  bool _voicesLoading = false;
+  String? _voicesError;
+
   @override
   void initState() {
     super.initState();
     _rate = _settings.value.speechRate;
     _city.text = _settings.value.city;
     unawaited(_load());
+    unawaited(_loadVoices());
   }
 
   Future<void> _load() async {
@@ -46,9 +52,33 @@ class _BroadcastSettingsPageState extends State<BroadcastSettingsPage> {
   @override
   void dispose() {
     _previewSubscription?.cancel();
+    unawaited(BroadcastSpeechPlayer.instance.stop());
     _city.dispose();
     _cityFocus.dispose();
     super.dispose();
+  }
+
+  /// 拉取服务端音色列表；失败时保留系统音色并允许重试。
+  Future<void> _loadVoices() async {
+    if (_voicesLoading) return;
+    setState(() {
+      _voicesLoading = true;
+      _voicesError = null;
+    });
+    try {
+      final voices = await BroadcastVoiceClient.instance.fetchVoices();
+      if (!mounted) return;
+      setState(() {
+        _onlineVoices = voices;
+        _voicesLoading = false;
+      });
+    } on BroadcastVoiceException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _voicesLoading = false;
+        _voicesError = error.message;
+      });
+    }
   }
 
   Future<void> _update(BroadcastSettings next) => _settings.update(next);
@@ -140,17 +170,45 @@ class _BroadcastSettingsPageState extends State<BroadcastSettingsPage> {
     );
   }
 
+  static const _previewText = '你好，我是星历。今天的天气、课程和待办都整理好了。';
+
   Future<void> _preview() async {
     if (_previewing) {
       await BroadcastTts.instance.stop();
+      await BroadcastSpeechPlayer.instance.stop();
+      if (mounted) setState(() => _previewing = false);
+      return;
+    }
+    final voiceId = _settings.value.voiceId;
+    setState(() => _previewing = true);
+    if (BroadcastVoice.isOnlineId(voiceId)) {
+      try {
+        final bytes = await BroadcastVoiceClient.instance.synthesize(
+          text: _previewText,
+          voice: voiceId,
+          rate: _rate,
+        );
+        if (!mounted) return;
+        await BroadcastSpeechPlayer.instance.play(bytes);
+      } on BroadcastVoiceException catch (error) {
+        if (mounted) _message(error.message);
+      } catch (error) {
+        if (mounted) _message('在线音色播放失败，请稍后重试');
+      } finally {
+        if (mounted) setState(() => _previewing = false);
+      }
       return;
     }
     try {
       if (!await BroadcastTts.instance.available()) {
-        if (mounted) _message('当前设备暂不支持语音播报');
+        if (mounted) {
+          setState(() => _previewing = false);
+          _message('当前设备暂不支持语音播报');
+        }
         return;
       }
       _previewSubscription ??= BroadcastTts.instance.events.listen((event) {
+        if (BroadcastVoice.isOnlineId(_settings.value.voiceId)) return;
         if (event.type == BroadcastTtsEventType.done ||
             event.type == BroadcastTtsEventType.stopped ||
             event.type == BroadcastTtsEventType.error ||
@@ -158,10 +216,12 @@ class _BroadcastSettingsPageState extends State<BroadcastSettingsPage> {
           if (mounted) setState(() => _previewing = false);
         }
       });
-      await BroadcastTts.instance.speak('你好，我是星历。这是默认女声的播报效果。', rate: _rate);
-      if (mounted) setState(() => _previewing = true);
+      await BroadcastTts.instance.speak(_previewText, rate: _rate);
     } on BroadcastTtsException catch (error) {
-      if (mounted) _message(error.message);
+      if (mounted) {
+        setState(() => _previewing = false);
+        _message(error.message);
+      }
     }
   }
 
@@ -259,18 +319,11 @@ class _BroadcastSettingsPageState extends State<BroadcastSettingsPage> {
               _Card(
                 children: [
                   for (final voice in BroadcastVoice.builtIn)
-                    ListTile(
+                    _VoiceTile(
                       key: Key('broadcast_voice_${voice.id}'),
-                      leading: Icon(
-                        voice.id == value.voiceId
-                            ? Icons.radio_button_checked
-                            : Icons.radio_button_unchecked,
-                        color: voice.id == value.voiceId
-                            ? AppPalette.of(context).accent
-                            : AppPalette.of(context).hint,
-                      ),
-                      title: Text(voice.label),
-                      subtitle: Text(voice.description),
+                      title: voice.label,
+                      subtitle: voice.description,
+                      selected: value.voiceId == voice.id,
                       onTap: () => _update(
                         value.copyWith(
                           voiceId: voice.id,
@@ -278,13 +331,69 @@ class _BroadcastSettingsPageState extends State<BroadcastSettingsPage> {
                         ),
                       ),
                     ),
-                  ListTile(
-                    enabled: false,
-                    leading: const Icon(Icons.upload_file_outlined),
-                    title: const Text('上传音频克隆音色'),
-                    subtitle: const Text('接入音色合成服务后开放'),
-                  ),
+                  if (_voicesLoading)
+                    const ListTile(
+                      leading: SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                      title: Text('正在获取在线音色'),
+                      subtitle: Text('需要联网，首次加载稍慢'),
+                    )
+                  else if (_voicesError != null)
+                    ListTile(
+                      leading: Icon(
+                        Icons.cloud_off_outlined,
+                        color: AppPalette.of(context).warning,
+                      ),
+                      title: const Text('在线音色暂不可用'),
+                      subtitle: Text(_voicesError!),
+                      trailing: TextButton(
+                        onPressed: _voicesLoading ? null : _loadVoices,
+                        child: const Text('重试'),
+                      ),
+                    )
+                  else ...[
+                    for (final voice in _onlineVoices)
+                      _VoiceTile(
+                        key: Key('broadcast_voice_${voice.id}'),
+                        title: voice.label,
+                        subtitle: voice.description,
+                        selected: value.voiceId == voice.id,
+                        onTap: () => _update(
+                          value.copyWith(
+                            voiceId: voice.id,
+                            voiceName: voice.label,
+                          ),
+                        ),
+                      ),
+                    if (BroadcastVoice.isOnlineId(value.voiceId) &&
+                        !_onlineVoices.any(
+                          (voice) => voice.id == value.voiceId,
+                        ))
+                      ListTile(
+                        leading: Icon(
+                          Icons.warning_amber_outlined,
+                          color: AppPalette.of(context).warning,
+                        ),
+                        title: Text(value.voiceName),
+                        subtitle: const Text('服务端已不提供该音色，播报会回落到系统语音'),
+                      ),
+                  ],
                 ],
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(4, 6, 4, 0),
+                child: Text(
+                  '在线音色由服务端合成，比系统语音自然。选中后播报文稿会发到自己的服务器，'
+                  '再由它转发给微软语音服务；不选就不发。',
+                  style: TextStyle(
+                    fontSize: 12,
+                    height: 1.5,
+                    color: AppPalette.of(context).hint,
+                  ),
+                ),
               ),
               const _SectionLabel('语速'),
               _Card(
@@ -329,7 +438,7 @@ class _BroadcastSettingsPageState extends State<BroadcastSettingsPage> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(4, 0, 4, 6),
                 child: Text(
-                  '同一天固定推荐一首：填了歌曲优先用歌曲，其次用歌手，都没填就从精选里挑。'
+                  '播报结束后会自动接着播放；点「下一首」会按喜好随机换一首，同一天不重复听同一首。'
                   '热门原唱大多需要会员，实际播放的是可用的现场版或翻唱，界面上会如实显示。',
                   style: TextStyle(
                     fontSize: 12,
@@ -368,7 +477,8 @@ class _BroadcastSettingsPageState extends State<BroadcastSettingsPage> {
               ),
               const SizedBox(height: 8),
               Text(
-                '播报文稿只在本机拼装：课程、考试和待办不会上传；天气只发送城市名，音乐只发送歌名或歌手名。',
+                '播报文稿在本机拼装。用系统语音时文稿不离开手机；只有选择了在线音色，'
+                '文稿才会发到自己的服务器合成语音。天气只发送城市名，音乐只发送歌名或歌手名。',
                 style: TextStyle(
                   fontSize: 12,
                   height: 1.5,
@@ -460,6 +570,35 @@ class _SwitchRow extends StatelessWidget {
             color: palette.rowDivider,
           ),
       ],
+    );
+  }
+}
+
+class _VoiceTile extends StatelessWidget {
+  const _VoiceTile({
+    super.key,
+    required this.title,
+    required this.subtitle,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String title;
+  final String subtitle;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    return ListTile(
+      leading: Icon(
+        selected ? Icons.radio_button_checked : Icons.radio_button_unchecked,
+        color: selected ? palette.accent : palette.hint,
+      ),
+      title: Text(title),
+      subtitle: Text(subtitle),
+      onTap: onTap,
     );
   }
 }

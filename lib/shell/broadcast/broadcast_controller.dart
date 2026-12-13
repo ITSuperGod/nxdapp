@@ -10,6 +10,7 @@ import 'broadcast_music.dart';
 import 'broadcast_script.dart';
 import 'broadcast_settings.dart';
 import 'broadcast_tts.dart';
+import 'broadcast_voice.dart';
 import 'broadcast_weather.dart';
 
 /// 播报当前阶段。
@@ -38,7 +39,16 @@ class BroadcastController extends ChangeNotifier {
   BroadcastPlan? _plan;
   bool _busy = false;
   bool _weatherUnavailable = false;
+
+  /// 本次播报推荐的那一首；自然播完后自动播放，其他情况清空。
+  BroadcastMusicPick? _musicPick;
   StreamSubscription<BroadcastTtsEvent>? _ttsSubscription;
+
+  /// 在线音色的播放代次：停止或重新播报时自增，让在飞的结果作废。
+  int _onlineToken = 0;
+
+  /// 当前是否由在线音色播放；此时忽略本机 TTS 的迟到事件。
+  bool _usingOnline = false;
 
   BroadcastPhase get phase => _phase;
   BroadcastPlan? get plan => _plan;
@@ -53,6 +63,8 @@ class BroadcastController extends ChangeNotifier {
     }
     if (_phase == BroadcastPhase.speaking) {
       await BroadcastTts.instance.stop();
+      await BroadcastSpeechPlayer.instance.stop();
+      _onlineToken++;
     }
     // 音乐与语音不能同时占用音频通道，播报优先。
     if (BroadcastMusicController.instance.phase != BroadcastMusicPhase.idle) {
@@ -60,19 +72,23 @@ class BroadcastController extends ChangeNotifier {
     }
     _busy = true;
     _plan = null;
+    _musicPick = null;
     _weatherUnavailable = false;
+    _usingOnline = false;
     _phase = BroadcastPhase.preparing;
     notifyListeners();
     try {
-      if (!await BroadcastTts.instance.available()) {
+      final settings = BroadcastSettingsController.instance;
+      await settings.load();
+      final value = settings.value;
+      // 在线音色由服务端合成，不依赖本机是否装了中文语音包。
+      final online = BroadcastVoice.isOnlineId(value.voiceId);
+      if (!online && !await BroadcastTts.instance.available()) {
         return const BroadcastStartOutcome(
           started: false,
           message: '当前设备暂不支持语音播报',
         );
       }
-      final settings = BroadcastSettingsController.instance;
-      await settings.load();
-      final value = settings.value;
       final now = DateTime.now();
 
       final calendar = CalendarController.instance;
@@ -162,22 +178,38 @@ class BroadcastController extends ChangeNotifier {
       }
 
       _plan = plan;
-      _subscribeTts();
-      try {
-        await BroadcastTts.instance.speak(
-          plan.spokenText,
-          rate: value.speechRate,
-        );
-      } on BroadcastTtsException catch (error) {
-        _log.warning('speak_failed', fields: {'reason': error.message});
-        return BroadcastStartOutcome(started: false, message: error.message);
+      _musicPick = music;
+      var notice = _weatherUnavailable ? '天气获取失败，其余内容照常播报' : null;
+      if (online) {
+        try {
+          final bytes = await BroadcastVoiceClient.instance.synthesize(
+            text: plan.spokenText,
+            voice: value.voiceId,
+            rate: value.speechRate,
+          );
+          _startSpeaking();
+          _usingOnline = true;
+          unawaited(_playOnline(bytes, ++_onlineToken));
+        } on BroadcastVoiceException catch (error) {
+          _log.warning(
+            'online_voice_failed',
+            fields: {'reason': error.message},
+          );
+          // 在线音色挂了不能连累播报本身：回落到系统语音，并如实提示。
+          final fallback = await _speakWithSystem(plan.spokenText, value);
+          if (fallback != null) {
+            return BroadcastStartOutcome(started: false, message: fallback);
+          }
+          notice = '在线音色不可用，已改用系统语音';
+        }
+      } else {
+        final failed = await _speakWithSystem(plan.spokenText, value);
+        if (failed != null) {
+          return BroadcastStartOutcome(started: false, message: failed);
+        }
       }
-      _phase = BroadcastPhase.speaking;
-      notifyListeners();
-      return BroadcastStartOutcome(
-        started: true,
-        message: _weatherUnavailable ? '天气获取失败，其余内容照常播报' : null,
-      );
+      _startSpeaking();
+      return BroadcastStartOutcome(started: true, message: notice);
     } catch (error, stackTrace) {
       _log.warning('start_failed', error: error, stackTrace: stackTrace);
       return const BroadcastStartOutcome(
@@ -196,9 +228,49 @@ class BroadcastController extends ChangeNotifier {
   /// 停止当前播报并回到空闲。
   Future<void> stop() async {
     if (_phase == BroadcastPhase.idle) return;
+    // 用户主动停止时不再自动续播音乐。
+    _musicPick = null;
+    _onlineToken++;
+    _usingOnline = false;
     _phase = BroadcastPhase.idle;
     notifyListeners();
     await BroadcastTts.instance.stop();
+    await BroadcastSpeechPlayer.instance.stop();
+  }
+
+  /// 用系统 TTS 播报；成功返回 null，失败返回可直接展示的原因。
+  Future<String?> _speakWithSystem(String text, BroadcastSettings value) async {
+    try {
+      if (!await BroadcastTts.instance.available()) return '当前设备暂不支持语音播报';
+      _usingOnline = false;
+      _subscribeTts();
+      await BroadcastTts.instance.speak(text, rate: value.speechRate);
+      return null;
+    } on BroadcastTtsException catch (error) {
+      _log.warning('speak_failed', fields: {'reason': error.message});
+      return error.message;
+    }
+  }
+
+  void _startSpeaking() {
+    if (_phase == BroadcastPhase.speaking) return;
+    _phase = BroadcastPhase.speaking;
+    notifyListeners();
+  }
+
+  /// 播放在线音色合成好的整段音频；播完再接着放音乐。
+  Future<void> _playOnline(Uint8List bytes, int token) async {
+    var completed = false;
+    try {
+      await BroadcastSpeechPlayer.instance.play(bytes);
+      completed = !BroadcastSpeechPlayer.instance.stopped;
+    } catch (error, stackTrace) {
+      _log.warning('online_play_failed', error: error, stackTrace: stackTrace);
+    }
+    if (token != _onlineToken) return;
+    if (_phase != BroadcastPhase.speaking) return;
+    _finish();
+    if (completed) _autoplayMusic();
   }
 
   void _subscribeTts() {
@@ -215,6 +287,8 @@ class BroadcastController extends ChangeNotifier {
   }
 
   void _onTtsEvent(BroadcastTtsEvent event) {
+    // 在线音色播放时，本机 TTS 可能还有上一段的迟到事件，忽略。
+    if (_usingOnline) return;
     switch (event.type) {
       case BroadcastTtsEventType.start:
         if (_phase != BroadcastPhase.speaking) {
@@ -222,6 +296,9 @@ class BroadcastController extends ChangeNotifier {
           notifyListeners();
         }
       case BroadcastTtsEventType.done:
+        // 自然播完：接着放今天推荐的音乐，像播完节目单再上背景音乐。
+        _finish();
+        _autoplayMusic();
       case BroadcastTtsEventType.stopped:
       case BroadcastTtsEventType.unavailable:
       case BroadcastTtsEventType.error:
@@ -232,8 +309,18 @@ class BroadcastController extends ChangeNotifier {
             fields: {'type': event.type.name, 'reason': event.message},
           );
         }
+        // 用户主动停止或播报失败时不自动续播音乐。
+        _musicPick = null;
         _finish();
     }
+  }
+
+  /// 播报结束后自动播放今天推荐的那一首；只自动播一次。
+  void _autoplayMusic() {
+    final pick = _musicPick;
+    _musicPick = null;
+    if (pick == null) return;
+    unawaited(BroadcastMusicController.instance.play(query: pick.query));
   }
 
   void _finish() {

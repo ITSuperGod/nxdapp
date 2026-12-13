@@ -24,6 +24,12 @@ const String kWeatherEndpoint = 'https://rili.itbaike.cn/weather.php';
 /// 不携带门户凭据、Cookie 或学号。
 const String kMusicEndpoint = 'https://rili.itbaike.cn/music.php';
 
+/// 在线音色合成代理（第三方，非学校系统）。
+///
+/// 只有用户在「设置 → 播报」里显式选择「在线音色」时才会请求：把整段播报文稿
+/// （含课程名、考试与待办）发给服务端合成语音，服务端再转发给微软语音服务。
+const String kTtsEndpoint = 'https://rili.itbaike.cn/tts.php';
+
 // 第三方服务要求的 Bearer 令牌；hex 编码只为避免仓库出现明文密钥，
 // 拿到源码或 APK 的人都能还原，按公开值对待。
 const String _thirdPartyTokenHex = '69747375706572676f646a69757368697368756169';

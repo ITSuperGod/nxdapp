@@ -137,13 +137,14 @@ Android 页面转场使用 Material 3 的平滑横向动画（`lib/core/theme.da
 
 ## 第三方服务与隐私同意
 
-日程 AI 解析、WakeUp 课表分享口令解析、天气查询与音乐直链解析都直接使用 `lib/core/config/api_endpoints.dart` 中配置的 `rili.itbaike.cn` HTTPS 端点，使用独立的 Dio，不复用门户 Cookie：
+日程 AI 解析、WakeUp 课表分享口令解析、天气查询、音乐直链解析与在线音色合成都直接使用 `lib/core/config/api_endpoints.dart` 中配置的 `rili.itbaike.cn` HTTPS 端点，使用独立的 Dio，不复用门户 Cookie：
 
 - 日程 AI（`kCalendarAiEndpoint`）只发送用户输入、当前时间与本机最近日程的标题/起止时间。
 - WakeUp 导入（`kWakeupImportEndpoint`）只发送 32 位分享口令。
 - 天气（`kWeatherEndpoint`）只发送播报设置里的城市名。
 - 音乐（`kMusicEndpoint`）只发送歌名或歌手名，返回曲目直链，不中转音频。
-- 四个服务共用同一 Bearer 令牌（`kThirdPartyToken`）。
+- 音色（`kTtsEndpoint`）只在用户主动选择在线音色时发送当次播报文稿，返回 mp3。
+- 五个服务共用同一 Bearer 令牌（`kThirdPartyToken`）。
 
 首次启动会由 `PrivacyConsent`（`lib/core/privacy/privacy_consent.dart`）弹出隐私政策同意框，设置页里支持撤回（带 10 秒倒计时）和重新同意；`PRIVACY.md` 内容变动时递增 `kPrivacyPolicyVersion` 重新询问。隐私选择当前只用于门禁 WakeUp 课表分享与导入。具体说明见 [隐私说明](../PRIVACY.md)。
 

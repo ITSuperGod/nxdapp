@@ -24,7 +24,8 @@
 - WakeUp 课表分享口令解析 `https://rili.itbaike.cn/wakeup.php`（`kWakeupImportEndpoint`），只发送 32 位分享口令。
 - 天气代理 `https://rili.itbaike.cn/weather.php`（`kWeatherEndpoint`），只发送「设置 → 播报」里填写的城市名。
 - 音乐直链解析 `https://rili.itbaike.cn/music.php`（`kMusicEndpoint`），只发送歌名或歌手名，返回可免费播放的曲目直链；不中转音频。
-- 四个服务共用的 Bearer 令牌同样以 hex 形式存放在 `api_endpoints.dart`。
+- 在线音色合成 `https://rili.itbaike.cn/tts.php`（`kTtsEndpoint`），只在用户主动选择在线音色时发送当次播报文稿，返回 mp3。
+- 五个服务共用的 Bearer 令牌同样以 hex 形式存放在 `api_endpoints.dart`。
 
 语音输入只调用 Android 系统 `SpeechRecognizer`，结果留在本机。
 

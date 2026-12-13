@@ -84,5 +84,30 @@ void main() {
       expect(next.speechRate, 1.2);
       expect(next.weatherEnabled, source.weatherEnabled);
     });
+
+    test('在线音色 id 能原样保存与读回', () {
+      const source = BroadcastSettings(
+        voiceId: 'zh-CN-XiaoxiaoNeural',
+        voiceName: '晓晓 · 女声',
+      );
+      final restored = BroadcastSettings.fromJson(source.toJson());
+      expect(restored.voiceId, 'zh-CN-XiaoxiaoNeural');
+      expect(restored.voiceName, '晓晓 · 女声');
+      expect(BroadcastVoice.isOnlineId(restored.voiceId), isTrue);
+    });
+  });
+
+  group('BroadcastVoice.isOnlineId', () {
+    test('系统音色与空值不算在线音色', () {
+      expect(
+        BroadcastVoice.isOnlineId(BroadcastVoice.defaultFemale.id),
+        isFalse,
+      );
+      expect(BroadcastVoice.isOnlineId(''), isFalse);
+    });
+
+    test('edge-tts 音色名算在线音色', () {
+      expect(BroadcastVoice.isOnlineId('zh-CN-YunxiNeural'), isTrue);
+    });
   });
 }
