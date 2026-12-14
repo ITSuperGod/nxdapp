@@ -8,6 +8,8 @@ import '../../../core/app_snack_bar.dart';
 import '../../../core/colors.dart';
 import '../../../core/logging/app_log.dart';
 import '../../../core/navigation/app_navigation.dart';
+import '../../../core/update/update_controller.dart';
+import 'update_dialog.dart';
 
 /// 版本号展示格式：`v1.2.3 (45)`。
 String formatAppVersion(String version, String buildNumber) =>
@@ -26,10 +28,17 @@ class _AboutPageState extends State<AboutPage> {
   int _versionTapCount = 0;
   Timer? _versionTapReset;
 
+  AppUpdateController get _update => AppUpdateController.instance;
+
   @override
   void initState() {
     super.initState();
     _loadVersion();
+    _update.addListener(_onUpdateChanged);
+  }
+
+  void _onUpdateChanged() {
+    if (mounted) setState(() {});
   }
 
   Future<void> _loadVersion() async {
@@ -60,16 +69,44 @@ class _AboutPageState extends State<AboutPage> {
     _message('已显示诊断与日志入口');
   }
 
-  void _message(String text) {
+  void _message(String text, {AppSnackBarTone tone = AppSnackBarTone.success}) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(
-        AppSnackBar(tone: AppSnackBarTone.success, content: Text(text)),
-      );
+      ..showSnackBar(AppSnackBar(tone: tone, content: Text(text)));
+  }
+
+  /// 手动检查更新：有新版本就弹出更新面板，否则只给一句提示。
+  Future<void> _checkForUpdate() async {
+    final controller = _update;
+    final current = controller.value;
+    if (current.phase == AppUpdatePhase.checking ||
+        current.phase == AppUpdatePhase.downloading) {
+      return;
+    }
+    // 已经查到新版本或下好了安装包时直接打开面板，避免重新查询把进度丢掉。
+    if (current.phase == AppUpdatePhase.available ||
+        current.phase == AppUpdatePhase.ready) {
+      await showAppUpdateDialog(context, controller);
+      return;
+    }
+    await controller.checkForUpdates();
+    if (!mounted) return;
+    final state = controller.value;
+    switch (state.phase) {
+      case AppUpdatePhase.available:
+        await showAppUpdateDialog(context, controller);
+      case AppUpdatePhase.upToDate:
+        _message('已是最新版本');
+      case AppUpdatePhase.failed:
+        _message(state.error ?? '检查更新失败，请稍后重试', tone: AppSnackBarTone.warning);
+      default:
+        break;
+    }
   }
 
   @override
   void dispose() {
+    _update.removeListener(_onUpdateChanged);
     _versionTapReset?.cancel();
     super.dispose();
   }
@@ -159,6 +196,29 @@ class _AboutPageState extends State<AboutPage> {
                   title: const Text('开源许可'),
                   trailing: Icon(Icons.chevron_right, color: palette.chevron),
                   onTap: () => AppNavigation.push(context, '/licenses'),
+                ),
+                Divider(height: 1, indent: 16, color: palette.rowDivider),
+                ListTile(
+                  key: const Key('about_check_update'),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+                  leading: Icon(Icons.system_update_alt, color: palette.accent),
+                  title: const Text('检查更新'),
+                  subtitle: Text(
+                    describeUpdateState(_update.value),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: palette.hint, fontSize: 12),
+                  ),
+                  trailing:
+                      _update.value.phase == AppUpdatePhase.checking ||
+                          _update.value.phase == AppUpdatePhase.downloading
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : Icon(Icons.chevron_right, color: palette.chevron),
+                  onTap: _checkForUpdate,
                 ),
               ],
             ),

@@ -26,6 +26,7 @@ import 'core/theme_mode.dart';
 import 'core/ui/portal_captcha_dialog.dart';
 import 'core/ui/portal_sms_dialog.dart';
 import 'core/ui/system_bars.dart';
+import 'core/update/update_controller.dart';
 import 'mini_apps/student_info/student_info_academic_source.dart';
 import 'mini_apps/timetable/timetable_calendar_source.dart';
 import 'mini_apps/timetable/timetable_change_alert.dart';
@@ -165,6 +166,7 @@ class _XingliAppState extends State<XingliApp> with WidgetsBindingObserver {
     });
     WidgetsBinding.instance.addObserver(this);
     SilentRefresh.updated.addListener(_onRefreshUpdated);
+    if (_autoUpdateEnabled) unawaited(_autoCheckForUpdates());
     if (widget.networkChanges != null ||
         (!kIsWeb && !Platform.environment.containsKey('FLUTTER_TEST'))) {
       try {
@@ -250,6 +252,39 @@ class _XingliAppState extends State<XingliApp> with WidgetsBindingObserver {
   }
 
   void _openRoute(String route) => unawaited(_showTimetableRoute(route));
+
+  /// 真机才检查更新：widget 测试没有网络与平台通道。
+  bool get _autoUpdateEnabled =>
+      !kIsWeb &&
+      Platform.isAndroid &&
+      !Platform.environment.containsKey('FLUTTER_TEST');
+
+  /// 启动时静默检查一次（每天最多一次）；有新版本只给一条可点开的提示。
+  Future<void> _autoCheckForUpdates() async {
+    await WidgetsBinding.instance.endOfFrame;
+    final controller = AppUpdateController.instance;
+    await controller.maybeAutoCheck();
+    if (!mounted || controller.value.phase != AppUpdatePhase.available) return;
+    final version = controller.value.release?.version;
+    final messenger = _messengerKey.currentState;
+    if (version == null || messenger == null) return;
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        AppSnackBar(
+          content: Text('发现新版本 v$version'),
+          duration: const Duration(seconds: 6),
+          action: SnackBarAction(
+            label: '查看',
+            onPressed: () async {
+              final context = await _rootNavigatorContext();
+              if (context == null || !context.mounted) return;
+              AppNavigation.push(context, '/about');
+            },
+          ),
+        ),
+      );
+  }
 
   /// 后台自动重登需要验证码时，等根导航可用后弹出一次输入框。
   Future<String?> _showCaptchaDialog(PortalCaptchaChallenge challenge) async {

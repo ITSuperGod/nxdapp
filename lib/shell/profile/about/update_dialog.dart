@@ -1,0 +1,231 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_miuix/miuix.dart';
+
+import '../../../core/app_snack_bar.dart';
+import '../../../core/colors.dart';
+import '../../../core/ui/miuix_dialog.dart';
+import '../../../core/update/update_controller.dart';
+import '../../../core/update/update_installer.dart';
+import '../../../core/update/update_models.dart';
+
+/// 「关于 → 检查更新」里的一行副标题。
+String describeUpdateState(AppUpdateState state) => switch (state.phase) {
+  AppUpdatePhase.idle => '点击检查新版本',
+  AppUpdatePhase.checking => '正在检查…',
+  AppUpdatePhase.upToDate => '已是最新版本',
+  AppUpdatePhase.available => '发现新版本 v${state.release?.version ?? ''}',
+  AppUpdatePhase.downloading => '正在下载 ${(state.progress * 100).round()}%',
+  AppUpdatePhase.ready => '已下载 v${state.release?.version ?? ''}，点击安装',
+  AppUpdatePhase.failed => state.error ?? '检查失败，请稍后重试',
+};
+
+/// 发现新版本后的更新面板：更新说明、下载进度与安装入口。
+Future<void> showAppUpdateDialog(
+  BuildContext context,
+  AppUpdateController controller,
+) {
+  return showMiuixDialog<void>(
+    context,
+    title: '发现新版本',
+    // 更新说明可能较长，放宽内容宽度。
+    maxWidth: 480,
+    builder: (context, dialog) =>
+        _AppUpdateDialogContent(controller: controller, onClose: dialog.close),
+  );
+}
+
+class _AppUpdateDialogContent extends StatefulWidget {
+  const _AppUpdateDialogContent({
+    required this.controller,
+    required this.onClose,
+  });
+
+  final AppUpdateController controller;
+  final VoidCallback onClose;
+
+  @override
+  State<_AppUpdateDialogContent> createState() =>
+      _AppUpdateDialogContentState();
+}
+
+class _AppUpdateDialogContentState extends State<_AppUpdateDialogContent> {
+  String? _hint;
+  bool _needsPermission = false;
+
+  Future<void> _onPrimary(AppUpdateState state) async {
+    final retryDownload =
+        state.phase == AppUpdatePhase.available ||
+        (state.phase == AppUpdatePhase.failed && state.apkPath == null);
+    if (retryDownload) {
+      if (state.release == null) return;
+      setState(() {
+        _hint = null;
+        _needsPermission = false;
+      });
+      await widget.controller.downloadUpdate();
+      return;
+    }
+    await _install();
+  }
+
+  Future<void> _install() async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    setState(() => _hint = null);
+    final status = await widget.controller.installDownloaded();
+    if (!mounted) return;
+    switch (status) {
+      case AppUpdateInstallStatus.started:
+        widget.onClose();
+        messenger
+          ?..hideCurrentSnackBar()
+          ..showSnackBar(AppSnackBar(content: const Text('请按系统提示完成安装')));
+      case AppUpdateInstallStatus.permissionRequired:
+        setState(() {
+          _needsPermission = true;
+          _hint = '需要先允许「星历」安装未知应用';
+        });
+      case AppUpdateInstallStatus.missingFile:
+        setState(() => _hint = '安装包已被系统清理，请重新下载');
+      case AppUpdateInstallStatus.unsupported:
+        setState(() => _hint = '当前设备不支持应用内安装，请到 GitHub Releases 手动下载');
+      case AppUpdateInstallStatus.failed:
+        setState(() => _hint = '打开系统安装器失败，请到 GitHub Releases 手动下载');
+    }
+  }
+
+  Future<void> _openPermissionSettings() async {
+    final opened = await widget.controller.openInstallPermissionSettings();
+    if (!mounted) return;
+    setState(() {
+      _hint = opened ? '已打开授权页，允许后再点「安装」' : '没有找到授权页，请在系统设置里允许安装未知应用';
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    final primary = MiuixButtonDefaults.buttonColorsPrimary(context);
+    return ValueListenableBuilder<AppUpdateState>(
+      valueListenable: widget.controller,
+      builder: (context, state, _) {
+        final release = state.release;
+        final size = formatApkSize(release?.asset?.size ?? 0);
+        final downloading = state.phase == AppUpdatePhase.downloading;
+        final ready =
+            state.phase == AppUpdatePhase.ready ||
+            (state.phase == AppUpdatePhase.failed && state.apkPath != null);
+        final message = _hint ?? state.error;
+        return Column(
+          key: const Key('update_dialog'),
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Text(
+                  'v${release?.version ?? ''}',
+                  style: TextStyle(
+                    color: palette.titleText,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                if (size.isNotEmpty) ...[
+                  const SizedBox(width: 8),
+                  Text(
+                    size,
+                    style: TextStyle(color: palette.hint, fontSize: 12),
+                  ),
+                ],
+              ],
+            ),
+            if (release?.publishedAt case final published?) ...[
+              const SizedBox(height: 2),
+              Text(
+                '发布于 ${formatReleaseDate(published)}',
+                style: TextStyle(color: palette.hint, fontSize: 12),
+              ),
+            ],
+            const SizedBox(height: 12),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 220),
+              child: SingleChildScrollView(
+                child: Text(
+                  (release?.notes.isNotEmpty ?? false)
+                      ? release!.notes
+                      : '这个版本没有写更新说明。',
+                  style: TextStyle(
+                    color: palette.labelText,
+                    fontSize: 13,
+                    height: 1.5,
+                  ),
+                ),
+              ),
+            ),
+            if (downloading) ...[
+              const SizedBox(height: 12),
+              LinearProgressIndicator(
+                value: state.progress > 0 ? state.progress : null,
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '正在下载 ${(state.progress * 100).round()}%',
+                style: TextStyle(color: palette.hint, fontSize: 12),
+              ),
+            ],
+            if (message != null) ...[
+              const SizedBox(height: 10),
+              Text(
+                message,
+                style: TextStyle(color: palette.warning, fontSize: 12),
+              ),
+            ],
+            if (_needsPermission) ...[
+              const SizedBox(height: 4),
+              MiuixTextButton(
+                '去授权',
+                key: const Key('update_dialog_permission'),
+                minHeight: 36,
+                onPressed: downloading ? null : _openPermissionSettings,
+              ),
+            ],
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Expanded(
+                  child: MiuixButton(
+                    colors: primary,
+                    onPressed: downloading ? null : widget.onClose,
+                    child: Text(downloading ? '后台下载' : '以后再说'),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: MiuixButton(
+                    key: const Key('update_dialog_primary'),
+                    onPressed: downloading ? null : () => _onPrimary(state),
+                    child: Text(
+                      downloading
+                          ? '下载中'
+                          : ready
+                          ? '安装'
+                          : '下载更新',
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// Release 的发布日期，按本机时区显示成 `2026-12-14`。
+String formatReleaseDate(DateTime time) {
+  final local = time.toLocal();
+  final month = local.month.toString().padLeft(2, '0');
+  final day = local.day.toString().padLeft(2, '0');
+  return '${local.year}-$month-$day';
+}

@@ -14,6 +14,8 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <!-- 后台保活引导：直接弹出「忽略电池优化」请求 -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
+    <!-- 应用内更新：把下载好的 APK 交给系统安装器 -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <application
         android:label="星历"
         android:name="${applicationName}"
@@ -28,6 +30,15 @@
             <meta-data
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/bulletin_attachment_paths"/>
+        </provider>
+        <provider
+            android:name=".UpdateApkFileProvider"
+            android:authorities="${applicationId}.update_apk"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/update_apk_paths"/>
         </provider>
         <service
             android:name=".BulletinWordHtmlService"
