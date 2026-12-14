@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/app_manifest.dart';
+import '../../core/ui/tool_icons.dart';
 import 'sunshine_run_controller.dart';
 import 'sunshine_run_page.dart';
 
@@ -9,7 +10,7 @@ const sunshineRunManifest = AppManifest(
   id: 'sunshine-run',
   label: '阳光跑',
   color: Color(0xFFFF7D00),
-  icon: Icons.directions_run_rounded,
+  iconWidget: _tileIcon,
   entry: _entry,
   onPortalBindingChanged: _bindingChanged,
 );
@@ -18,3 +19,6 @@ Widget _entry(BuildContext context) => const SunshineRunPage();
 
 Future<void> _bindingChanged(bool bound) =>
     SunshineRunController.instance.onPortalBindingChanged(bound);
+
+Widget _tileIcon(BuildContext context) =>
+    const ToolGlyphIcon(AppToolGlyph.sunshineRun);

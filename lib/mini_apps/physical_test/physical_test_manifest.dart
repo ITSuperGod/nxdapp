@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/app_manifest.dart';
+import '../../core/ui/tool_icons.dart';
 import '../../core/config/campus_config.dart';
 
 /// 体测成绩：用通用 H5 承载页打开学校的体测成绩查询系统。
@@ -14,7 +15,7 @@ final physicalTestManifest = AppManifest(
   id: 'physical-test',
   label: '体测成绩',
   color: const Color(0xFF13A8A8),
-  icon: Icons.fitness_center,
+  iconWidget: _tileIcon,
   url: 'http://${CampusHosts.physicalTest}',
   useCampusVpn: true,
   entryNotice: const EntryNotice(
@@ -24,3 +25,6 @@ final physicalTestManifest = AppManifest(
         '往年的体测成绩请移步「学习 → 成绩查询」，但只能查询总成绩，无法查询往年体测的各分项具体分数。',
   ),
 );
+
+Widget _tileIcon(BuildContext context) =>
+    const ToolGlyphIcon(AppToolGlyph.physicalTest);

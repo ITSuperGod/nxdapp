@@ -13,7 +13,7 @@ import '../../mini_apps/registry.dart';
 import '../deferred_while_hidden.dart';
 import '../home/app_grid_item.dart';
 
-/// 工具箱：全部小程序宫格与首页卡片。
+/// 工具箱：全部小程序的大图标宫格与查询卡片。
 ///
 /// 首页改为日程后，查询类入口都收在这里；下拉刷新这些模块的卡片。
 class ToolboxPage extends StatelessWidget {
@@ -63,6 +63,20 @@ class ToolboxPage extends StatelessWidget {
             16 + MediaQuery.paddingOf(context).bottom,
           ),
           children: [
+            if (gridApps.isNotEmpty) ...[
+              Container(
+                padding: const EdgeInsets.fromLTRB(6, 18, 6, 4),
+                decoration: BoxDecoration(
+                  color: palette.surface,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: LayoutBuilder(
+                  builder: (context, constraints) =>
+                      _buildGrid(context, gridApps, constraints.maxWidth),
+                ),
+              ),
+              if (homeCards.isNotEmpty) const SizedBox(height: 16),
+            ],
             for (final (index, entry) in homeCards.indexed) ...[
               if (index > 0) const SizedBox(height: 12),
               // 与首页一致：卡片空闲后逐张构建，优先读本地缓存。
@@ -72,57 +86,50 @@ class ToolboxPage extends StatelessWidget {
                 builder: entry.builder,
               ),
             ],
-            if (homeCards.isNotEmpty) const SizedBox(height: 18),
-            Container(
-              padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 12),
-              decoration: BoxDecoration(
-                color: palette.surface,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final labelSize = MediaQuery.textScalerOf(context).scale(12);
-                  final columns =
-                      (constraints.maxWidth / math.max(46, labelSize * 3))
-                          .floor()
-                          .clamp(1, 4);
-                  final rowHeight = 46 + 7 + labelSize * 2.5 + 8;
-                  final rowCount = (gridApps.length + columns - 1) ~/ columns;
-                  return Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      for (var row = 0; row < rowCount; row++) ...[
-                        if (row > 0) const SizedBox(height: 14),
-                        SizedBox(
-                          height: rowHeight,
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              for (var col = 0; col < columns; col++)
-                                if (row * columns + col < gridApps.length)
-                                  Expanded(
-                                    child: AppGridItem(
-                                      app: gridApps[row * columns + col],
-                                      onTap: () => _openApp(
-                                        context,
-                                        gridApps[row * columns + col],
-                                      ),
-                                    ),
-                                  )
-                                else
-                                  const Spacer(),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ],
-                  );
-                },
-              ),
-            ),
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildGrid(
+    BuildContext context,
+    List<AppManifest> gridApps,
+    double maxWidth,
+  ) {
+    // 4 列为主；屏幕很窄或系统字号很大时自动减列，避免名称挤成一列字。
+    final labelSize = MediaQuery.textScalerOf(context).scale(12);
+    final minCell = math.max(AppGridItem.tileSize + 14, labelSize * 5.2);
+    final columns = (maxWidth / minCell).floor().clamp(1, 4);
+    final rowHeight =
+        AppGridItem.tileSize + 8 + AppGridItem.labelHeight(context) + 2;
+    final rowCount = (gridApps.length + columns - 1) ~/ columns;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var row = 0; row < rowCount; row++) ...[
+          if (row > 0) const SizedBox(height: 12),
+          SizedBox(
+            height: rowHeight,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var col = 0; col < columns; col++)
+                  if (row * columns + col < gridApps.length)
+                    Expanded(
+                      child: AppGridItem(
+                        app: gridApps[row * columns + col],
+                        onTap: () =>
+                            _openApp(context, gridApps[row * columns + col]),
+                      ),
+                    )
+                  else
+                    const Spacer(),
+              ],
+            ),
+          ),
+        ],
+      ],
     );
   }
 }

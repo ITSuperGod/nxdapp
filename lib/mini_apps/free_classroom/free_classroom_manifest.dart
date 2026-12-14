@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/app_manifest.dart';
+import '../../core/ui/tool_icons.dart';
 import 'free_classroom_page.dart';
 import 'free_classroom_widgets.dart';
 
@@ -9,8 +10,11 @@ const freeClassroomManifest = AppManifest(
   id: 'free-classroom',
   label: '空教室',
   color: kClassroomColor,
-  icon: Icons.meeting_room_outlined,
+  iconWidget: _tileIcon,
   entry: _entry,
 );
 
 Widget _entry(BuildContext context) => const FreeClassroomPage();
+
+Widget _tileIcon(BuildContext context) =>
+    const ToolGlyphIcon(AppToolGlyph.freeClassroom);

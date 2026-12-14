@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/app_manifest.dart';
+import '../../core/ui/tool_icons.dart';
 import 'timetable_controller.dart';
 import 'timetable_exams_card.dart';
 import 'timetable_exams_page.dart';
@@ -14,7 +15,7 @@ const examScheduleManifest = AppManifest(
   id: 'exam-schedule',
   label: '考试安排',
   color: Color(0xFFC62828),
-  glyph: '考',
+  iconWidget: _tileIcon,
   entry: _entry,
   homeCard: _homeCard,
   onHomeRefresh: _homeRefresh,
@@ -30,3 +31,6 @@ Future<void> _homeRefresh() => TimetableController.instance.manualSync();
 
 /// 绑定变更由课表模块统一处理；考试共享其状态，不重复同步或清理。
 Future<void> _portalBindingChanged(bool bound) async {}
+
+Widget _tileIcon(BuildContext context) =>
+    const ToolGlyphIcon(AppToolGlyph.exam);

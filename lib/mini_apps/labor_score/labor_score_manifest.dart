@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/app_manifest.dart';
+import '../../core/ui/tool_icons.dart';
 import 'labor_score_card.dart';
 import 'labor_score_controller.dart';
 import 'labor_score_page.dart';
@@ -10,7 +11,7 @@ const laborScoreManifest = AppManifest(
   id: 'labor-score',
   label: '劳动积分',
   color: kLaborColor,
-  icon: Icons.volunteer_activism_outlined,
+  iconWidget: _tileIcon,
   entry: _entry,
   showInHomeGrid: false,
   onPortalBindingChanged: _portalBindingChanged,
@@ -29,3 +30,6 @@ Future<void> _studyRefresh() => LaborScoreController.instance.refresh();
 
 Future<void> _portalBindingChanged(bool bound) =>
     LaborScoreController.instance.onPortalBindingChanged(bound);
+
+Widget _tileIcon(BuildContext context) =>
+    const ToolGlyphIcon(AppToolGlyph.labor);

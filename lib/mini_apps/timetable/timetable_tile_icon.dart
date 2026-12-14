@@ -1,25 +1,30 @@
 import 'package:flutter/material.dart';
 
-/// 首页宫格里课表入口的图形图标：白色日历格（方案 A）。
+/// 首页宫格里课表入口的图形图标：日历格（方案 A）。
 ///
 /// 按设计稿 `a-calendar-grid.svg`（viewBox 0 0 24 24）的几何用 [CustomPaint]
 /// 绘制：日历外框 + 表头分隔线 + 两根装订钉 + 四格，左上格实心高亮。
-/// 图案恒为白色，压在色块的品牌蓝底上，不随主题反色。
+/// 颜色取 [color]，未指定时取最近的 [IconTheme]（由宫格统一指定品牌色）。
 class TimetableTileIcon extends StatelessWidget {
-  const TimetableTileIcon({super.key});
+  const TimetableTileIcon({super.key, this.color});
+
+  /// 不传时取 [IconTheme] 的颜色。
+  final Color? color;
 
   @override
   Widget build(BuildContext context) => CustomPaint(
     size: const Size.square(24),
-    painter: const _CalendarGridPainter(),
+    painter: _CalendarGridPainter(
+      color ?? IconTheme.of(context).color ?? Colors.white,
+    ),
   );
 }
 
 /// 以 24×24 为设计坐标系，按实际尺寸等比缩放后绘制。
 class _CalendarGridPainter extends CustomPainter {
-  const _CalendarGridPainter();
+  const _CalendarGridPainter(this.color);
 
-  static const _white = Colors.white;
+  final Color color;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -28,18 +33,18 @@ class _CalendarGridPainter extends CustomPainter {
     canvas.scale(scale, scale);
 
     final outline = Paint()
-      ..color = _white
+      ..color = color
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.7
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
     final cellOutline = Paint()
-      ..color = _white
+      ..color = color
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.2
       ..strokeJoin = StrokeJoin.round;
     final fill = Paint()
-      ..color = _white
+      ..color = color
       ..style = PaintingStyle.fill;
 
     // 日历外框。
@@ -80,5 +85,6 @@ class _CalendarGridPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _CalendarGridPainter oldDelegate) => false;
+  bool shouldRepaint(covariant _CalendarGridPainter oldDelegate) =>
+      oldDelegate.color != color;
 }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/app_manifest.dart';
+import '../../core/ui/tool_icons.dart';
 import 'electricity_controller.dart';
 import 'electricity_home_card.dart';
 import 'electricity_page.dart';
@@ -10,7 +11,7 @@ const electricityManifest = AppManifest(
   id: 'electricity',
   label: '宿舍电费',
   color: Color(0xFFFF7D00),
-  icon: Icons.bolt,
+  iconWidget: _tileIcon,
   entry: _entry,
   homeCard: _homeCard,
   onHomeRefresh: _homeRefresh,
@@ -25,3 +26,6 @@ Future<void> _homeRefresh() => ElectricityController.instance.refresh();
 
 Future<void> _portalBindingChanged(bool bound) =>
     ElectricityController.instance.onPortalBindingChanged(bound);
+
+Widget _tileIcon(BuildContext context) =>
+    const ToolGlyphIcon(AppToolGlyph.electricity);

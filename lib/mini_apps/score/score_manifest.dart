@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/app_manifest.dart';
+import '../../core/ui/tool_icons.dart';
 import 'score_card.dart';
 import 'score_controller.dart';
 import 'score_page.dart';
@@ -10,7 +11,7 @@ const scoreManifest = AppManifest(
   id: 'scores',
   label: '成绩查询',
   color: kScoreColor,
-  icon: Icons.assessment_outlined,
+  iconWidget: _tileIcon,
   entry: _entry,
   showInHomeGrid: false,
   onPortalBindingChanged: _portalBindingChanged,
@@ -29,3 +30,6 @@ Future<void> _studyRefresh() => ScoreController.instance.refresh();
 
 Future<void> _portalBindingChanged(bool bound) =>
     ScoreController.instance.onPortalBindingChanged(bound);
+
+Widget _tileIcon(BuildContext context) =>
+    const ToolGlyphIcon(AppToolGlyph.score);
