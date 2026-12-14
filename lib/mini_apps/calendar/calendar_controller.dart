@@ -44,7 +44,7 @@ class CalendarController extends ChangeNotifier {
   CalendarStoredState _stored = const CalendarStoredState();
 
   final Map<String, List<CalendarEntry>> _entryCache = {};
-  final Map<String, int> _countCache = {};
+  final Map<String, ({int count, bool hasExam})> _dayCache = {};
 
   DateTime _selected = DateTime.now();
   DateTime _visibleMonth = DateTime.now();
@@ -95,19 +95,27 @@ class CalendarController extends ChangeNotifier {
   bool isBadged(DateTime day) => _badges.contains(calendarDayKey(day));
 
   /// 该日期条目数（月历里的底色分档）。
-  int countFor(DateTime day) {
+  int countFor(DateTime day) => _daySummary(day).count;
+
+  /// 该日期是否有考试（月历日期格上的「考」标记）。
+  bool hasExam(DateTime day) => _daySummary(day).hasExam;
+
+  ({int count, bool hasExam}) _daySummary(DateTime day) {
     final key = calendarDayKey(day);
-    final cached = _countCache[key];
+    final cached = _dayCache[key];
     if (cached != null) return cached;
     var count = 0;
     for (final event in _events) {
       if (event.overlapsDay(day)) count++;
     }
+    var hasExam = false;
     final source = CalendarSchool.source;
     if (source != null) {
       try {
         count += source.coursesOn(day).length;
-        count += source.scheduleItemsOn(day).length;
+        final items = source.scheduleItemsOn(day);
+        count += items.length;
+        hasExam = items.any((item) => item.isExam);
       } catch (error, stackTrace) {
         _log.warning(
           'source.read_failed',
@@ -117,8 +125,9 @@ class CalendarController extends ChangeNotifier {
         );
       }
     }
-    _countCache[key] = count;
-    return count;
+    final summary = (count: count, hasExam: hasExam);
+    _dayCache[key] = summary;
+    return summary;
   }
 
   /// 首次进入时读本地数据并接管课表通知。
@@ -545,7 +554,7 @@ class CalendarController extends ChangeNotifier {
 
   void _refreshAll() {
     _entryCache.clear();
-    _countCache.clear();
+    _dayCache.clear();
   }
 
   Set<String> _diffDays(Map<String, String> before, Map<String, String> after) {

@@ -336,6 +336,7 @@ class _HomePageState extends State<HomePage> {
                       selectedDate: _calendar.selectedDate,
                       month: _calendar.visibleMonth,
                       countFor: _calendar.countFor,
+                      hasExam: _calendar.hasExam,
                       isBadged: _calendar.isBadged,
                       onSelectDate: _selectDate,
                       onMonthChanged: _calendar.showMonth,

@@ -21,6 +21,7 @@ class CollapsingCalendar extends StatelessWidget {
     required this.selectedDate,
     required this.month,
     required this.countFor,
+    required this.hasExam,
     required this.isBadged,
     required this.onSelectDate,
     required this.onMonthChanged,
@@ -38,6 +39,9 @@ class CollapsingCalendar extends StatelessWidget {
   /// 当前显示的月份（当地零点所在月）。
   final DateTime month;
   final int Function(DateTime day) countFor;
+
+  /// 当天是否有考试；有考试时日期格右上角显示「考」标记。
+  final bool Function(DateTime day) hasExam;
   final bool Function(DateTime day) isBadged;
   final ValueChanged<DateTime> onSelectDate;
   final ValueChanged<DateTime> onMonthChanged;
@@ -64,6 +68,7 @@ class CollapsingCalendar extends StatelessWidget {
       selectedDate: selectedDate,
       month: month,
       countFor: countFor,
+      hasExam: hasExam,
       isBadged: isBadged,
       onSelectDate: onSelectDate,
       onMonthChanged: onMonthChanged,
@@ -71,6 +76,7 @@ class CollapsingCalendar extends StatelessWidget {
     final stripView = _DateStrip(
       selectedDate: selectedDate,
       countFor: countFor,
+      hasExam: hasExam,
       isBadged: isBadged,
       onSelectDate: onSelectDate,
     );
@@ -204,6 +210,7 @@ class _MonthView extends StatefulWidget {
     required this.selectedDate,
     required this.month,
     required this.countFor,
+    required this.hasExam,
     required this.isBadged,
     required this.onSelectDate,
     required this.onMonthChanged,
@@ -213,6 +220,7 @@ class _MonthView extends StatefulWidget {
   final DateTime selectedDate;
   final DateTime month;
   final int Function(DateTime day) countFor;
+  final bool Function(DateTime day) hasExam;
   final bool Function(DateTime day) isBadged;
   final ValueChanged<DateTime> onSelectDate;
   final ValueChanged<DateTime> onMonthChanged;
@@ -389,6 +397,7 @@ class _MonthViewState extends State<_MonthView> {
     return _DayCell(
       date: date,
       count: widget.countFor(date),
+      isExam: widget.hasExam(date),
       badged: widget.isBadged(date),
       selected: DateUtils.isSameDay(date, widget.selectedDate),
       today: DateUtils.isSameDay(date, DateTime.now()),
@@ -403,12 +412,14 @@ class _DateStrip extends StatefulWidget {
   const _DateStrip({
     required this.selectedDate,
     required this.countFor,
+    required this.hasExam,
     required this.isBadged,
     required this.onSelectDate,
   });
 
   final DateTime selectedDate;
   final int Function(DateTime day) countFor;
+  final bool Function(DateTime day) hasExam;
   final bool Function(DateTime day) isBadged;
   final ValueChanged<DateTime> onSelectDate;
 
@@ -490,6 +501,7 @@ class _DateStripState extends State<_DateStrip> {
                     child: _DayCell(
                       date: start.add(Duration(days: day)),
                       count: widget.countFor(start.add(Duration(days: day))),
+                      isExam: widget.hasExam(start.add(Duration(days: day))),
                       badged: widget.isBadged(start.add(Duration(days: day))),
                       selected: DateUtils.isSameDay(
                         start.add(Duration(days: day)),
@@ -514,11 +526,12 @@ class _DateStripState extends State<_DateStrip> {
 }
 
 /// 单个日期格：底色按当天日程条数分档，选中用粗边框、今天用细边框，
-/// 两者都不覆盖忙碌底色。
+/// 两者都不覆盖忙碌底色；有考试时右上角叠一枚红色「考」角标。
 class _DayCell extends StatelessWidget {
   const _DayCell({
     required this.date,
     required this.count,
+    required this.isExam,
     required this.badged,
     required this.selected,
     required this.today,
@@ -528,6 +541,7 @@ class _DayCell extends StatelessWidget {
 
   final DateTime date;
   final int count;
+  final bool isExam;
   final bool badged;
   final bool selected;
   final bool today;
@@ -551,6 +565,7 @@ class _DayCell extends StatelessWidget {
     return Semantics(
       label:
           '${date.year}年${date.month}月${date.day}日，$count条日程'
+          '${isExam ? '，有考试' : ''}'
           '${today ? '，今天' : ''}${selected ? '，已选中' : ''}'
           '${badged ? '，有更新' : ''}',
       button: true,
@@ -570,49 +585,85 @@ class _DayCell extends StatelessWidget {
                   ? Border.all(color: palette.accent.withValues(alpha: 0.55))
                   : null,
             ),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
+            child: Stack(
+              fit: StackFit.expand,
               children: [
-                Text(
-                  '${date.day}',
-                  style: TextStyle(
-                    fontSize: 16,
-                    height: 1.1,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                    color: labelColor,
-                  ),
+                Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      '${date.day}',
+                      style: TextStyle(
+                        fontSize: 16,
+                        height: 1.1,
+                        fontWeight: selected
+                            ? FontWeight.w600
+                            : FontWeight.w500,
+                        color: labelColor,
+                      ),
+                    ),
+                    if (badged)
+                      Text(
+                        'new',
+                        style: TextStyle(
+                          fontSize: 9,
+                          height: 1.2,
+                          fontWeight: FontWeight.w700,
+                          color: palette.danger,
+                        ),
+                      )
+                    else if (count > 0)
+                      Text(
+                        '$count条',
+                        style: TextStyle(
+                          fontSize: 9,
+                          height: 1.2,
+                          color: labelColor.withValues(alpha: 0.8),
+                        ),
+                      )
+                    else if (today)
+                      Text(
+                        '今天',
+                        style: TextStyle(
+                          fontSize: 9,
+                          height: 1.2,
+                          color: palette.hint,
+                        ),
+                      ),
+                  ],
                 ),
-                if (badged)
-                  Text(
-                    'new',
-                    style: TextStyle(
-                      fontSize: 9,
-                      height: 1.2,
-                      fontWeight: FontWeight.w700,
-                      color: palette.danger,
-                    ),
-                  )
-                else if (count > 0)
-                  Text(
-                    '$count条',
-                    style: TextStyle(
-                      fontSize: 9,
-                      height: 1.2,
-                      color: labelColor.withValues(alpha: 0.8),
-                    ),
-                  )
-                else if (today)
-                  Text(
-                    '今天',
-                    style: TextStyle(
-                      fontSize: 9,
-                      height: 1.2,
-                      color: palette.hint,
-                    ),
-                  ),
+                if (isExam)
+                  Positioned(top: 3, right: 3, child: _ExamBadge(dark: dark)),
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 日期格右上角的考试角标。
+class _ExamBadge extends StatelessWidget {
+  const _ExamBadge({required this.dark});
+
+  final bool dark;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 2.5, vertical: 0.5),
+      decoration: BoxDecoration(
+        color: dark ? const Color(0xFFE5484D) : const Color(0xFFE0302A),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: const Text(
+        '考',
+        style: TextStyle(
+          fontSize: 8,
+          height: 1.15,
+          fontWeight: FontWeight.w700,
+          color: Colors.white,
         ),
       ),
     );

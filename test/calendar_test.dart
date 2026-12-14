@@ -20,6 +20,7 @@ class _FakeSource implements CalendarSchoolSource {
   DateTime? successAt;
   CalendarSyncOutcome outcome = const CalendarSyncOutcome(ok: true);
   int syncCalls = 0;
+  Map<String, List<CalendarScheduleItem>> scheduleItems = {};
 
   @override
   Listenable get changes => _changes;
@@ -31,7 +32,10 @@ class _FakeSource implements CalendarSchoolSource {
   List<CalendarCourseOccurrence> coursesOn(DateTime date) => const [];
 
   @override
-  List<CalendarScheduleItem> scheduleItemsOn(DateTime date) => const [];
+  List<CalendarScheduleItem> scheduleItemsOn(DateTime date) =>
+      scheduleItems[calendarDayKey(date)] ?? const [];
+
+  void notifyChanged() => _changes.notifyListeners();
 
   @override
   Map<String, String> contentFingerprints() => Map.of(fingerprints);
@@ -119,6 +123,64 @@ void main() {
     AppDirectories.resetForTesting();
     await AppLog.resetForTesting();
     if (await root.exists()) await root.delete(recursive: true);
+  });
+
+  group('日历考试标注', () {
+    CalendarScheduleItem item({
+      required String id,
+      required DateTime date,
+      required bool isExam,
+    }) => CalendarScheduleItem(
+      id: id,
+      title: isExam ? '高等数学' : '学术讲座',
+      date: date,
+      start: '09:00',
+      end: '11:00',
+      isExam: isExam,
+    );
+
+    test('有考试的日期标记为考试日，普通教务日程不算', () async {
+      final examDay = DateTime(2026, 12, 15);
+      final otherDay = DateTime(2026, 12, 16);
+      source.scheduleItems = {
+        calendarDayKey(examDay): [
+          item(id: 'exam-1', date: examDay, isExam: true),
+        ],
+        calendarDayKey(otherDay): [
+          item(id: 'other-1', date: otherDay, isExam: false),
+        ],
+      };
+      await controller.ensureStarted();
+
+      expect(controller.hasExam(examDay), isTrue);
+      expect(controller.hasExam(otherDay), isFalse);
+      expect(controller.hasExam(DateTime(2026, 12, 17)), isFalse);
+      expect(controller.countFor(examDay), 1);
+    });
+
+    test('课表数据变化后考试标记与条数一起刷新', () async {
+      final examDay = DateTime(2026, 12, 15);
+      await controller.ensureStarted();
+      expect(controller.hasExam(examDay), isFalse);
+
+      source.scheduleItems = {
+        calendarDayKey(examDay): [
+          item(id: 'exam-1', date: examDay, isExam: true),
+        ],
+      };
+      source.notifyChanged();
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+
+      expect(controller.hasExam(examDay), isTrue);
+      expect(controller.countFor(examDay), 1);
+
+      source.scheduleItems = {};
+      source.notifyChanged();
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+
+      expect(controller.hasExam(examDay), isFalse);
+      expect(controller.countFor(examDay), 0);
+    });
   });
 
   group('日程模型', () {
