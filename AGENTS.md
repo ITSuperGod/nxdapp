@@ -36,7 +36,8 @@ AI 编码代理（Claude Code、Codex、Cursor、Copilot 等）在本仓库工�
 ## 4. Git 权限
 
 - 禁止自行 commit，并明确要求用户自行二次确认 git diff 是否符合预期。只有用户明确要求时才允许代用户 commit。改完代码不等于可以提交。
-- 任何情况下，禁止代用户创建 Issue、PR、打 tag、发版。
+- 任何情况下，禁止代用户创建 Issue、PR。
+- 只有用户明确要求「发版 / 打 tag / 触发 Release」时，才允许代用户创建 tag 并触发 GitHub 发布流程；其他情况下禁止打 tag、发版。
 - 禁止 force push（包括 `--force-with-lease`），确有必要时由用户亲自执行。
 - 未经用户明确同意，禁止以下操作：
   - 改写已推送的提交（`commit --amend`、`rebase`、squash）
