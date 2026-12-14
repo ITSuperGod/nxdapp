@@ -371,6 +371,39 @@ class InnovationSpec extends ServiceAuthSpec<void> {
       _tableLoginExpired(response);
 }
 
+/// 场馆预约（会议室平台）的 HTTP 会话。
+///
+/// 只提供 HTTP 入口，CAS 落地到 `/user/` 后由 Cookie 维持登录态；接口返回
+/// JSON，未登录时整页会被重定向回统一认证登录页。
+class MeetingSpec extends ServiceAuthSpec<void> {
+  const MeetingSpec();
+
+  @override
+  String get id => 'meeting';
+
+  @override
+  String get casServiceUrl => PortalServices.meeting;
+
+  @override
+  List<String> get cookieHosts => [CampusHosts.meeting];
+
+  @override
+  Future<void> establish(CampusTransport transport, Uri casLandingUri) async {
+    _validateLanding(await transport.get(casLandingUri));
+  }
+
+  @override
+  Future<void> applyAuth(RequestOptions options, void session) async {
+    options.headers['Referer'] = PortalServices.meeting;
+    options.headers['Origin'] = 'http://${CampusHosts.meeting}';
+  }
+
+  @override
+  bool isSubsystemExpired(Response<dynamic> response) {
+    return isGlobalAuthExpired(response);
+  }
+}
+
 /// 劳动平台 CAS 落地即建好会话，四个页面使用同一失效谓词。
 class LaborSpec extends ServiceAuthSpec<void> {
   const LaborSpec();

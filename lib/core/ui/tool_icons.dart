@@ -37,6 +37,9 @@ enum AppToolGlyph {
 
   /// 阳光跑：奔跑的人。
   sunshineRun,
+
+  /// 场馆预约：球拍与羽毛球。
+  venue,
 }
 
 /// 按 [glyph] 绘制一个 [AppToolGlyph]。
@@ -101,6 +104,8 @@ class _ToolGlyphPainter extends CustomPainter {
         _score(canvas, stroke, fill);
       case AppToolGlyph.sunshineRun:
         _sunshineRun(canvas, stroke);
+      case AppToolGlyph.venue:
+        _venue(canvas, stroke);
     }
     canvas.restore();
   }
@@ -283,6 +288,29 @@ class _ToolGlyphPainter extends CustomPainter {
       ..lineTo(8.4, 15.4)
       ..lineTo(5.0, 14.2);
     canvas.drawPath(backLeg, stroke);
+  }
+
+  void _venue(Canvas canvas, Paint stroke) {
+    // 斜放的球拍：拍框、拍线与握柄。
+    canvas.save();
+    canvas.translate(9.0, 8.8);
+    canvas.rotate(-0.72);
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset.zero, width: 8.4, height: 10.8),
+      stroke,
+    );
+    canvas.drawLine(const Offset(-2.0, 0), const Offset(2.0, 0), stroke);
+    canvas.drawLine(const Offset(0, -3.0), const Offset(0, 3.0), stroke);
+    canvas.restore();
+    canvas.drawLine(const Offset(12.6, 12.8), const Offset(19.4, 19.6), stroke);
+    // 羽毛球：球托与羽裙。
+    canvas.drawCircle(const Offset(18.4, 5.8), 1.4, stroke);
+    final skirt = Path()
+      ..moveTo(16.6, 6.8)
+      ..lineTo(14.4, 9.8)
+      ..lineTo(18.2, 11.0)
+      ..lineTo(19.4, 7.4);
+    canvas.drawPath(skirt, stroke);
   }
 
   @override

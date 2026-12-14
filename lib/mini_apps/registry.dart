@@ -13,6 +13,7 @@ import 'student_info/student_info_manifest.dart';
 import 'sunshine_run/sunshine_run_manifest.dart';
 import 'timetable/timetable_exams_manifest.dart';
 import 'timetable/timetable_manifest.dart';
+import 'venue_booking/venue_booking_manifest.dart';
 
 /// 全量小程序注册表：统一提供首页宫格、学习卡片及全屏入口。
 ///
@@ -22,6 +23,7 @@ final appRegistry = AppRegistry([
   bulletinManifest,
   electricityManifest,
   freeClassroomManifest,
+  venueBookingManifest,
   timetableManifest,
   // 考试安排：课表考试在主页的直观入口（issue #30），数据复用课表。
   examScheduleManifest,

@@ -55,5 +55,6 @@ abstract final class CampusHosts {
   static final labor = 'Labor.$kCampusRootDomain'; //统一认证主机名改为严格匹配，需要大写
   static final cxcyjy = 'cxcyjy.$kCampusRootDomain';
   static final cxxf = 'cxxf.$kCampusRootDomain';
+  static final meeting = 'meeting.$kCampusRootDomain';
   static final vpnController = 'client.vpn.$kCampusRootDomain';
 }
