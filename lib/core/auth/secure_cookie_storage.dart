@@ -9,13 +9,17 @@ import '../network/vpn_log.dart';
 /// 默认的 FileStorage 是明文落盘到应用私有目录。门户会话 Cookie 等同于登录
 /// 态，值得和私钥享受同一层 Keystore/Keychain 保护；顺带省掉 path_provider。
 class SecureCookieStorage implements Storage {
-  const SecureCookieStorage();
+  const SecureCookieStorage({this.prefix = _defaultPrefix});
+
   static final _log = AppLog.logger('core.auth.secure_cookie_storage');
 
   /// 与门户学号密码凭据共用一套安全存储，靠前缀区分命名空间。
-  static const _prefix = 'portal_cookie_';
+  static const _defaultPrefix = 'portal_cookie_';
   static const _storage = FlutterSecureStorage();
   static const _timeout = Duration(seconds: 5);
+
+  /// 存储键前缀；情侣课表的第二个账号用独立前缀，避免两套会话互相覆盖。
+  final String prefix;
 
   @override
   Future<void> init(bool persistSession, bool ignoreExpires) async {}
@@ -23,7 +27,7 @@ class SecureCookieStorage implements Storage {
   @override
   Future<String?> read(String key) => _log.inSpan(() async {
     try {
-      return await _storage.read(key: '$_prefix$key').timeout(_timeout);
+      return await _storage.read(key: '$prefix$key').timeout(_timeout);
     } catch (error, stackTrace) {
       _log.warning(
         'read_failed',
@@ -42,7 +46,7 @@ class SecureCookieStorage implements Storage {
   @override
   Future<void> write(String key, String value) => _log.inSpan(() async {
     try {
-      await _storage.write(key: '$_prefix$key', value: value).timeout(_timeout);
+      await _storage.write(key: '$prefix$key', value: value).timeout(_timeout);
     } catch (error, stackTrace) {
       _log.warning(
         'write_failed_using_memory',
@@ -57,7 +61,7 @@ class SecureCookieStorage implements Storage {
   @override
   Future<void> delete(String key) => _log.inSpan(() async {
     try {
-      await _storage.delete(key: '$_prefix$key').timeout(_timeout);
+      await _storage.delete(key: '$prefix$key').timeout(_timeout);
     } catch (error, stackTrace) {
       _log.warning(
         'delete_failed',

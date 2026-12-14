@@ -41,6 +41,7 @@ class CalendarCourseOccurrence {
     this.location = '',
     this.teacher = '',
     this.color,
+    this.isPartner = false,
   });
 
   /// 稳定标识：课程 id + 日期 + 节次，重复构建不会导致列表跳动。
@@ -56,6 +57,9 @@ class CalendarCourseOccurrence {
 
   /// 用户自选色号；null 表示使用默认色。
   final int? color;
+
+  /// 是否来自情侣课表（TA 的课）；日程页用不同颜色和标签区分。
+  final bool isPartner;
 }
 
 /// 某天的考试或其他教务日程（不含课程）。

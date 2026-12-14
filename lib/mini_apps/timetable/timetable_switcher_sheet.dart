@@ -10,10 +10,14 @@ import '../../core/navigation/app_page.dart';
 import '../../core/ui/app_bottom_sheet.dart';
 import '../../core/ui/miuix_dialog.dart';
 import 'timetable_controller.dart';
+import 'timetable_couple_sheet.dart';
 import 'timetable_import_page.dart';
 import 'timetable_multi_models.dart';
 import 'timetable_persistence_feedback.dart';
 import 'timetable_theme.dart';
+
+/// 情侣课表统一使用的粉色强调色（与周视图叠加层一致）。
+const Color _coupleAccent = Color(0xFFE8558A);
 
 /// 弹出周数与多课表切换弹窗：可选周次并管理「我的课表（本学期/往年）」与「导入的课表」。
 Future<void> showTimetableSwitcherSheet(
@@ -567,33 +571,65 @@ class _TimetableSwitcherContentState extends State<TimetableSwitcherContent> {
                     if (context.mounted) widget.onClosePanel?.call();
                   },
                 ),
-            ListTile(
-              key: const Key('tt_switcher_import_wakeup'),
-              dense: true,
-              leading: Icon(
-                Icons.file_download_outlined,
-                color: palette.accent,
-              ),
-              title: Text(
-                '从口令导入',
-                style: TextStyle(
-                  color: palette.accent,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-              subtitle: Text(
-                '粘贴分享文案或 32 位口令（兼容 WakeUp）',
-                style: TextStyle(fontSize: 12, color: palette.hint),
-              ),
-              onTap: () async {
-                final nav = Navigator.of(context);
-                widget.onClosePanel?.call();
-                await nav.push(
-                  AppPageRoute<void>(
-                    builder: (_) => TimetableImportPage(controller: controller),
+            const SizedBox(height: 4),
+            // 两个入口并排成紧凑按钮：弹层高度有限，避免整块被滚出视野。
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    key: const Key('tt_switcher_import_wakeup'),
+                    style: OutlinedButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      foregroundColor: palette.accent,
+                      side: BorderSide(
+                        color: palette.accent.withValues(alpha: 0.45),
+                      ),
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                    ),
+                    onPressed: () async {
+                      final nav = Navigator.of(context);
+                      widget.onClosePanel?.call();
+                      await nav.push(
+                        AppPageRoute<void>(
+                          builder: (_) =>
+                              TimetableImportPage(controller: controller),
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.file_download_outlined, size: 16),
+                    label: const Text('从口令导入', style: TextStyle(fontSize: 12)),
                   ),
-                );
-              },
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    key: const Key('tt_switcher_couple'),
+                    style: OutlinedButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      foregroundColor: _coupleAccent,
+                      side: BorderSide(
+                        color: _coupleAccent.withValues(alpha: 0.45),
+                      ),
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                    ),
+                    onPressed: () {
+                      final nav = Navigator.of(context);
+                      widget.onClosePanel?.call();
+                      showCoupleScheduleSheet(
+                        nav.context,
+                        controller: controller,
+                      );
+                    },
+                    icon: Icon(
+                      controller.hasCoupleSchedule
+                          ? Icons.favorite
+                          : Icons.favorite_border,
+                      size: 16,
+                    ),
+                    label: const Text('情侣课表', style: TextStyle(fontSize: 12)),
+                  ),
+                ),
+              ],
             ),
           ],
         );

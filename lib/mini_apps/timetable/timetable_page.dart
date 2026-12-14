@@ -17,6 +17,7 @@ import 'timetable_settings_page.dart';
 import 'timetable_switcher_sheet.dart';
 import 'timetable_theme.dart';
 import 'timetable_course_detail_sheet.dart';
+import 'timetable_couple_sheet.dart';
 import 'timetable_week_grid.dart';
 
 /// 课表周视图主页：顶栏 + PageView 翻周 + 网格。
@@ -104,6 +105,9 @@ class _TimetablePageState extends State<TimetablePage> {
     _outcomeSub = _host.syncOutcomes.listen(_onSyncOutcome);
     _syncViewingListener();
     _watchSessionExpiry(_host);
+    // 伴侣课表是本地独立课表：先读出来，周视图第一帧就能叠加。
+    unawaited(_host.ensureCoupleLoaded());
+    unawaited(_host.refreshCouplePartnerStatus());
     _bootstrap();
   }
 
@@ -244,6 +248,7 @@ class _TimetablePageState extends State<TimetablePage> {
       }
     });
     await _host.autoSyncIfNeeded();
+    unawaited(_host.maybeAutoRefreshCouple());
     _queuePendingChangeAlert();
   }
 
@@ -627,6 +632,10 @@ class _TimetablePageState extends State<TimetablePage> {
     );
   }
 
+  void _openCouple() {
+    showCoupleScheduleSheet(context, controller: _host);
+  }
+
   @override
   Widget build(BuildContext context) {
     if (AppNavigation.isVisibleOf(context) &&
@@ -698,6 +707,8 @@ class _TimetablePageState extends State<TimetablePage> {
                                             _host.syncStatus ==
                                                 TimetableSyncStatus.syncing),
                                     syncError: _showSyncErrorDot,
+                                    onCouple: _openCouple,
+                                    coupleActive: _host.hasCoupleSchedule,
                                     onSettings: _openSettings,
                                   ),
                                 ),
@@ -742,6 +753,7 @@ class _TimetablePageState extends State<TimetablePage> {
 
   Widget _buildWeekPager() {
     final now = DateTime.now();
+    final partner = _host.coupleOverlayEnabled ? _host.coupleController : null;
     final inputs = (
       _controller.weekGridContentKey,
       _controller.weekStartDate(1),
@@ -749,6 +761,10 @@ class _TimetablePageState extends State<TimetablePage> {
       _pageController,
       _focusedEvent,
       _eventFocusRevealed,
+      _host.coupleScheduleId,
+      _host.coupleOverlayEnabled,
+      _host.coupleAlignByDate,
+      partner,
     );
     // PageView 经过半页时会通知浏览周，只更新页头和周条。保留同一个组件，
     // 避免滚动过程中再次构建两侧周网格及其所有文字；真实内容变化仍立即更新。
@@ -775,6 +791,7 @@ class _TimetablePageState extends State<TimetablePage> {
           return WeekGrid(
             week: week,
             controller: _controller,
+            partner: partner,
             revealFocusedEvent: !_eventFocusRevealed,
             onFocusedEventRevealed: () {
               _eventFocusRevealed = true;
@@ -874,6 +891,8 @@ class _TopBar extends StatelessWidget {
     required this.weekSelectorOpen,
     required this.onAdd,
     required this.onSync,
+    required this.onCouple,
+    this.coupleActive = false,
     required this.onSettings,
   });
 
@@ -894,6 +913,10 @@ class _TopBar extends StatelessWidget {
   final bool weekSelectorOpen;
   final void Function(BuildContext anchorContext) onAdd;
   final VoidCallback onSync;
+  final VoidCallback onCouple;
+
+  /// 已连接情侣课表时爱心高亮。
+  final bool coupleActive;
   final VoidCallback onSettings;
 
   @override
@@ -1102,6 +1125,13 @@ class _TopBar extends StatelessWidget {
                 ),
               ),
             _IconBtn(
+              key: const Key('timetable_couple_button'),
+              icon: coupleActive ? Icons.favorite : Icons.favorite_border,
+              color: coupleActive ? const Color(0xFFE8558A) : null,
+              onTap: onCouple,
+              tooltip: '情侣课表',
+            ),
+            _IconBtn(
               key: const Key('timetable_settings_button'),
               icon: Icons.settings_outlined,
               onTap: onSettings,
@@ -1120,11 +1150,15 @@ class _IconBtn extends StatelessWidget {
     required this.icon,
     required this.onTap,
     required this.tooltip,
+    this.color,
   });
 
   final IconData icon;
   final VoidCallback onTap;
   final String tooltip;
+
+  /// 覆盖默认取色（情侣课表爱心用粉色）。
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
@@ -1136,7 +1170,10 @@ class _IconBtn extends StatelessWidget {
         tooltip: tooltip,
         onPressed: onTap,
         icon: Icon(icon, size: TimetableTheme.iconSize),
-        color: bgSpec?.titleText ?? TimetableTheme.colorsOf(context).titleText,
+        color:
+            color ??
+            bgSpec?.titleText ??
+            TimetableTheme.colorsOf(context).titleText,
       ),
     );
   }

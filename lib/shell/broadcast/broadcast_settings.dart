@@ -40,6 +40,7 @@ class BroadcastSettings {
     this.coursesEnabled = true,
     this.todosEnabled = true,
     this.musicEnabled = true,
+    this.coupleEnabled = false,
     this.city = '南京',
     this.speechRate = 1.0,
     this.voiceId = 'female_default',
@@ -52,6 +53,9 @@ class BroadcastSettings {
   final bool coursesEnabled;
   final bool todosEnabled;
   final bool musicEnabled;
+
+  /// 是否在课程段后补一句 TA 今天的课（仅情侣课表已连接时可选）。
+  final bool coupleEnabled;
 
   /// 天气查询使用的城市名，直接交给服务端。
   final String city;
@@ -74,6 +78,7 @@ class BroadcastSettings {
     bool? coursesEnabled,
     bool? todosEnabled,
     bool? musicEnabled,
+    bool? coupleEnabled,
     String? city,
     double? speechRate,
     String? voiceId,
@@ -85,6 +90,7 @@ class BroadcastSettings {
     coursesEnabled: coursesEnabled ?? this.coursesEnabled,
     todosEnabled: todosEnabled ?? this.todosEnabled,
     musicEnabled: musicEnabled ?? this.musicEnabled,
+    coupleEnabled: coupleEnabled ?? this.coupleEnabled,
     city: city ?? this.city,
     speechRate: speechRate ?? this.speechRate,
     voiceId: voiceId ?? this.voiceId,
@@ -98,6 +104,7 @@ class BroadcastSettings {
     'coursesEnabled': coursesEnabled,
     'todosEnabled': todosEnabled,
     'musicEnabled': musicEnabled,
+    'coupleEnabled': coupleEnabled,
     'city': city,
     'speechRate': speechRate,
     'voiceId': voiceId,
@@ -116,6 +123,7 @@ class BroadcastSettings {
       coursesEnabled: raw['coursesEnabled'] != false,
       todosEnabled: raw['todosEnabled'] != false,
       musicEnabled: raw['musicEnabled'] != false,
+      coupleEnabled: raw['coupleEnabled'] == true,
       city: city.isEmpty ? defaults.city : city,
       speechRate: rate is num && rate.isFinite
           ? rate.toDouble().clamp(0.5, 2.0)

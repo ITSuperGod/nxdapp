@@ -17,6 +17,7 @@ import 'timetable_models.dart';
 import 'timetable_overrides.dart';
 import 'timetable_theme.dart';
 import 'timetable_course_cell.dart';
+import 'timetable_couple.dart';
 import 'timetable_schedule_event_cell.dart';
 
 const _weekdayLabels = ['一', '二', '三', '四', '五', '六', '日'];
@@ -99,6 +100,7 @@ class WeekGrid extends StatefulWidget {
     this.enableDrag = true,
     this.previewMode = false,
     this.settingsOverride,
+    this.partner,
   });
 
   final int week;
@@ -125,6 +127,11 @@ class WeekGrid extends StatefulWidget {
 
   /// 局部预览覆盖设置（滑杆拖动过程中避免落盘，只重绘预览）。
   final TimetableSettings? settingsOverride;
+
+  /// 情侣课表：TA 的课表控制器；为空时不叠加。
+  ///
+  /// 只读，不参与拖动、冲突合并与统计；同一天同名同节记为「一起上课」。
+  final TimetableController? partner;
 
   /// 仅测试用：累计触发整周行高重新测量的次数。
   @visibleForTesting
@@ -327,6 +334,23 @@ class _WeekGridState extends State<WeekGrid> {
     final todayDate = DateTime(today.year, today.month, today.day);
     // item 7：第 N 节下方的「其他」行，只放本周的无节次教务课。
     final others = otherCoursesForWeek(controller, week);
+    final partner = widget.partner;
+    final showPartner =
+        partner != null &&
+        !widget.previewMode &&
+        !identical(partner, controller);
+    final alignByDate = controller.coupleAlignByDate;
+    final partnerBlocks = showPartner
+        ? coupleBlocksForWeek(
+            controller,
+            partner,
+            week,
+            alignByDate: alignByDate,
+          )
+        : const <CoupleBlock>[];
+    final freeWindows = showPartner
+        ? coupleFreeWindows(controller, partner, week, alignByDate: alignByDate)
+        : const <CoupleFreeWindow>[];
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -541,6 +565,15 @@ class _WeekGridState extends State<WeekGrid> {
                                                       : bgSpec.divider,
                                                 ),
                                               ),
+                                            ..._partnerFillLayer(
+                                              blocks: partnerBlocks,
+                                              days: days,
+                                              dayW: dayW,
+                                              periodH: periodH,
+                                              radius: radius,
+                                              dpr: dpr,
+                                              dark: bgSpec.isDarkSurface,
+                                            ),
                                             for (
                                               var di = 0;
                                               di < days.length;
@@ -556,6 +589,14 @@ class _WeekGridState extends State<WeekGrid> {
                                                 nodes: nodes,
                                                 dpr: dpr,
                                               ),
+                                            ..._partnerBadgeLayer(
+                                              blocks: partnerBlocks,
+                                              days: days,
+                                              dayW: dayW,
+                                              periodH: periodH,
+                                              dpr: dpr,
+                                              dark: bgSpec.isDarkSurface,
+                                            ),
                                           ],
                                         ),
                                       ),
@@ -576,6 +617,8 @@ class _WeekGridState extends State<WeekGrid> {
                               ? (_) {}
                               : (c) => _showOtherCourseSheet(context, c),
                         ),
+                      if (freeWindows.isNotEmpty)
+                        _CoupleFreeStrip(windows: freeWindows),
                     ],
                   ),
                 ),
@@ -596,6 +639,102 @@ class _WeekGridState extends State<WeekGrid> {
         a.startNode == b.startNode &&
         a.endNode == b.endNode &&
         a.weeks == b.weeks;
+  }
+
+  /// TA 的空课：在我没课的格子里铺一层粉色块，画在我的课程格下面。
+  List<Widget> _partnerFillLayer({
+    required List<CoupleBlock> blocks,
+    required List<int> days,
+    required double dayW,
+    required double periodH,
+    required double radius,
+    required double dpr,
+    required bool dark,
+  }) {
+    final widgets = <Widget>[];
+    for (final block in blocks) {
+      final column = days.indexOf(block.day);
+      if (column < 0) continue;
+      final collides = controller
+          .cellsForDay(week, block.day)
+          .any((cell) => coupleOverlapsMine(cell, block));
+      if (collides) continue;
+      final box = TimetableTheme.snapDeviceRect(
+        left: column * dayW + TimetableTheme.cellMargin,
+        top: block.startUnit * periodH + TimetableTheme.cellMargin,
+        width: dayW - TimetableTheme.cellMargin * 2,
+        height: math.max(
+          12.0,
+          (block.endUnit - block.startUnit) * periodH -
+              TimetableTheme.cellMargin * 2,
+        ),
+        dpr: dpr,
+      );
+      widgets.add(
+        Positioned(
+          key: ValueKey('couple_block_${block.day}_${block.startNode}'),
+          left: box.left,
+          top: box.top,
+          width: box.width,
+          height: box.height,
+          child: IgnorePointer(
+            child: _PartnerCell(block: block, radius: radius, dark: dark),
+          ),
+        ),
+      );
+    }
+    return widgets;
+  }
+
+  /// 撞课：在我的课程格上叠一个「TA 也在这」角标，不遮课程本身。
+  List<Widget> _partnerBadgeLayer({
+    required List<CoupleBlock> blocks,
+    required List<int> days,
+    required double dayW,
+    required double periodH,
+    required double dpr,
+    required bool dark,
+  }) {
+    final widgets = <Widget>[];
+    for (final block in blocks) {
+      final column = days.indexOf(block.day);
+      if (column < 0) continue;
+      final hits = [
+        for (final cell in controller.cellsForDay(week, block.day))
+          if (coupleOverlapsMine(cell, block)) cell,
+      ];
+      if (hits.isEmpty) continue;
+      var startNode = block.startNode;
+      var endNode = block.endNode;
+      for (final cell in hits) {
+        startNode = math.max(startNode, cell.slot.startNode);
+        endNode = math.min(endNode, cell.slot.endNode);
+      }
+      if (endNode < startNode) continue;
+      final box = TimetableTheme.snapDeviceRect(
+        left: column * dayW + TimetableTheme.cellMargin,
+        top: (startNode - 1) * periodH + TimetableTheme.cellMargin,
+        width: dayW - TimetableTheme.cellMargin * 2,
+        height: math.max(
+          12.0,
+          (endNode - startNode + 1) * periodH - TimetableTheme.cellMargin * 2,
+        ),
+        dpr: dpr,
+      );
+      widgets.add(
+        Positioned(
+          key: ValueKey('couple_badge_${block.day}_${block.startNode}'),
+          left: box.left,
+          top: box.top,
+          width: box.width,
+          height: box.height,
+          child: IgnorePointer(
+            child: _PartnerBadge(shared: block.shared, dark: dark),
+          ),
+        ),
+      );
+    }
+    return widgets;
   }
 
   /// 测量与绘制共用当前列的数据，保留调课虚影过滤和日程节次夹紧规则。
@@ -2277,4 +2416,191 @@ class _GridPainter extends CustomPainter {
       oldDelegate.periodH != periodH ||
       oldDelegate.dayW != dayW ||
       oldDelegate.color != color;
+}
+
+/// 情侣课表配色：浅色粉底深粉字，深色低饱和粉底浅粉字。
+const Color _coupleFillLight = Color(0xFFFFD3E0);
+const Color _coupleFillDark = Color(0xFF432631);
+const Color _coupleTextLight = Color(0xFF9C2B52);
+const Color _coupleTextDark = Color(0xFFFFB6CD);
+const Color _coupleAccent = Color(0xFFE8558A);
+
+/// TA 的一节课：粉色块，只读。
+class _PartnerCell extends StatelessWidget {
+  const _PartnerCell({
+    required this.block,
+    required this.radius,
+    required this.dark,
+  });
+
+  final CoupleBlock block;
+  final double radius;
+  final bool dark;
+
+  @override
+  Widget build(BuildContext context) {
+    final textColor = dark ? _coupleTextDark : _coupleTextLight;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: dark ? _coupleFillDark : _coupleFillLight,
+        borderRadius: BorderRadius.circular(radius),
+        border: Border.all(color: _coupleAccent.withValues(alpha: 0.55)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(4, 3, 4, 3),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  Icons.favorite,
+                  size: 8,
+                  color: textColor.withValues(alpha: 0.8),
+                ),
+                const SizedBox(width: 2),
+                Expanded(
+                  child: Text(
+                    block.courseName,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 10,
+                      height: 1.15,
+                      fontWeight: FontWeight.w600,
+                      color: textColor,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            if (block.location.trim().isNotEmpty)
+              Text(
+                block.location,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 9,
+                  height: 1.2,
+                  color: textColor.withValues(alpha: 0.75),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 撞课角标：贴在我课程格右下角，说明 TA 也在这节课上。
+class _PartnerBadge extends StatelessWidget {
+  const _PartnerBadge({required this.shared, required this.dark});
+
+  final bool shared;
+  final bool dark;
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: Alignment.bottomRight,
+      child: Padding(
+        padding: const EdgeInsets.only(right: 2, bottom: 2),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: dark ? _coupleFillDark : _coupleFillLight,
+            borderRadius: BorderRadius.circular(7),
+            border: Border.all(color: _coupleAccent),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+            child: Text(
+              shared ? '一起上课' : 'TA 也在这',
+              style: TextStyle(
+                fontSize: 8,
+                height: 1.1,
+                fontWeight: FontWeight.w600,
+                color: dark ? _coupleTextDark : _coupleTextLight,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 周视图底部的「你们都有空」清单（方案 B：不把空闲铺满格子）。
+class _CoupleFreeStrip extends StatelessWidget {
+  const _CoupleFreeStrip({required this.windows});
+
+  final List<CoupleFreeWindow> windows;
+
+  static const _labels = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = TimetableTheme.colorsOf(context);
+    return Container(
+      key: const Key('couple_free_strip'),
+      margin: const EdgeInsets.fromLTRB(8, 10, 8, 12),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+      decoration: BoxDecoration(
+        color: _coupleAccent.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: _coupleAccent.withValues(alpha: 0.35)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.favorite, size: 12, color: _coupleAccent),
+              const SizedBox(width: 5),
+              Text(
+                '你们都有空',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: colors.titleText,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  '本周 · 连续两节以上',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 10, color: colors.hint),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final window in windows)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.chipBg,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    '${_labels[window.day - 1]} '
+                    '${window.start}–${window.end}',
+                    style: TextStyle(fontSize: 11, color: colors.labelText),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 }

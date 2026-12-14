@@ -500,7 +500,9 @@ class CalendarController extends ChangeNotifier {
           entries.add(
             CalendarEntry(
               id: course.id,
-              kind: CalendarEntryKind.course,
+              kind: course.isPartner
+                  ? CalendarEntryKind.partnerCourse
+                  : CalendarEntryKind.course,
               title: course.title,
               date: day,
               start: course.start,

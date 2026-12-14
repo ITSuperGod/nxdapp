@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/app_snack_bar.dart';
 import '../../../core/colors.dart';
+import '../../../mini_apps/timetable/timetable_controller.dart';
 import '../../broadcast/broadcast_settings.dart';
 import '../../broadcast/broadcast_tts.dart';
 import '../../broadcast/broadcast_voice.dart';
@@ -25,6 +26,9 @@ class _BroadcastSettingsPageState extends State<BroadcastSettingsPage> {
   bool _previewing = false;
   StreamSubscription<BroadcastTtsEvent>? _previewSubscription;
 
+  /// 是否已连接情侣课表；没连接时「TA 的课」开关置灰。
+  bool _coupleConnected = false;
+
   List<BroadcastOnlineVoice> _onlineVoices = const <BroadcastOnlineVoice>[];
   bool _voicesLoading = false;
   String? _voicesError;
@@ -36,6 +40,21 @@ class _BroadcastSettingsPageState extends State<BroadcastSettingsPage> {
     _city.text = _settings.value.city;
     unawaited(_load());
     unawaited(_loadVoices());
+    unawaited(_loadCoupleState());
+  }
+
+  /// 读一次「有没有情侣课表」，决定「TA 的课」开关是否可用。
+  Future<void> _loadCoupleState() async {
+    final timetable = TimetableController.instance;
+    try {
+      await timetable.ensureLocalReady();
+    } catch (_) {
+      // 读不出本地课表时按未连接处理，开关置灰即可。
+    }
+    if (!mounted) return;
+    final connected = timetable.hasCoupleSchedule;
+    if (connected == _coupleConnected) return;
+    setState(() => _coupleConnected = connected);
   }
 
   Future<void> _load() async {
@@ -261,6 +280,20 @@ class _BroadcastSettingsPageState extends State<BroadcastSettingsPage> {
                     value: value.coursesEnabled,
                     onChanged: (next) =>
                         _update(value.copyWith(coursesEnabled: next)),
+                  ),
+                  _SwitchRow(
+                    key: const Key('broadcast_toggle_couple'),
+                    icon: Icons.favorite_border,
+                    title: '加上 TA 的课（可选）',
+                    subtitle: _coupleConnected
+                        ? value.coursesEnabled
+                              ? '在课程之后播报 TA 今天的课，需要先连接情侣课表'
+                              : '需先开启上面的「课程与考试」'
+                        : '还没连接情侣课表，去课表页的爱心按钮连接',
+                    value: value.coupleEnabled,
+                    enabled: _coupleConnected && value.coursesEnabled,
+                    onChanged: (next) =>
+                        _update(value.copyWith(coupleEnabled: next)),
                   ),
                   _SwitchRow(
                     key: const Key('broadcast_toggle_todos'),
@@ -540,6 +573,7 @@ class _SwitchRow extends StatelessWidget {
     required this.value,
     required this.onChanged,
     this.showDivider = true,
+    this.enabled = true,
   });
 
   final IconData icon;
@@ -548,6 +582,7 @@ class _SwitchRow extends StatelessWidget {
   final bool value;
   final ValueChanged<bool> onChanged;
   final bool showDivider;
+  final bool enabled;
 
   @override
   Widget build(BuildContext context) {
@@ -560,7 +595,7 @@ class _SwitchRow extends StatelessWidget {
           title: Text(title),
           subtitle: Text(subtitle),
           value: value,
-          onChanged: onChanged,
+          onChanged: enabled ? onChanged : null,
         ),
         if (showDivider)
           Divider(

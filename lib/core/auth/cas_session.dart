@@ -142,6 +142,41 @@ class CasSession {
     return PortalHttp(dio, trust: trust);
   }
 
+  /// 用本会话自己的 Cookie 存储登录一次：登录态直接落进 [cookies]。
+  ///
+  /// 情侣课表的第二个账号用它完成「登录即绑定」——登录页输入的验证码只花一次，
+  /// 之后拉课表时 [PortalSession] 能命中同一份 Cookie，不必再提交一次密码。
+  Future<PortalHttp> createLoginClient() async {
+    final jar = cookies.openJar();
+    if (createHttp case final factory?) {
+      final http = factory(jar);
+      final index = http.dio.interceptors.indexWhere(
+        (interceptor) => interceptor is PortalCookieManager,
+      );
+      if (index >= 0) {
+        http.dio.interceptors[index] = PortalCookieManager(jar, store: cookies);
+      }
+      return http;
+    }
+    await AiaTrust.shared.preload();
+    final trust = AiaTrust.shared;
+    final dio =
+        Dio(
+            BaseOptions(
+              connectTimeout: const Duration(seconds: 10),
+              headers: {
+                'User-Agent': NuistLogin.userAgent,
+                'Accept-Language': 'zh-CN,en;q=0.9,en-US;q=0.8',
+              },
+            ),
+          )
+          ..httpClientAdapter = IOHttpClientAdapter(
+            createHttpClient: trust.createHttpClient,
+          )
+          ..interceptors.add(PortalCookieManager(jar, store: cookies));
+    return PortalHttp(dio, trust: trust);
+  }
+
   /// 兼容入口：返回业务票据 URL。
   Future<String> authenticate(
     String service, {

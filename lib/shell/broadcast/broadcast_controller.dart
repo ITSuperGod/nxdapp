@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../../core/logging/app_log.dart';
 import '../../mini_apps/calendar/calendar_controller.dart';
 import '../../mini_apps/timetable/timetable_controller.dart';
+import '../../mini_apps/timetable/timetable_couple.dart';
 import '../../mini_apps/timetable/timetable_models.dart';
 import 'broadcast_music.dart';
 import 'broadcast_script.dart';
@@ -120,6 +121,48 @@ class BroadcastController extends ChangeNotifier {
         );
       }
       final nowMinutes = now.hour * 60 + now.minute;
+      final partnerCourses = <BroadcastCourseInfo>[];
+      if (value.coursesEnabled && value.coupleEnabled) {
+        // 情侣课表是可选项：没连接或读取失败时只是少一段，不影响其余播报。
+        try {
+          await timetable.refreshCouplePartnerStatus();
+          await timetable.ensureCoupleLoaded();
+          final couple = timetable.coupleController;
+          if (couple != null) {
+            final mine = <String>{
+              for (final item in remaining)
+                '${item.slot.startNode}-${courseDisplayName(course: item.course, slot: item.slot)}',
+            };
+            for (final (course, slot) in coupleItemsOnDate(
+              timetable,
+              couple,
+              today,
+            )) {
+              final name = courseDisplayName(course: course, slot: slot);
+              final bounds = couple.timeForSlot(course, slot, date: today);
+              if (bounds.end != null && _minutesOf(bounds.end!) <= nowMinutes) {
+                continue;
+              }
+              // 一起上的课刚才已经念过，别重复。
+              if (mine.contains('${slot.startNode}-$name')) continue;
+              partnerCourses.add(
+                BroadcastCourseInfo(
+                  name: name,
+                  start: bounds.start ?? '',
+                  end: bounds.end ?? '',
+                  location: slot.location,
+                ),
+              );
+            }
+          }
+        } catch (error, stackTrace) {
+          _log.warning(
+            'couple_courses_failed',
+            error: error,
+            stackTrace: stackTrace,
+          );
+        }
+      }
       final exams = <BroadcastExamInfo>[
         for (final event in timetable.scheduleEventsOn(today))
           if (event.isExam && event.end.totalMinutes >= nowMinutes)
@@ -165,6 +208,7 @@ class BroadcastController extends ChangeNotifier {
         settings: value,
         weather: weather,
         courses: courses,
+        partnerCourses: partnerCourses,
         exams: exams,
         todos: todos,
         coursesFinished: coursesFinished,
@@ -334,4 +378,14 @@ class BroadcastController extends ChangeNotifier {
     _ttsSubscription?.cancel();
     super.dispose();
   }
+}
+
+/// 'HH:mm' 转成当天分钟数；格式不对时按「还没结束」处理，避免漏播。
+int _minutesOf(String clock) {
+  final parts = clock.split(':');
+  if (parts.length != 2) return 24 * 60;
+  final hour = int.tryParse(parts[0]);
+  final minute = int.tryParse(parts[1]);
+  if (hour == null || minute == null) return 24 * 60;
+  return hour * 60 + minute;
 }

@@ -300,6 +300,7 @@ class _BroadcastEntry extends StatelessWidget {
           final parts = <String>[
             if (value.weatherEnabled) '天气',
             if (value.coursesEnabled) '课程',
+            if (value.coursesEnabled && value.coupleEnabled) 'TA 的课',
             if (value.todosEnabled) '待办',
             if (value.musicEnabled) '音乐',
           ];

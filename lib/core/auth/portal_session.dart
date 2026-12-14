@@ -15,10 +15,14 @@ import '../network/vpn_log.dart';
 import 'campus_transport.dart';
 import 'cas_session.dart';
 import 'established_store.dart';
+import 'mfa_device.dart';
 import 'nuist_login.dart';
+import 'partner_credential_store.dart';
 import 'portal_cookie_manager.dart';
+import 'portal_cookie_store.dart';
 import 'portal_exceptions.dart';
 import 'portal_http.dart';
+import 'secure_cookie_storage.dart';
 import 'service_auth_spec.dart';
 import 'session_executor.dart';
 
@@ -123,9 +127,32 @@ class PortalSession {
 
   static final PortalSession instance = PortalSession._();
 
+  /// 情侣课表专用的第二个门户会话。
+  ///
+  /// 独立 Cookie 存储、独立凭据，登录与解绑都不影响本机自己的账号；只用于
+  /// 拉取 TA 的课表。清空时不动 VPN 隧道，以免打断本机账号正在用的连接。
+  static final PortalSession partner = PortalSession._(
+    cas: CasSession(
+      cookies: PortalCookieStore(
+        storage: const SecureCookieStorage(prefix: 'partner_cookie_'),
+      ),
+      readCredential: PartnerCredentialStore.read,
+      readDeviceFingerprint: MfaDevice.fingerprint,
+    ),
+    resetNetwork: () async {},
+    readEstablished: () async => const <String, EstablishedEntry>{},
+    writeEstablished: (Map<String, EstablishedEntry> _) async {},
+  );
+
   /// 仅供清理顺序回归检查，不暴露落地地址或凭据。
   @visibleForTesting
   int get debugEstablishedCount => _established.length;
+
+  /// 打开一个把 Cookie 写进本会话存储的登录客户端。
+  ///
+  /// 情侣课表的第二个账号用它完成登录：登录页里的验证码只花一次，之后的业务
+  /// 请求直接复用同一份 Cookie，不必再提交一次密码。
+  Future<PortalHttp> createLoginClient() => _cas.createLoginClient();
 
   /// 业务落地缓存保留原来的 12 小时信任期。
   static const establishedTtl = Duration(hours: 12);

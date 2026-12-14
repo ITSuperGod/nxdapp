@@ -9,7 +9,7 @@ import 'dart:math';
 import 'broadcast_settings.dart';
 
 /// 播报内容分段；勾选开关与这里的枚举一一对应。
-enum BroadcastPart { weather, courses, todos, music }
+enum BroadcastPart { weather, courses, couple, todos, music }
 
 /// 天气播报需要的字段，来自 `weather.php`。
 class BroadcastWeatherInfo {
@@ -202,6 +202,7 @@ BroadcastPlan? composeBroadcast({
   required BroadcastSettings settings,
   BroadcastWeatherInfo? weather,
   List<BroadcastCourseInfo> courses = const <BroadcastCourseInfo>[],
+  List<BroadcastCourseInfo> partnerCourses = const <BroadcastCourseInfo>[],
   List<BroadcastExamInfo> exams = const <BroadcastExamInfo>[],
   List<String> todos = const <String>[],
   bool coursesFinished = false,
@@ -240,6 +241,22 @@ BroadcastPlan? composeBroadcast({
       BroadcastSegment(
         part: BroadcastPart.courses,
         title: '课程与考试',
+        text: buffer.toString(),
+      ),
+    );
+  }
+
+  if (settings.coursesEnabled &&
+      settings.coupleEnabled &&
+      partnerCourses.isNotEmpty) {
+    final buffer = StringBuffer('对方今天有 ${partnerCourses.length} 门课。');
+    for (final course in partnerCourses) {
+      buffer.write(course.sentence());
+    }
+    segments.add(
+      BroadcastSegment(
+        part: BroadcastPart.couple,
+        title: 'TA 的课',
         text: buffer.toString(),
       ),
     );

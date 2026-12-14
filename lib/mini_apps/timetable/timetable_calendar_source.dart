@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../core/schedule/calendar_source.dart';
 import 'timetable_controller.dart';
+import 'timetable_couple.dart';
 import 'timetable_models.dart';
 import 'timetable_overrides.dart';
 import 'timetable_timing.dart';
@@ -20,20 +21,27 @@ class TimetableCalendarSource implements CalendarSchoolSource {
   Listenable get changes => _controller;
 
   @override
-  Future<void> ensureReady() => _controller.ensureStarted();
+  Future<void> ensureReady() async {
+    await _controller.ensureStarted();
+    await _controller.refreshCouplePartnerStatus();
+    await _controller.ensureCoupleLoaded();
+  }
 
   @override
   List<CalendarCourseOccurrence> coursesOn(DateTime date) {
     final day = calendarDay(date);
     final items = <CalendarCourseOccurrence>[];
+    final mine = <String>{};
     for (final item in _controller.coursesOnDate(day)) {
       final time = _controller.timeForSlot(item.course, item.slot, date: day);
+      final title = courseDisplayName(course: item.course, slot: item.slot);
+      mine.add('${time.start ?? ''}|${time.end ?? ''}|$title');
       items.add(
         CalendarCourseOccurrence(
           id:
               'course:${item.course.id}:${calendarDayKey(day)}:'
               '${item.slot.startNode}-${item.slot.endNode}',
-          title: courseDisplayName(course: item.course, slot: item.slot),
+          title: title,
           date: day,
           start: time.start ?? '',
           end: time.end ?? '',
@@ -42,6 +50,38 @@ class TimetableCalendarSource implements CalendarSchoolSource {
           color: item.slot.color ?? item.course.colorIndex,
         ),
       );
+    }
+    final couple = _controller.coupleOverlayEnabled
+        ? _controller.coupleController
+        : null;
+    if (couple != null) {
+      for (final (course, slot) in coupleItemsOnDate(
+        _controller,
+        couple,
+        day,
+      )) {
+        final time = couple.timeForSlot(course, slot, date: day);
+        final title = courseDisplayName(course: course, slot: slot);
+        // 一起上的课已经出现在自己的课表里，不要再重复一条。
+        if (mine.contains('${time.start ?? ''}|${time.end ?? ''}|$title')) {
+          continue;
+        }
+        items.add(
+          CalendarCourseOccurrence(
+            id:
+                'partner:${course.id}:${calendarDayKey(day)}:'
+                '${slot.startNode}-${slot.endNode}',
+            title: title,
+            date: day,
+            start: time.start ?? '',
+            end: time.end ?? '',
+            location: slot.location,
+            teacher: slot.teacher,
+            color: slot.color ?? course.colorIndex,
+            isPartner: true,
+          ),
+        );
+      }
     }
     return items;
   }

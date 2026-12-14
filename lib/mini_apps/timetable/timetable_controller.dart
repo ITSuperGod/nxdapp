@@ -4,6 +4,7 @@ import 'dart:isolate';
 
 import 'package:flutter/foundation.dart';
 
+import '../../core/auth/partner_credential_store.dart';
 import '../../core/auth/portal_credential_store.dart';
 import '../../core/logging/app_log.dart';
 import '../../core/refresh/silent_refresh.dart';
@@ -21,6 +22,7 @@ import 'timetable_models.dart';
 import 'timetable_next_day_reminder.dart';
 import 'timetable_next_day_reminder_channel.dart';
 import 'timetable_overrides.dart';
+import 'timetable_partner_portal.dart';
 import 'timetable_schedule_event.dart';
 import 'timetable_schedule_store.dart';
 import 'timetable_store.dart';
@@ -100,6 +102,11 @@ class TimetableController extends ChangeNotifier {
   String _viewingScheduleId = kDefaultScheduleId;
   final Map<String, TimetableController> _scopedControllers = {};
   final Map<String, TimetableSnapshot> _probedHistoricalSnapshots = {};
+  TimetableController? _coupleController;
+  Future<void>? _coupleLoading;
+  String _couplePartnerStudentId = '';
+  bool _coupleRefreshFailed = false;
+  Future<bool>? _coupleRefreshing;
   int _importSeq = 0;
   bool _historicalDiscoveryAttempted = false;
   Future<void>? _historicalDiscoveryInFlight;
@@ -132,11 +139,51 @@ class TimetableController extends ChangeNotifier {
       if (s.isOwnSchedule) s,
   ];
 
-  /// 从 WakeUp 口令导入的他人课表。
+  /// 从 WakeUp 口令导入的他人课表（不含情侣课表）。
   List<ScheduleMetadata> get importedSchedules => [
     for (final s in schedules)
-      if (s.isImportedSchedule) s,
+      if (s.isImportedSchedule && s.id != coupleScheduleId) s,
   ];
+
+  /// 情侣课表 id：通过口令导入的 TA 的课表；空串表示还没连接。
+  ///
+  /// 索引里残留了已删除的课表 id 时按未连接处理，等下次写索引时自然清掉。
+  String get coupleScheduleId {
+    final raw = _rootIndex.coupleScheduleId;
+    if (raw.isEmpty) return '';
+    return _rootIndex.byId(raw) == null ? '' : raw;
+  }
+
+  /// 情侣课表的元信息；未连接时为 null。
+  ScheduleMetadata? get coupleScheduleMeta {
+    final id = coupleScheduleId;
+    return id.isEmpty ? null : scheduleMetaOf(id);
+  }
+
+  bool get hasCoupleSchedule => coupleScheduleId.isNotEmpty;
+
+  /// 是否在周视图与首页日历里叠加显示 TA 的课。
+  bool get coupleOverlayEnabled => _rootIndex.coupleOverlayEnabled;
+
+  /// 叠加 TA 的课时是否按日期对齐周次。
+  bool get coupleAlignByDate => _rootIndex.coupleAlignByDate;
+
+  /// 已加载的情侣课表控制器；未连接或尚未加载时为 null。
+  TimetableController? get coupleController =>
+      (_manager ?? this)._coupleController;
+
+  /// 情侣课表是否绑定了 TA 的门户账号（能自动更新）。
+  bool get couplePartnerLinked =>
+      (_manager ?? this)._couplePartnerStudentId.isNotEmpty;
+
+  /// 已绑定的 TA 的学号；口令导入时为 null。
+  String? get couplePartnerStudentId {
+    final id = (_manager ?? this)._couplePartnerStudentId;
+    return id.isEmpty ? null : id;
+  }
+
+  /// 最近一次自动/手动更新情侣课表是否失败；成功或未尝试时为 false。
+  bool get coupleRefreshFailed => (_manager ?? this)._coupleRefreshFailed;
 
   /// 主课表 id（用于首页卡片、桌面小组件、上课/明日提醒与校园地图）。
   String get primaryScheduleId =>
@@ -3125,6 +3172,212 @@ class TimetableController extends ChangeNotifier {
     host.notifyListeners();
   }
 
+  /// 确保情侣课表已从本机加载；未连接时立即完成。
+  /// 加载完成后通知一次，让周视图和首页日历补上 TA 的课。
+  Future<void> ensureCoupleLoaded() {
+    final host = _manager ?? this;
+    final id = host.coupleScheduleId;
+    if (id.isEmpty) {
+      host._coupleController = null;
+      return Future.value();
+    }
+    final loaded = host._coupleController;
+    if (loaded != null && loaded.activeStorageId == id) return Future.value();
+    final inFlight = host._coupleLoading;
+    if (inFlight != null) return inFlight;
+    late final Future<void> task;
+    task = () async {
+      try {
+        final ctrl = await host._ensureScopedController(id);
+        if (host.coupleScheduleId != id) return;
+        host._coupleController = ctrl;
+        host.notifyListeners();
+      } catch (error, stackTrace) {
+        _log.warning(
+          'couple.load_failed',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      } finally {
+        if (identical(host._coupleLoading, task)) host._coupleLoading = null;
+      }
+    }();
+    host._coupleLoading = task;
+    return task;
+  }
+
+  /// 指定（或清空）情侣课表；清空只解除配对，不删除课表数据。
+  Future<void> setCoupleSchedule(String scheduleId) async {
+    final host = _manager ?? this;
+    await host._ensureIndexSeeded();
+    if (scheduleId.isNotEmpty && host.scheduleMetaOf(scheduleId) == null) {
+      return;
+    }
+    host._coupleController = null;
+    host._schedulesIndex = host._schedulesIndex.copyWith(
+      coupleScheduleId: scheduleId,
+      clearCouple: scheduleId.isEmpty,
+    );
+    await TimetableStore.saveSchedulesIndex(host._schedulesIndex);
+    host.notifyListeners();
+    if (scheduleId.isNotEmpty) await host.ensureCoupleLoaded();
+  }
+
+  /// 彻底解除情侣课表：删掉 TA 的凭据、登录态与本地课表数据。
+  Future<void> unlinkCouplePartner() async {
+    final host = _manager ?? this;
+    try {
+      await PartnerCredentialStore.delete();
+    } catch (error, stackTrace) {
+      _log.warning(
+        'couple.credential_delete_failed',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+    try {
+      await TimetablePartnerPortal.signOut();
+    } catch (error, stackTrace) {
+      _log.warning(
+        'couple.sign_out_failed',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+    host._couplePartnerStudentId = '';
+    host._coupleRefreshFailed = false;
+    await host.clearCoupleSchedule();
+  }
+
+  /// 解除情侣课表；[deleteData] 为 true 时同时删除本机保存的 TA 的课表。
+  Future<void> clearCoupleSchedule({bool deleteData = true}) async {
+    final host = _manager ?? this;
+    final id = host.coupleScheduleId;
+    if (id.isEmpty) return;
+    host._coupleController = null;
+    host._schedulesIndex = host._schedulesIndex.copyWith(
+      clearCouple: true,
+      coupleOverlayEnabled: true,
+    );
+    await TimetableStore.saveSchedulesIndex(host._schedulesIndex);
+    if (deleteData) {
+      await host.deleteSchedule(id);
+    } else {
+      host.notifyListeners();
+    }
+  }
+
+  /// 是否在周视图与首页日历里叠加显示 TA 的课。
+  Future<void> setCoupleOverlayEnabled(bool enabled) async {
+    final host = _manager ?? this;
+    await host._ensureIndexSeeded();
+    if (host._rootIndex.coupleOverlayEnabled == enabled) return;
+    host._schedulesIndex = host._schedulesIndex.copyWith(
+      coupleOverlayEnabled: enabled,
+    );
+    await TimetableStore.saveSchedulesIndex(host._schedulesIndex);
+    host.notifyListeners();
+  }
+
+  /// 叠加 TA 的课时是否按日期对齐周次。
+  Future<void> setCoupleAlignByDate(bool align) async {
+    final host = _manager ?? this;
+    await host._ensureIndexSeeded();
+    if (host._rootIndex.coupleAlignByDate == align) return;
+    host._schedulesIndex = host._schedulesIndex.copyWith(
+      coupleAlignByDate: align,
+    );
+    await TimetableStore.saveSchedulesIndex(host._schedulesIndex);
+    host.notifyListeners();
+  }
+
+  /// 将 TA 的口令课表导入为情侣课表；已有旧数据时用新导入替换。
+  Future<ScheduleMetadata> importCoupleSchedule(
+    WakeupImportResult result, {
+    String? name,
+    bool alignByDate = true,
+  }) {
+    final trimmed = (name ?? '').trim();
+    return applyPartnerSnapshot(
+      result,
+      name: trimmed.isEmpty ? 'TA的课表' : trimmed,
+      alignByDate: alignByDate,
+    );
+  }
+
+  /// 读取本机是否保存过 TA 的学号，决定情侣课表能不能自动更新。
+  Future<void> refreshCouplePartnerStatus() async {
+    final host = _manager ?? this;
+    final studentId = await PartnerCredentialStore.readStudentId();
+    final next = studentId ?? '';
+    if (host._couplePartnerStudentId == next) return;
+    host._couplePartnerStudentId = next;
+    host.notifyListeners();
+  }
+
+  /// 立即拉一次 TA 的课表并覆盖情侣课表。
+  ///
+  /// 失败保留旧课表，只置一次「更新失败」标记；并发调用合流成一次请求。
+  Future<bool> refreshCoupleFromPortal() {
+    final host = _manager ?? this;
+    final inFlight = host._coupleRefreshing;
+    if (inFlight != null) return inFlight;
+    late final Future<bool> task;
+    task = () async {
+      if (host.coupleScheduleId.isEmpty) return false;
+      try {
+        final snapshot = await TimetablePartnerPortal.fetchCurrentSnapshot();
+        final name = host.coupleScheduleMeta?.name.trim() ?? 'TA的课表';
+        await host.applyPartnerSnapshot(
+          snapshot.toImportResult(),
+          name: name.isEmpty ? 'TA的课表' : name,
+          alignByDate: host.coupleAlignByDate,
+        );
+        host._coupleRefreshFailed = false;
+        host.notifyListeners();
+        return true;
+      } catch (error, stackTrace) {
+        host._coupleRefreshFailed = true;
+        _log.warning(
+          'couple.refresh_failed',
+          fields: {'stage': 'couple.refresh'},
+          error: error,
+          stackTrace: stackTrace,
+        );
+        host.notifyListeners();
+        return false;
+      } finally {
+        if (identical(host._coupleRefreshing, task)) {
+          host._coupleRefreshing = null;
+        }
+      }
+    }();
+    host._coupleRefreshing = task;
+    return task;
+  }
+
+  /// TA 的密码是否保存在本机：没保存时只能手动更新，不能自动重登。
+  Future<bool> coupleAutoRefreshAvailable() async =>
+      await PartnerCredentialStore.read() != null;
+
+  /// 打开课表页时调用：超过 [maxAge] 没更新过就静默拉一次，不阻塞界面。
+  ///
+  /// 没保存密码时不会尝试自动更新，避免每天弹一次验证码。
+  Future<void> maybeAutoRefreshCouple({
+    Duration maxAge = const Duration(hours: 12),
+  }) async {
+    final host = _manager ?? this;
+    if (!host.hasCoupleSchedule) return;
+    await host.refreshCouplePartnerStatus();
+    if (!host.couplePartnerLinked) return;
+    if (!await host.coupleAutoRefreshAvailable()) return;
+    final syncedAt = host.coupleScheduleMeta?.syncedAt;
+    if (syncedAt != null && DateTime.now().difference(syncedAt) < maxAge) {
+      return;
+    }
+    await host.refreshCoupleFromPortal();
+  }
+
   /// 将指定课表设为主课表（驱动首页卡片、桌面小组件、上课提醒与校园地图），并切过去查看。
   Future<void> setPrimarySchedule(String scheduleId) async {
     final host = _manager ?? this;
@@ -3222,8 +3475,10 @@ class TimetableController extends ChangeNotifier {
 
     final wasPrimary = host._primaryScheduleId == scheduleId;
     final wasViewing = host._viewingScheduleId == scheduleId;
+    final wasCouple = host._rootIndex.coupleScheduleId == scheduleId;
 
     host._scopedControllers.remove(scheduleId);
+    if (wasCouple) host._coupleController = null;
     await TimetableStore.deleteScheduleDirectory(scheduleId);
     final nextList = [
       for (final s in host._schedulesIndex.schedules)
@@ -3238,6 +3493,7 @@ class TimetableController extends ChangeNotifier {
     host._schedulesIndex = host._schedulesIndex.copyWith(
       primaryScheduleId: host._primaryScheduleId,
       schedules: List.unmodifiable(nextList),
+      clearCouple: wasCouple,
     );
     await TimetableStore.saveSchedulesIndex(host._schedulesIndex);
     if (wasPrimary) {
@@ -3265,16 +3521,75 @@ class TimetableController extends ChangeNotifier {
     WakeupImportResult result, {
     required String name,
     bool setAsPrimary = false,
+    bool switchViewing = true,
+  }) async {
+    final host = _manager ?? this;
+    final meta = await host._writeImportedSchedule(result, name: name);
+    if (setAsPrimary) {
+      await host.setPrimarySchedule(meta.id);
+    } else if (switchViewing) {
+      await host.switchViewingSchedule(meta.id);
+    }
+    return meta;
+  }
+
+  /// 把 TA 的教务课表写成情侣课表：已有情侣课表时原地覆盖，避免越叠越多。
+  ///
+  /// 只存本机；不改主课表，也不切走当前浏览的课表。
+  Future<ScheduleMetadata> applyPartnerSnapshot(
+    WakeupImportResult result, {
+    String name = 'TA的课表',
+    bool alignByDate = true,
+  }) async {
+    final host = _manager ?? this;
+    await host._ensureIndexSeeded();
+    final previous = host.coupleScheduleId;
+    final reusable =
+        previous.isNotEmpty && host.scheduleMetaOf(previous) != null;
+    final meta = await host._writeImportedSchedule(
+      result,
+      name: name,
+      reuseScheduleId: reusable ? previous : null,
+      markSynced: true,
+    );
+    await host.setCoupleSchedule(meta.id);
+    // 刚连接/刚导入时把叠加打开：否则用户会以为没生效；之后仍可在面板里关掉。
+    if (!host.coupleOverlayEnabled) {
+      await host.setCoupleOverlayEnabled(true);
+    }
+    await host.setCoupleAlignByDate(alignByDate);
+    if (previous.isNotEmpty && previous != meta.id) {
+      await host.deleteSchedule(previous);
+    }
+    return meta;
+  }
+
+  /// 写入导入课表目录与索引；[reuseScheduleId] 非空时覆盖同一张课表。
+  ///
+  /// [markSynced] 只给情侣课表用：记下最近一次从门户拉到的时间，供 12 小时
+  /// 自动更新策略判断；普通口令导入始终不带同步时间（不参与自动同步）。
+  Future<ScheduleMetadata> _writeImportedSchedule(
+    WakeupImportResult result, {
+    required String name,
+    String? reuseScheduleId,
+    bool markSynced = false,
   }) async {
     final host = _manager ?? this;
     await host._ensureIndexSeeded();
     final trimmedName = name.trim().isEmpty ? result.defaultName : name.trim();
+    final existing = reuseScheduleId == null
+        ? null
+        : host.scheduleMetaOf(reuseScheduleId);
     String id;
-    do {
-      id = sanitizeScheduleId(
-        'wakeup_${DateTime.now().millisecondsSinceEpoch}_${host._importSeq++}',
-      );
-    } while (host.scheduleMetaOf(id) != null);
+    if (existing != null) {
+      id = existing.id;
+    } else {
+      do {
+        id = sanitizeScheduleId(
+          'wakeup_${DateTime.now().millisecondsSinceEpoch}_${host._importSeq++}',
+        );
+      } while (host.scheduleMetaOf(id) != null);
+    }
 
     final periods = result.snapshot.periods.isEmpty
         ? defaultPeriods()
@@ -3312,9 +3627,7 @@ class TimetableController extends ChangeNotifier {
       await TimetableStore.writeBatch(() async {
         await TimetableStore.saveSnapshot(adaptedSnapshot);
         await TimetableStore.saveCourseColors(palette.id, colorMap);
-        if (result.exams.isNotEmpty) {
-          await ScheduleStore.saveEvents(result.exams);
-        }
+        await ScheduleStore.saveEvents(result.exams);
       });
     });
 
@@ -3323,15 +3636,14 @@ class TimetableController extends ChangeNotifier {
       name: trimmedName,
       customName: true,
       sourceKind: TimetableSourceKind.wakeupImport,
-      createdAt: DateTime.now(),
+      termCode: adaptedSnapshot.settings.termCode,
+      createdAt: existing?.createdAt ?? DateTime.now(),
+      syncedAt: markSynced ? DateTime.now() : existing?.syncedAt,
       courseCount: snapshot.courses.length,
     );
+    // 覆盖同一张课表时丢掉旧的内存快照，下一次读取从刚写的文件重建。
+    host._scopedControllers.remove(id);
     await host._upsertScheduleMetadata(meta, persist: true);
-    if (setAsPrimary) {
-      await host.setPrimarySchedule(id);
-    } else {
-      await host.switchViewingSchedule(id);
-    }
     return meta;
   }
 

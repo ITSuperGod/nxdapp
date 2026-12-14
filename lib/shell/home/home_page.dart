@@ -613,6 +613,7 @@ class _EntryRow extends StatelessWidget {
     final color = switch (entry.kind) {
       CalendarEntryKind.exam => palette.danger,
       CalendarEntryKind.course => palette.accent,
+      CalendarEntryKind.partnerCourse => const Color(0xFFE8558A),
       CalendarEntryKind.other => palette.warning,
       CalendarEntryKind.event =>
         entry.status == CalendarEventStatus.pending
@@ -622,6 +623,7 @@ class _EntryRow extends StatelessWidget {
     final kindLabel = switch (entry.kind) {
       CalendarEntryKind.exam => '考试',
       CalendarEntryKind.course => '课程',
+      CalendarEntryKind.partnerCourse => 'TA的课',
       CalendarEntryKind.other => '其他',
       CalendarEntryKind.event => null,
     };

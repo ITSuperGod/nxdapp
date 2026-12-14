@@ -108,11 +108,15 @@ class TimetableApi {
   /// 拉取 [termCode]（课表同步用的 XNXQDM）的考试安排及其展示元信息（校区/楼栋/教室/座位号/批次）。
   /// 失败（非 2xx、code≠0、非 JSON、会话失效）抛错，由调用方保留已有考试。
   /// 日志只记跳过的条数，不记课程号、学号、教师或响应正文。
-  static Future<ExamFetchResult> fetchExamsWithMeta(String termCode) async {
+  static Future<ExamFetchResult> fetchExamsWithMeta(
+    String termCode, {
+    SessionExecutor? executor,
+  }) async {
     final decoded = await _post(
       _examListUrl,
       examForm(termCode),
       app: _examApp,
+      executor: executor,
     );
     if (decoded == null) {
       throw const ExamResponseError('教务考试接口未返回 JSON');
@@ -132,8 +136,10 @@ class TimetableApi {
 
   /// 拉取 [termCode]（课表同步用的 XNXQDM）的考试安排，解析为 kind=exam、
   /// source=jwxt 的 [ScheduleEvent]。
-  static Future<List<ScheduleEvent>> fetchExams(String termCode) async =>
-      (await fetchExamsWithMeta(termCode)).exams;
+  static Future<List<ScheduleEvent>> fetchExams(
+    String termCode, {
+    SessionExecutor? executor,
+  }) async => (await fetchExamsWithMeta(termCode, executor: executor)).exams;
 
   /// 拉取 [termCode] 暂未安排考务的课程列表（复用 `_examApp` 会话）。
   static Future<List<UnscheduledExamCourse>> fetchUnscheduledExams(
@@ -176,6 +182,7 @@ class TimetableApi {
     String termCode, {
     TimetableSettings? baseSettings,
     DateTime? now,
+    SessionExecutor? executor,
   }) async {
     var settings = baseSettings ?? const TimetableSettings();
     if (settings.termCode.isEmpty) {
@@ -189,7 +196,9 @@ class TimetableApi {
     }
 
     // 必需：课表 + 未排课
-    final weekRaw = await _post(_weekKbUrl, {'XNXQDM': termCode});
+    final weekRaw = await _post(_weekKbUrl, {
+      'XNXQDM': termCode,
+    }, executor: executor);
     if (weekRaw == null) {
       throw const DiagnosticException(
         '教务课表接口未返回数据',
@@ -212,7 +221,7 @@ class TimetableApi {
     // 主课表请求已建立应用会话；其余只读请求互不依赖，避免逐个等待超时。
     // 未排课也是课程全集的一部分，失败不能发布只有周网格的部分快照。
     final unscheduled = _requiredSection(
-      _post(_unscheduledUrl, {'XNXQDM': termCode}),
+      _post(_unscheduledUrl, {'XNXQDM': termCode}, executor: executor),
       section: 'xswpkc',
     );
     // 必需请求会在聚合等待前开始，提前消费错误以避免无人处理。
@@ -222,13 +231,16 @@ class TimetableApi {
     final parts = splitTermCode(termCode);
     final optionalSections = await Future.wait([
       unscheduled,
-      _optional('dqxnxq', () => _post(_dqxnxqUrl, const {})),
-      _optional('jc', () => _post(_jcUrl, const {})),
+      _optional(
+        'dqxnxq',
+        () => _post(_dqxnxqUrl, const {}, executor: executor),
+      ),
+      _optional('jc', () => _post(_jcUrl, const {}, executor: executor)),
       if (parts != null)
         _optional('dqzc', () {
           final form = dqzcForm(parts, now ?? shanghaiToday());
           logDqzcForm(form);
-          return _post(_dqzcUrl, form);
+          return _post(_dqzcUrl, form, executor: executor);
         }),
     ]);
     for (final section in optionalSections) {
@@ -414,11 +426,14 @@ class TimetableApi {
       '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
   /// 当前学年学期代码（`POST jshkcb/dqxnxq.do`，空 body → `rows[0].DM`）。
-  static Future<String> fetchCurrentTermCode() async {
+  static Future<String> fetchCurrentTermCode({
+    SessionExecutor? executor,
+  }) async {
     final rows = await _postRows(
       _dqxnxqUrl,
       sectionKey: 'dqxnxq',
       form: const {},
+      executor: executor,
     );
     if (rows.isEmpty || rows.first is! Map) {
       throw const PortalLoginError('教务未返回当前学期（dqxnxq）');
@@ -489,8 +504,9 @@ class TimetableApi {
     Uri url, {
     required String sectionKey,
     required Map<String, String> form,
+    SessionExecutor? executor,
   }) async {
-    final decoded = await _post(url, form);
+    final decoded = await _post(url, form, executor: executor);
     if (decoded == null) {
       throw DiagnosticException(
         '教务课表接口未返回数据',
@@ -537,29 +553,31 @@ class TimetableApi {
     Uri url,
     Map<String, String> form, {
     JwxtAppSpec? app,
+    SessionExecutor? executor,
   }) async {
     final hook = debugPost;
     if (hook != null) return hook(url, form);
     final encoded = form.entries
         .map((e) => '${e.key}=${Uri.encodeComponent(e.value)}')
         .join('&');
-    final response = await (debugExecutor ?? PortalSession.instance.executor)
-        .execute(
-          app ?? _wdkb,
-          () => RequestOptions(
-            path: url.toString(),
-            method: 'POST',
-            data: encoded,
-            contentType: 'application/x-www-form-urlencoded; charset=UTF-8',
-            responseType: ResponseType.plain,
-            headers: {
-              'Accept': 'application/json, text/javascript, */*; q=0.01',
-              'X-Requested-With': 'XMLHttpRequest',
-              'Origin': _base,
-            },
-          ),
-          idempotent: true,
-        );
+    final response =
+        await (executor ?? debugExecutor ?? PortalSession.instance.executor)
+            .execute(
+              app ?? _wdkb,
+              () => RequestOptions(
+                path: url.toString(),
+                method: 'POST',
+                data: encoded,
+                contentType: 'application/x-www-form-urlencoded; charset=UTF-8',
+                responseType: ResponseType.plain,
+                headers: {
+                  'Accept': 'application/json, text/javascript, */*; q=0.01',
+                  'X-Requested-With': 'XMLHttpRequest',
+                  'Origin': _base,
+                },
+              ),
+              idempotent: true,
+            );
     final status = response.statusCode ?? 0;
     if (status < 200 || status >= 300) {
       throw JwxtHttpError(url.path.split('/').last, status);

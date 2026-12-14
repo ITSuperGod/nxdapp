@@ -13,11 +13,20 @@ import 'timetable_multi_models.dart';
 import 'timetable_persistence_feedback.dart';
 
 /// WakeUp 口令导入页：粘贴口令 → 解析预览 → 命名并导入为独立课表。
+///
+/// [coupleMode] 为 true 时导入结果直接作为情侣课表（TA 的课表），并多一个
+/// 「按日期对齐周次」开关。
 class TimetableImportPage extends StatefulWidget {
-  const TimetableImportPage({super.key, this.controller, this.api});
+  const TimetableImportPage({
+    super.key,
+    this.controller,
+    this.api,
+    this.coupleMode = false,
+  });
 
   final TimetableController? controller;
   final TimetableImportApi? api;
+  final bool coupleMode;
 
   @override
   State<TimetableImportPage> createState() => _TimetableImportPageState();
@@ -36,6 +45,7 @@ class _TimetableImportPageState extends State<TimetableImportPage> {
   bool _parsing = false;
   bool _saving = false;
   bool _setAsPrimary = false;
+  bool _alignByDate = true;
 
   TimetableController get _host =>
       widget.controller ?? TimetableController.instance;
@@ -44,6 +54,7 @@ class _TimetableImportPageState extends State<TimetableImportPage> {
   void initState() {
     super.initState();
     _api = widget.api ?? TimetableImportApi();
+    _alignByDate = _host.coupleAlignByDate;
   }
 
   @override
@@ -106,7 +117,7 @@ class _TimetableImportPageState extends State<TimetableImportPage> {
       if (!mounted) return;
       setState(() {
         _preview = result;
-        _nameController.text = result.defaultName;
+        _nameController.text = widget.coupleMode ? 'TA的课表' : result.defaultName;
       });
     } on TimetableImportException catch (error) {
       if (!mounted) return;
@@ -141,11 +152,17 @@ class _TimetableImportPageState extends State<TimetableImportPage> {
     });
     final meta = await withTimetablePersistenceFeedback<ScheduleMetadata>(
       context,
-      () => _host.importWakeupSchedule(
-        preview,
-        name: name,
-        setAsPrimary: _setAsPrimary,
-      ),
+      () => widget.coupleMode
+          ? _host.importCoupleSchedule(
+              preview,
+              name: name,
+              alignByDate: _alignByDate,
+            )
+          : _host.importWakeupSchedule(
+              preview,
+              name: name,
+              setAsPrimary: _setAsPrimary,
+            ),
       onError: (msg) => setState(() => _error = msg),
     );
     if (!mounted) return;
@@ -161,7 +178,7 @@ class _TimetableImportPageState extends State<TimetableImportPage> {
     final preview = _preview;
     return Scaffold(
       backgroundColor: palette.pageBg,
-      appBar: AppBar(title: const Text('从口令导入')),
+      appBar: AppBar(title: Text(widget.coupleMode ? '导入 TA 的课表' : '从口令导入')),
       body: SafeArea(
         top: false,
         // 内容画到导航栏下方，列表末尾留白里补上导航栏高度。
@@ -179,7 +196,10 @@ class _TimetableImportPageState extends State<TimetableImportPage> {
               ),
               children: [
                 Text(
-                  '粘贴课表分享文案或 32 位口令（兼容 WakeUp 格式），解析后将保存为「导入的课表」，与你自己的教务课表分开管理。',
+                  widget.coupleMode
+                      ? '粘贴 TA 发来的课表分享口令，导入后会作为「情侣课表」叠加在你的周视图里；'
+                            '只保存在本机，不会上传。课表更新需要 TA 重新发一次口令。'
+                      : '粘贴课表分享文案或 32 位口令（兼容 WakeUp 格式），解析后将保存为「导入的课表」，与你自己的教务课表分开管理。',
                   style: TextStyle(
                     fontSize: 13,
                     color: palette.hint,
@@ -309,22 +329,40 @@ class _TimetableImportPageState extends State<TimetableImportPage> {
                             ),
                           ),
                           const SizedBox(height: 8),
-                          SwitchListTile.adaptive(
-                            key: const Key('tt_import_set_primary'),
-                            contentPadding: EdgeInsets.zero,
-                            title: const Text('同时设为主课表'),
-                            subtitle: Text(
-                              '主课表将用于首页卡片、桌面小组件与上课提醒',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: palette.hint,
+                          if (widget.coupleMode)
+                            SwitchListTile.adaptive(
+                              key: const Key('tt_import_align_by_date'),
+                              contentPadding: EdgeInsets.zero,
+                              title: const Text('按日期对齐周次'),
+                              subtitle: Text(
+                                '两边开学日期不同也能对上；同一学校时保持开启即可',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: palette.hint,
+                                ),
                               ),
+                              value: _alignByDate,
+                              onChanged: _saving
+                                  ? null
+                                  : (v) => setState(() => _alignByDate = v),
+                            )
+                          else
+                            SwitchListTile.adaptive(
+                              key: const Key('tt_import_set_primary'),
+                              contentPadding: EdgeInsets.zero,
+                              title: const Text('同时设为主课表'),
+                              subtitle: Text(
+                                '主课表将用于首页卡片、桌面小组件与上课提醒',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: palette.hint,
+                                ),
+                              ),
+                              value: _setAsPrimary,
+                              onChanged: _saving
+                                  ? null
+                                  : (v) => setState(() => _setAsPrimary = v),
                             ),
-                            value: _setAsPrimary,
-                            onChanged: _saving
-                                ? null
-                                : (v) => setState(() => _setAsPrimary = v),
-                          ),
                           const Divider(height: 16),
                           for (final course in preview.snapshot.courses.take(6))
                             Padding(
@@ -369,7 +407,13 @@ class _TimetableImportPageState extends State<TimetableImportPage> {
                           FilledButton(
                             key: const Key('tt_import_confirm_btn'),
                             onPressed: _saving ? null : _confirmImport,
-                            child: Text(_saving ? '正在导入…' : '导入并查看'),
+                            child: Text(
+                              _saving
+                                  ? '正在导入…'
+                                  : widget.coupleMode
+                                  ? '保存为情侣课表'
+                                  : '导入并查看',
+                            ),
                           ),
                         ],
                       ),

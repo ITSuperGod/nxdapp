@@ -198,6 +198,9 @@ class SchedulesIndex {
     this.currentTermCode = '',
     this.schedules = const [],
     this.checkedEmptyTerms = const [],
+    this.coupleScheduleId = '',
+    this.coupleOverlayEnabled = true,
+    this.coupleAlignByDate = true,
   });
 
   static const int schemaVersion = 1;
@@ -214,6 +217,17 @@ class SchedulesIndex {
   /// 已探测过且无课的往年学期代码，避免重复无效探测。
   final List<String> checkedEmptyTerms;
 
+  /// 情侣课表：通过 WakeUp 口令导入的 TA 的课表 id；空串表示还没连接。
+  ///
+  /// 仍属于 [TimetableSourceKind.wakeupImport]，靠这个 id 与普通导入课表区分。
+  final String coupleScheduleId;
+
+  /// 是否在周视图和首页日历里叠加显示 TA 的课。
+  final bool coupleOverlayEnabled;
+
+  /// 叠加 TA 的课时按日期对齐周次（双方开学日不同也能对上）；关闭则按周次编号。
+  final bool coupleAlignByDate;
+
   ScheduleMetadata? byId(String id) {
     for (final s in schedules) {
       if (s.id == id) return s;
@@ -226,11 +240,20 @@ class SchedulesIndex {
     String? currentTermCode,
     List<ScheduleMetadata>? schedules,
     List<String>? checkedEmptyTerms,
+    String? coupleScheduleId,
+    bool clearCouple = false,
+    bool? coupleOverlayEnabled,
+    bool? coupleAlignByDate,
   }) => SchedulesIndex(
     primaryScheduleId: primaryScheduleId ?? this.primaryScheduleId,
     currentTermCode: currentTermCode ?? this.currentTermCode,
     schedules: schedules ?? this.schedules,
     checkedEmptyTerms: checkedEmptyTerms ?? this.checkedEmptyTerms,
+    coupleScheduleId: clearCouple
+        ? ''
+        : (coupleScheduleId ?? this.coupleScheduleId),
+    coupleOverlayEnabled: coupleOverlayEnabled ?? this.coupleOverlayEnabled,
+    coupleAlignByDate: coupleAlignByDate ?? this.coupleAlignByDate,
   );
 
   Map<String, dynamic> toJson() => {
@@ -239,6 +262,9 @@ class SchedulesIndex {
     if (currentTermCode.isNotEmpty) 'currentTermCode': currentTermCode,
     'schedules': [for (final s in schedules) s.toJson()],
     if (checkedEmptyTerms.isNotEmpty) 'checkedEmptyTerms': checkedEmptyTerms,
+    if (coupleScheduleId.isNotEmpty) 'coupleScheduleId': coupleScheduleId,
+    if (!coupleOverlayEnabled) 'coupleOverlayEnabled': false,
+    if (!coupleAlignByDate) 'coupleAlignByDate': false,
   };
 
   factory SchedulesIndex.fromJson(Map<String, dynamic> json) {
@@ -265,11 +291,16 @@ class SchedulesIndex {
         for (final item in emptyRaw)
           if (item is String && item.trim().isNotEmpty) item.trim(),
     ];
+    final coupleRaw = json['coupleScheduleId']?.toString().trim() ?? '';
+    final couple = parsed.any((s) => s.id == coupleRaw) ? coupleRaw : '';
     return SchedulesIndex(
       primaryScheduleId: primary,
       currentTermCode: json['currentTermCode']?.toString().trim() ?? '',
       schedules: List.unmodifiable(parsed),
       checkedEmptyTerms: List.unmodifiable(emptyTerms),
+      coupleScheduleId: couple,
+      coupleOverlayEnabled: json['coupleOverlayEnabled'] != false,
+      coupleAlignByDate: json['coupleAlignByDate'] != false,
     );
   }
 }
