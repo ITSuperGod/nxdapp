@@ -479,7 +479,7 @@ void main() {
       expect(() => registry.byId.clear(), throwsUnsupportedError);
     });
 
-    test('实际工具箱保持五张卡片及九个宫格入口', () {
+    test('实际工具箱保持五张卡片及十个宫格入口', () {
       expect(appRegistry.studyApps.map((app) => app.id), [
         'student-info',
         'academic',
@@ -487,7 +487,7 @@ void main() {
         'innovation-credit',
         'labor-score',
       ]);
-      expect(appRegistry.homeGridApps, hasLength(9));
+      expect(appRegistry.homeGridApps, hasLength(10));
       expect(appRegistry.byId.containsKey('student-info'), isFalse);
       expect(appRegistry.byId.containsKey('academic'), isFalse);
       for (final id in ['scores', 'innovation-credit', 'labor-score']) {

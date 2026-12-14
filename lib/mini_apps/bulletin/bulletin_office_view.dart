@@ -30,6 +30,7 @@ class BulletinOfficeView extends StatefulWidget {
 class _BulletinOfficeViewState extends State<BulletinOfficeView> {
   int _sheet = 0;
   int _searchRevision = 0;
+  bool _sheetSearchSuppressed = false;
   BulletinLiveSearch<BulletinXlsMatches>? _search;
 
   @override
@@ -52,7 +53,10 @@ class _BulletinOfficeViewState extends State<BulletinOfficeView> {
     }
   }
 
-  void _updateSearch() => setState(() => _searchRevision++);
+  void _updateSearch() => setState(() {
+    _searchRevision++;
+    _sheetSearchSuppressed = false;
+  });
 
   @override
   void dispose() {
@@ -67,9 +71,10 @@ class _BulletinOfficeViewState extends State<BulletinOfficeView> {
     final first = document.sections.firstOrNull;
     final search = _search;
     final result = search?.result;
-    final match = result == null || result.matches.isEmpty
+    final rawMatch = result == null || result.matches.isEmpty
         ? null
         : result.matches[search!.selectedIndex];
+    final match = _sheetSearchSuppressed ? null : rawMatch;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -156,15 +161,27 @@ class _BulletinOfficeViewState extends State<BulletinOfficeView> {
                         ],
                       );
                       if (index == null || !mounted) return;
-                      if (match == null) {
-                        setState(() => _sheet = index);
+                      final search = _search;
+                      final matches = search?.result?.matches ?? const [];
+                      if (search == null || matches.isEmpty) {
+                        setState(() {
+                          _sheet = index;
+                          _sheetSearchSuppressed = false;
+                        });
+                        return;
+                      }
+                      final firstHit = matches.indexWhere(
+                        (hit) => hit.sheet == index,
+                      );
+                      if (firstHit < 0) {
+                        // 该工作表在当前搜索结果里没有命中，退回普通工作表视图。
+                        setState(() {
+                          _sheet = index;
+                          _sheetSearchSuppressed = true;
+                        });
                       } else {
-                        final search = _search!;
-                        search.jumpTo(
-                          search.result!.matches.indexWhere(
-                            (hit) => hit.sheet == index,
-                          ),
-                        );
+                        setState(() => _sheetSearchSuppressed = false);
+                        search.jumpTo(firstHit);
                       }
                     },
               child: Padding(

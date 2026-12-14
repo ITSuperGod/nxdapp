@@ -359,11 +359,18 @@ class _MiuixDialogPageState<T> extends State<_MiuixDialogPage<T>> {
 
   /// 先播放 Miuix 的退出动画，动画结束后再关闭路由。
   void _close(T? result) {
-    if (!_show) return;
+    if (!mounted || !_show) return;
     setState(() {
       _show = false;
       _result = result;
     });
+  }
+
+  @override
+  void dispose() {
+    // 内容里异步获得的控制器可能在路由销毁后继续调用 close，必须断开回调。
+    _controller._onClose = null;
+    super.dispose();
   }
 
   @override
@@ -696,7 +703,7 @@ class _MiuixOptionMenuPageState<T> extends State<_MiuixOptionMenuPage<T>> {
   T? _result;
 
   void _close([T? result]) {
-    if (!_show) return;
+    if (!mounted || !_show) return;
     setState(() {
       _show = false;
       _result = result;

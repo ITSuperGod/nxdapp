@@ -8,6 +8,7 @@ import '../../../core/auth/mfa_device.dart';
 import '../../../core/auth/nuist_login.dart';
 import '../../../core/auth/portal_credentials.dart';
 import '../../../core/auth/portal_exceptions.dart';
+import '../../../core/auth/portal_http.dart';
 import '../../../core/auth/portal_session.dart';
 import '../../../core/auth/portal_sms.dart';
 import '../../../core/colors.dart';
@@ -40,10 +41,15 @@ class _PortalBindPageState extends State<PortalBindPage> {
   final _captcha = TextEditingController();
 
   NuistLogin? _login;
+  PortalHttp? _http;
   Uint8List? _captchaImage;
   bool _opening = true;
   bool _submitting = false;
+  bool _captchaLoading = false;
   String? _error;
+
+  /// 当前绑定会话的代次；重建页面会话或销毁时自增，让在途结果作废。
+  int _generation = 0;
 
   @override
   void initState() {
@@ -53,10 +59,18 @@ class _PortalBindPageState extends State<PortalBindPage> {
 
   @override
   void dispose() {
+    _generation++;
+    _closeHttpClient();
     _studentId.dispose();
     _password.dispose();
     _captcha.dispose();
     super.dispose();
+  }
+
+  void _closeHttpClient() {
+    final http = _http;
+    _http = null;
+    http?.dio.close(force: true);
   }
 
   /// 新建独立会话、打开登录页并取一张验证码。
@@ -64,6 +78,10 @@ class _PortalBindPageState extends State<PortalBindPage> {
   /// 绑定必须用全新的 Cookie 会话：既不能复用已登录状态（否则验证不出正在
   /// 输入的账号密码），也不能把绑定的中间态写进正在使用的会话。
   Future<void> _restart({String? notice}) async {
+    final generation = ++_generation;
+    _captchaLoading = false;
+    _closeHttpClient();
+    if (!mounted) return;
     setState(() {
       _opening = true;
       _error = notice;
@@ -71,17 +89,25 @@ class _PortalBindPageState extends State<PortalBindPage> {
       _login = null;
       _captcha.clear();
     });
+    PortalHttp? creating;
     try {
       final http = await _log.operation(
         'binding.client',
         () => CasSession.instance.createBindingClient(),
         fields: const {'stage': 'binding.client'},
       );
-      final login = NuistLogin(
-        http: http,
-        deviceFingerprint: await MfaDevice.fingerprint(),
-      );
+      creating = http;
+      if (!mounted || generation != _generation) {
+        http.dio.close(force: true);
+        return;
+      }
+      creating = null;
+      _http = http;
+      final fingerprint = await MfaDevice.fingerprint();
+      if (!mounted || generation != _generation) return;
+      final login = NuistLogin(http: http, deviceFingerprint: fingerprint);
       final landing = await login.open(_service, followServiceRedirects: false);
+      if (!mounted || generation != _generation) return;
       // 独立会话里不该有 CASTGC；真出现说明客户端被意外复用，重新来一次。
       if (landing != null) {
         throw const PortalLoginError(
@@ -91,20 +117,23 @@ class _PortalBindPageState extends State<PortalBindPage> {
         );
       }
       final image = await login.fetchCaptcha();
-      if (!mounted) return;
+      if (!mounted || generation != _generation) return;
       setState(() {
         _login = login;
         _captchaImage = image;
         _opening = false;
       });
     } catch (error, stackTrace) {
+      final pending = creating;
+      if (pending != null) pending.dio.close(force: true);
+      if (!mounted || generation != _generation) return;
+      _closeHttpClient();
       _log.warning(
         'binding.open_failed',
         error: error,
         stackTrace: stackTrace,
         fields: const {'stage': 'binding.open'},
       );
-      if (!mounted) return;
       setState(() {
         _opening = false;
         _error = _messageFor(error, '登录页加载失败，请重试');
@@ -118,22 +147,27 @@ class _PortalBindPageState extends State<PortalBindPage> {
       await _restart(notice: notice);
       return;
     }
+    if (_captchaLoading) return;
+    _captchaLoading = true;
+    final generation = _generation;
     try {
       final image = await login.fetchCaptcha();
-      if (!mounted) return;
+      if (!mounted || generation != _generation) return;
       setState(() {
         _captchaImage = image;
         _error = notice;
       });
     } catch (error, stackTrace) {
+      if (!mounted || generation != _generation) return;
       _log.warning(
         'binding.captcha_failed',
         error: error,
         stackTrace: stackTrace,
         fields: const {'stage': 'binding.captcha'},
       );
-      if (!mounted) return;
       setState(() => _error = _messageFor(error, '验证码加载失败，请重试'));
+    } finally {
+      if (generation == _generation) _captchaLoading = false;
     }
   }
 
@@ -162,6 +196,7 @@ class _PortalBindPageState extends State<PortalBindPage> {
       await _restart(notice: '登录页尚未就绪，请重新输入');
       return;
     }
+    final generation = _generation;
     final credentials = PortalCredentials(
       studentId: studentId,
       password: password,
@@ -177,7 +212,7 @@ class _PortalBindPageState extends State<PortalBindPage> {
         () => _submitWithReauth(login, credentials, code),
         fields: const {'stage': 'binding.submit', 'secret_context': true},
       );
-      if (!mounted) return;
+      if (!mounted || generation != _generation) return;
       if (landing.isEmpty) {
         throw const PortalLoginError(
           '登录未完成，请重试',
@@ -190,7 +225,7 @@ class _PortalBindPageState extends State<PortalBindPage> {
         () => PortalBindingActions.instance.bind(credentials),
         fields: const {'stage': 'binding.save', 'secret_context': true},
       );
-      if (!mounted) return;
+      if (!mounted || generation != _generation) return;
       final timetable = TimetableController.instance;
       final synced = timetable.syncStatus == TimetableSyncStatus.success;
       setState(() => _submitting = false);
@@ -205,59 +240,61 @@ class _PortalBindPageState extends State<PortalBindPage> {
         confirmLabel: '完成',
         dismissible: false,
       );
-      if (mounted) AppNavigation.pop(context, true);
+      if (mounted && generation == _generation) {
+        AppNavigation.pop(context, true);
+      }
     } on PortalCaptchaError catch (error) {
+      if (!mounted || generation != _generation) return;
       // 失败页已经下发了新的 execution 和盐，换一张图就能继续。
       _log.info(
         'binding.captcha_rejected',
         fields: const {'stage': 'binding.submit'},
       );
-      if (!mounted) return;
       setState(() {
         _submitting = false;
         _error = error.message;
       });
       await _refreshCaptcha(notice: error.message);
     } on PortalCredentialError catch (error) {
+      if (!mounted || generation != _generation) return;
       _log.warning(
         'binding.credentials_rejected',
         fields: const {'stage': 'binding.submit'},
       );
-      if (!mounted) return;
       setState(() {
         _submitting = false;
         _error = error.message;
       });
     } on PortalNetworkError catch (error) {
+      if (!mounted || generation != _generation) return;
       _log.warning(
         'binding.network_failed',
         fields: const {'stage': 'binding.submit'},
       );
-      if (!mounted) return;
       setState(() {
         _submitting = false;
         _error = error.message;
       });
     } on PortalLoginError catch (error, stackTrace) {
+      if (!mounted || generation != _generation) return;
       _log.warning(
         'binding.login_failed',
         error: error,
         stackTrace: stackTrace,
         fields: const {'stage': 'binding.submit'},
       );
-      if (!mounted) return;
       setState(() {
         _submitting = false;
         _error = error.message;
       });
     } catch (error, stackTrace) {
+      if (!mounted || generation != _generation) return;
       _log.warning(
         'binding.submit_failed',
         error: error,
         stackTrace: stackTrace,
         fields: const {'stage': 'binding.submit'},
       );
-      if (!mounted) return;
       setState(() {
         _submitting = false;
         _error = '登录失败，请稍后重试';

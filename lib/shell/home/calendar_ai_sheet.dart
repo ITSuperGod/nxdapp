@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../core/colors.dart';
+import '../../core/logging/app_log.dart';
 import '../../core/ui/app_bottom_sheet.dart';
 import '../../mini_apps/calendar/calendar_ai.dart';
 import '../../mini_apps/calendar/calendar_controller.dart';
@@ -34,6 +35,7 @@ class _AiSheet extends StatefulWidget {
 }
 
 class _AiSheetState extends State<_AiSheet> {
+  static final _log = AppLog.logger('shell.home.calendar_ai');
   final TextEditingController _text = TextEditingController();
   final List<CalendarAiDraft> _drafts = [];
   StreamSubscription<CalendarSpeechEvent>? _voiceSubscription;
@@ -154,8 +156,21 @@ class _AiSheetState extends State<_AiSheet> {
       _busy = true;
       _message = '';
     });
+    var savedCount = 0;
     try {
-      for (final draft in _drafts) {
+      // 先校验全部草稿，避免前几条已保存后才发现后续格式错误。
+      final prepared =
+          <
+            ({
+              String title,
+              DateTime start,
+              DateTime end,
+              bool allDay,
+              String location,
+              int? reminder,
+            })
+          >[];
+      for (final draft in List<CalendarAiDraft>.of(_drafts)) {
         final range = CalendarController.draftRange(draft);
         final reminderText = draft.reminder.trim();
         final reminder = reminderText.isEmpty
@@ -165,24 +180,54 @@ class _AiSheetState extends State<_AiSheet> {
             (reminder == null || reminder < 0 || reminder > 10080)) {
           throw const FormatException('提醒分钟需在 0～10080 之间');
         }
-        await widget.controller.saveEvent(
+        prepared.add((
           title: draft.title,
           start: range.start,
           end: range.end,
           allDay: range.allDay,
           location: draft.location,
-          reminderMinutes: reminder,
+          reminder: reminder,
+        ));
+      }
+      for (final item in prepared) {
+        await widget.controller.saveEvent(
+          title: item.title,
+          start: item.start,
+          end: item.end,
+          allDay: item.allDay,
+          location: item.location,
+          reminderMinutes: item.reminder,
           source: CalendarEventSource.llm,
         );
+        savedCount++;
+        // 已保存的草稿立即移除，后续失败重试时不会重复创建。
+        if (mounted) {
+          setState(() {
+            if (_drafts.isNotEmpty) _drafts.removeAt(0);
+          });
+        }
       }
       if (mounted) {
-        ScaffoldMessenger.maybeOf(
-          context,
-        )?.showSnackBar(SnackBar(content: Text('已添加 ${_drafts.length} 条日程')));
+        ScaffoldMessenger.maybeOf(context)
+            ?.showSnackBar(SnackBar(content: Text('已添加 $savedCount 条日程')));
         Navigator.of(context).pop();
       }
     } on FormatException catch (error) {
       if (mounted) setState(() => _message = '保存失败：${error.message}');
+    } catch (error, stackTrace) {
+      _log.warning(
+        'save_failed',
+        error: error,
+        stackTrace: stackTrace,
+        fields: {'saved_count': savedCount, 'pending_count': _drafts.length},
+      );
+      if (mounted) {
+        setState(() {
+          _message = savedCount > 0
+              ? '已保存 $savedCount 条，其余保存失败，请重试'
+              : '保存失败，请稍后重试';
+        });
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -249,7 +294,7 @@ class _AiSheetState extends State<_AiSheet> {
                       ),
                       child: Icon(
                         Icons.mic,
-                        color: _listening ? Colors.white : palette.accent,
+                        color: _listening ? palette.surface : palette.accent,
                       ),
                     ),
                   ),

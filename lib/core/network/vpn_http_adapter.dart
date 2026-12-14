@@ -451,8 +451,8 @@ class VpnHttpClientAdapter implements HttpClientAdapter {
           throw const SocketException('VPN 连接已取消');
         }
         return secure;
-      } catch (error) {
-        log.write('tls.failed', error: error);
+      } catch (error, stackTrace) {
+        log.write('tls.failed', error: error, stackTrace: stackTrace);
         raw.destroy();
         rethrow;
       }
@@ -571,11 +571,12 @@ class VpnHttpClientAdapter implements HttpClientAdapter {
         );
       }
       return response;
-    } catch (error) {
+    } catch (error, stackTrace) {
       if (log?.managedByInterceptor == false) {
         log?.fail(
           error,
           status: error is DioException ? error.response?.statusCode : null,
+          stackTrace: stackTrace,
         );
       }
       final failure = error is DioException

@@ -175,7 +175,7 @@ List<GoRoute> _detailRoutes({
       pageBuilder: (context, state) {
         final id = state.pathParameters['appId']!;
         final manifest = registry.byId[id];
-        if (manifest == null) {
+        if (manifest == null || !manifest.hasEntry) {
           return page(state, _MiniAppNotFoundPage(appId: id));
         }
         final launchExtra = state.extra;
@@ -196,7 +196,7 @@ List<GoRoute> _detailRoutes({
                     : null,
                 focusEvent: launchExtra is ScheduleEvent ? launchExtra : null,
               )
-            : manifest.entry!(context);
+            : manifest.entry?.call(context) ?? _MiniAppNotFoundPage(appId: id);
         return AppPage<void>(
           key: state.pageKey,
           navigation: navigation,

@@ -7,6 +7,7 @@ import '../../core/ui/app_bottom_sheet.dart';
 import '../../core/ui/miuix_dialog.dart';
 import 'timetable_controller.dart';
 import 'timetable_import_page.dart';
+import 'timetable_models.dart';
 import 'timetable_multi_models.dart';
 import 'timetable_partner_login_page.dart';
 import 'timetable_theme.dart';
@@ -110,12 +111,26 @@ class _CoupleScheduleSheetState extends State<_CoupleScheduleSheet> {
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _busy = true);
     final nav = Navigator.of(context);
-    await widget.controller.unlinkCouplePartner();
-    if (!mounted) return;
-    nav.pop();
-    messenger.showSnackBar(
-      AppSnackBar(tone: AppSnackBarTone.info, content: const Text('已解除情侣课表')),
-    );
+    var closed = false;
+    try {
+      await widget.controller.unlinkCouplePartner();
+      if (!mounted) return;
+      closed = true;
+      nav.pop();
+      messenger.showSnackBar(
+        AppSnackBar(tone: AppSnackBarTone.info, content: const Text('已解除情侣课表')),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      messenger.showSnackBar(
+        AppSnackBar(
+          tone: AppSnackBarTone.warning,
+          content: const Text('解除失败，请稍后重试'),
+        ),
+      );
+    } finally {
+      if (!closed && mounted) setState(() => _busy = false);
+    }
   }
 
   @override
@@ -162,7 +177,7 @@ class _CoupleScheduleSheetState extends State<_CoupleScheduleSheet> {
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
       child: Row(
         children: [
-          const Icon(Icons.favorite, size: 16, color: Color(0xFFE8558A)),
+          const Icon(Icons.favorite, size: 16, color: Color(kCoupleAccentArgb)),
           const SizedBox(width: 6),
           Expanded(
             child: Text(
@@ -243,10 +258,10 @@ class _CoupleScheduleSheetState extends State<_CoupleScheduleSheet> {
         Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            color: const Color(0xFFE8558A).withValues(alpha: 0.07),
+            color: const Color(kCoupleAccentArgb).withValues(alpha: 0.07),
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
-              color: const Color(0xFFE8558A).withValues(alpha: 0.28),
+              color: const Color(kCoupleAccentArgb).withValues(alpha: 0.28),
             ),
           ),
           child: Column(

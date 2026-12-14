@@ -971,7 +971,7 @@ void main() {
       if (tmp.existsSync()) tmp.deleteSync(recursive: true);
     });
 
-    test('setViewingWeek / goToCurrentWeek / jumpToCurrentWeek 仅通知周次监听', () {
+    test('setViewingWeek / goToCurrentWeek 仅通知周次监听', () {
       c.debugSetSnapshot(_snap(DateTime(2026, 8, 31), withCourse: true));
       expect(c.currentWeek, 7);
       expect(c.viewingWeek, 7);
@@ -1011,12 +1011,12 @@ void main() {
       expect(controllerCalls, 0);
 
       c.goToCurrentWeek();
-      c.jumpToCurrentWeek();
+      c.goToCurrentWeek();
       expect(weekValues, [10, 20, 1, 7]);
       expect(controllerCalls, 0);
 
       c.setViewingWeek(12);
-      c.jumpToCurrentWeek();
+      c.goToCurrentWeek();
       expect(c.viewingWeek, 7);
       expect(c.isViewingCurrentWeek, isTrue);
       expect(weekValues, [10, 20, 1, 7, 12, 7]);

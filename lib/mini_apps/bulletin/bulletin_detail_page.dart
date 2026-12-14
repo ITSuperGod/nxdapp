@@ -183,7 +183,17 @@ class _BulletinDetailPageState extends State<BulletinDetailPage> {
       return;
     }
     if (!mounted) return;
-    await controller.loadRequest(Uri.parse(widget.bulletin.url));
+    try {
+      await controller.loadRequest(Uri.parse(widget.bulletin.url));
+    } catch (error, stackTrace) {
+      _log.warning(
+        'webview.load_failed',
+        fields: {'stage': 'webview.load', 'outcome': 'failure'},
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (mounted) setState(() => _failed = true);
+    }
   }
 
   Future<void> _retryWebView() async {

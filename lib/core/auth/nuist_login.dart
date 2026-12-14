@@ -212,11 +212,13 @@ class NuistLogin {
           'details': {'status_code': response.statusCode},
         },
       );
-    } catch (error) {
+    } catch (error, stackTrace) {
       _trustedDevice = false;
       portalLog(
         'authentication.device_fingerprint',
         fields: const {'outcome': 'failed'},
+        error: error,
+        stackTrace: stackTrace,
       );
     }
   }
@@ -252,10 +254,12 @@ class NuistLogin {
     try {
       final body = jsonDecode('${response.data}');
       return body is Map && body['isNeed'] == true;
-    } catch (error) {
+    } catch (error, stackTrace) {
       portalLog(
         'authentication.captcha_probe_invalid',
         fields: {'status_code': response.statusCode},
+        error: error,
+        stackTrace: stackTrace,
       );
       return true;
     }
@@ -714,10 +718,13 @@ class NuistLogin {
         cipher.processBlock(padded, offset, encrypted, offset);
       }
       return base64.encode(encrypted);
-    } catch (error) {
+    } catch (error, stackTrace) {
       portalLog(
         'authentication.password_encrypt_failed',
-        fields: {'outcome': 'plaintext_fallback'},
+        fields: const {'outcome': 'plaintext_fallback'},
+        error: error,
+        stackTrace: stackTrace,
+        secretContext: true,
       );
       return password;
     }

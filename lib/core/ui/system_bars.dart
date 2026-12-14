@@ -33,9 +33,14 @@ abstract final class AppSystemBars {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
     try {
       _androidSdk = await _channel.invokeMethod<int>('androidSdk');
-    } catch (error) {
+    } catch (error, stackTrace) {
       // widget 测试没有平台通道，退化成按支持全面屏处理。
-      _log.warning('sdk.unavailable', errorKind: AppLog.errorKindFor(error));
+      _log.warning(
+        'sdk.unavailable',
+        error: error,
+        stackTrace: stackTrace,
+        errorKind: AppLog.errorKindFor(error),
+      );
     }
     await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   }

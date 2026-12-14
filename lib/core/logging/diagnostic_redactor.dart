@@ -7,7 +7,7 @@ class DiagnosticRedactor {
   static const secret = '[REDACTED_SECRET]';
   static const personal = '[REDACTED_PERSONAL]';
   static final _secretKey = RegExp(
-    r'^(?:authorization|proxyauthorization|cookie|setcookie|castgc|jsessionid|enssessionid|password|passwd|pwd|pin|ticket|token|accesstoken|refreshtoken|idtoken|synjonesauth|secret|clientsecret|privatekey|privatekeypem|privatekeypkcs8pem|publickeycredential|signature|assertion|attestationobject|authenticatordata|clientdatajson|credentialid|credential|passkey|rawid|anonbiometricsd|execution|csrf|xsrf|ssaid|deviceid|androidid|xclientid|xdeviceid|xclientdeviceid)$',
+    r'^(?:authorization|proxyauthorization|cookie|setcookie|castgc|jsessionid|enssessionid|password|passwd|pwd|pin|ticket|token|accesstoken|refreshtoken|idtoken|synjonesauth|secret|clientsecret|privatekey|privatekeypem|privatekeypkcs8pem|publickeycredential|signature|assertion|attestationobject|authenticatordata|clientdatajson|credentialid|credential|passkey|rawid|anonbiometricsd|execution|csrf|xsrf|ssaid|deviceid|devicefingerprint|multifactorbrowserfingerprint|androidid|xclientid|xdeviceid|xclientdeviceid|bfp)$',
     caseSensitive: false,
   );
   static final _personalKey = RegExp(

@@ -48,6 +48,9 @@ class BroadcastController extends ChangeNotifier {
   /// 在线音色的播放代次：停止或重新播报时自增，让在飞的结果作废。
   int _onlineToken = 0;
 
+  /// 播报准备代次：停止或重新开始时自增，让在途的 start 在下一个 await 后退出。
+  int _runToken = 0;
+
   /// 当前是否由在线音色播放；此时忽略本机 TTS 的迟到事件。
   bool _usingOnline = false;
 
@@ -62,40 +65,67 @@ class BroadcastController extends ChangeNotifier {
     if (_busy) {
       return const BroadcastStartOutcome(started: false);
     }
-    if (_phase == BroadcastPhase.speaking) {
-      await BroadcastTts.instance.stop();
-      await BroadcastSpeechPlayer.instance.stop();
-      _onlineToken++;
-    }
-    // 音乐与语音不能同时占用音频通道，播报优先。
-    if (BroadcastMusicController.instance.phase != BroadcastMusicPhase.idle) {
-      await BroadcastMusicController.instance.stop();
-    }
     _busy = true;
-    _plan = null;
-    _musicPick = null;
-    _weatherUnavailable = false;
-    _usingOnline = false;
-    _phase = BroadcastPhase.preparing;
-    notifyListeners();
+    final token = ++_runToken;
     try {
+      if (_phase == BroadcastPhase.speaking) {
+        // 先作废旧播放，再等待原生停止，避免旧播放的完成回调结束新一轮。
+        _musicPick = null;
+        _onlineToken++;
+        await BroadcastTts.instance.stop();
+        if (token != _runToken) {
+          return const BroadcastStartOutcome(started: false);
+        }
+        await BroadcastSpeechPlayer.instance.stop();
+        if (token != _runToken) {
+          return const BroadcastStartOutcome(started: false);
+        }
+      }
+      // 音乐与语音不能同时占用音频通道，播报优先。
+      if (BroadcastMusicController.instance.phase != BroadcastMusicPhase.idle) {
+        await BroadcastMusicController.instance.stop();
+        if (token != _runToken) {
+          return const BroadcastStartOutcome(started: false);
+        }
+      }
+      _plan = null;
+      _musicPick = null;
+      _weatherUnavailable = false;
+      _usingOnline = false;
+      _phase = BroadcastPhase.preparing;
+      notifyListeners();
       final settings = BroadcastSettingsController.instance;
       await settings.load();
+      if (token != _runToken) {
+        return const BroadcastStartOutcome(started: false);
+      }
       final value = settings.value;
       // 在线音色由服务端合成，不依赖本机是否装了中文语音包。
       final online = BroadcastVoice.isOnlineId(value.voiceId);
       if (!online && !await BroadcastTts.instance.available()) {
+        if (token != _runToken) {
+          return const BroadcastStartOutcome(started: false);
+        }
         return const BroadcastStartOutcome(
           started: false,
           message: '当前设备暂不支持语音播报',
         );
+      }
+      if (token != _runToken) {
+        return const BroadcastStartOutcome(started: false);
       }
       final now = DateTime.now();
 
       final calendar = CalendarController.instance;
       final timetable = TimetableController.instance;
       await calendar.ensureStarted();
+      if (token != _runToken) {
+        return const BroadcastStartOutcome(started: false);
+      }
       await timetable.ensureStarted();
+      if (token != _runToken) {
+        return const BroadcastStartOutcome(started: false);
+      }
 
       final today = DateTime(now.year, now.month, now.day);
       final items = timetable.todayCourses(now: now);
@@ -126,7 +156,13 @@ class BroadcastController extends ChangeNotifier {
         // 情侣课表是可选项：没连接或读取失败时只是少一段，不影响其余播报。
         try {
           await timetable.refreshCouplePartnerStatus();
+          if (token != _runToken) {
+            return const BroadcastStartOutcome(started: false);
+          }
           await timetable.ensureCoupleLoaded();
+          if (token != _runToken) {
+            return const BroadcastStartOutcome(started: false);
+          }
           final couple = timetable.coupleController;
           if (couple != null) {
             final mine = <String>{
@@ -156,12 +192,17 @@ class BroadcastController extends ChangeNotifier {
             }
           }
         } catch (error, stackTrace) {
-          _log.warning(
-            'couple_courses_failed',
-            error: error,
-            stackTrace: stackTrace,
-          );
+          if (token == _runToken) {
+            _log.warning(
+              'couple_courses_failed',
+              error: error,
+              stackTrace: stackTrace,
+            );
+          }
         }
+      }
+      if (token != _runToken) {
+        return const BroadcastStartOutcome(started: false);
       }
       final exams = <BroadcastExamInfo>[
         for (final event in timetable.scheduleEventsOn(today))
@@ -185,6 +226,9 @@ class BroadcastController extends ChangeNotifier {
           _weatherUnavailable = true;
           _log.debug('weather_skipped', fields: {'reason': error.message});
         }
+        if (token != _runToken) {
+          return const BroadcastStartOutcome(started: false);
+        }
       }
 
       // 音乐解析要多打两次上游，失败不影响其它段落。
@@ -194,6 +238,9 @@ class BroadcastController extends ChangeNotifier {
         final musicTrack = await BroadcastMusicController.instance.resolve(
           query,
         );
+        if (token != _runToken) {
+          return const BroadcastStartOutcome(started: false);
+        }
         if (musicTrack != null) {
           music = BroadcastMusicPick(
             query: query,
@@ -231,68 +278,110 @@ class BroadcastController extends ChangeNotifier {
             voice: value.voiceId,
             rate: value.speechRate,
           );
-          _startSpeaking();
+          if (token != _runToken) {
+            return const BroadcastStartOutcome(started: false);
+          }
           _usingOnline = true;
+          _startSpeaking();
           unawaited(_playOnline(bytes, ++_onlineToken));
         } on BroadcastVoiceException catch (error) {
+          if (token != _runToken) {
+            return const BroadcastStartOutcome(started: false);
+          }
           _log.warning(
             'online_voice_failed',
             fields: {'reason': error.message},
           );
           // 在线音色挂了不能连累播报本身：回落到系统语音，并如实提示。
-          final fallback = await _speakWithSystem(plan.spokenText, value);
+          final fallback = await _speakWithSystem(
+            plan.spokenText,
+            value,
+            token,
+          );
+          if (token != _runToken) {
+            return const BroadcastStartOutcome(started: false);
+          }
           if (fallback != null) {
             return BroadcastStartOutcome(started: false, message: fallback);
           }
           notice = '在线音色不可用，已改用系统语音';
         }
       } else {
-        final failed = await _speakWithSystem(plan.spokenText, value);
+        final failed = await _speakWithSystem(plan.spokenText, value, token);
+        if (token != _runToken) {
+          return const BroadcastStartOutcome(started: false);
+        }
         if (failed != null) {
           return BroadcastStartOutcome(started: false, message: failed);
         }
       }
-      _startSpeaking();
       return BroadcastStartOutcome(started: true, message: notice);
     } catch (error, stackTrace) {
-      _log.warning('start_failed', error: error, stackTrace: stackTrace);
-      return const BroadcastStartOutcome(
-        started: false,
-        message: '播报准备失败，请稍后重试',
-      );
+      if (token == _runToken) {
+        _log.warning('start_failed', error: error, stackTrace: stackTrace);
+        return const BroadcastStartOutcome(
+          started: false,
+          message: '播报准备失败，请稍后重试',
+        );
+      }
+      return const BroadcastStartOutcome(started: false);
     } finally {
-      _busy = false;
-      if (_phase == BroadcastPhase.preparing) {
-        _phase = BroadcastPhase.idle;
-        notifyListeners();
+      // 已被 stop 或新一轮 start 取代时，不再触碰它们维护的状态与 _busy。
+      if (token == _runToken) {
+        _busy = false;
+        if (_phase == BroadcastPhase.preparing) {
+          _phase = BroadcastPhase.idle;
+          notifyListeners();
+        }
       }
     }
   }
 
   /// 停止当前播报并回到空闲。
   Future<void> stop() async {
-    if (_phase == BroadcastPhase.idle) return;
+    final hadWork = _busy || _phase != BroadcastPhase.idle;
+    _runToken++;
+    _busy = false;
     // 用户主动停止时不再自动续播音乐。
     _musicPick = null;
     _onlineToken++;
     _usingOnline = false;
-    _phase = BroadcastPhase.idle;
-    notifyListeners();
+    if (_phase != BroadcastPhase.idle) {
+      _phase = BroadcastPhase.idle;
+      notifyListeners();
+    }
+    if (!hadWork) return;
     await BroadcastTts.instance.stop();
     await BroadcastSpeechPlayer.instance.stop();
   }
 
   /// 用系统 TTS 播报；成功返回 null，失败返回可直接展示的原因。
-  Future<String?> _speakWithSystem(String text, BroadcastSettings value) async {
+  Future<String?> _speakWithSystem(
+    String text,
+    BroadcastSettings value,
+    int token,
+  ) async {
     try {
       if (!await BroadcastTts.instance.available()) return '当前设备暂不支持语音播报';
+      if (token != _runToken) return null;
       _usingOnline = false;
       _subscribeTts();
+      // 先进入 speaking 并订阅事件，再调用 speak，避免 done/error 事件早于状态切换。
+      _startSpeaking();
       await BroadcastTts.instance.speak(text, rate: value.speechRate);
       return null;
     } on BroadcastTtsException catch (error) {
-      _log.warning('speak_failed', fields: {'reason': error.message});
+      if (token == _runToken) {
+        _log.warning('speak_failed', fields: {'reason': error.message});
+        if (_phase == BroadcastPhase.speaking) _finish();
+      }
       return error.message;
+    } catch (error, stackTrace) {
+      if (token == _runToken) {
+        _log.warning('speak_failed', error: error, stackTrace: stackTrace);
+        if (_phase == BroadcastPhase.speaking) _finish();
+      }
+      return '语音播报启动失败，请稍后重试';
     }
   }
 
@@ -331,8 +420,8 @@ class BroadcastController extends ChangeNotifier {
   }
 
   void _onTtsEvent(BroadcastTtsEvent event) {
-    // 在线音色播放时，本机 TTS 可能还有上一段的迟到事件，忽略。
-    if (_usingOnline) return;
+    // 在线音色播放时，或新一轮仍在准备时，本机 TTS 的迟到事件忽略。
+    if (_usingOnline || _phase != BroadcastPhase.speaking) return;
     switch (event.type) {
       case BroadcastTtsEventType.start:
         if (_phase != BroadcastPhase.speaking) {

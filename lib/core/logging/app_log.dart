@@ -60,6 +60,9 @@ class AppLog {
   static final RegExp _identifierUpperPattern = RegExp(
     r'^[A-Za-z][A-Za-z0-9_.-]{0,95}$',
   );
+  static final RegExp _versionFieldPattern = RegExp(
+    r'^[vV]?\d+(?:\.\d+){1,3}(?:[+-][0-9A-Za-z.-]{1,32})?$',
+  );
   static final RegExp _hostForbiddenCharsPattern = RegExp(r'[\s/@?#]');
   static final RegExp _typeNamePattern = RegExp(
     r'^[A-Za-z_$][A-Za-z0-9_$]{0,79}$',
@@ -401,6 +404,7 @@ class AppLog {
     CampusHosts.labor.toLowerCase(): 'labor',
     CampusHosts.cxcyjy: 'innovation',
     CampusHosts.cxxf: 'innovation',
+    CampusHosts.meeting: 'meeting',
     CampusHosts.vpnController: 'vpn',
     CampusHosts.shuttleApi: 'shuttle',
     Uri.tryParse(kCampusShuttlePageUrl)?.host: 'shuttle',
@@ -1024,11 +1028,6 @@ class AppLog {
     return result;
   }
 
-  static bool _isEnabled(AppLogLevel level) {
-    // 完整诊断始终本地留存，详细模式只控制控制台过程信息。
-    return true;
-  }
-
   static void _write(
     String scope,
     AppLogLevel level,
@@ -1044,7 +1043,7 @@ class AppLog {
     Map<String, DiagnosticBodyFile>? bodyFiles,
     int? reservedSequence,
   }) {
-    if (!_isEnabled(level)) return;
+    // 完整诊断始终本地留存，详细模式只控制控制台过程信息。
     try {
       stackTrace ??= switch (error) {
         DioException() => error.stackTrace,
@@ -1114,69 +1113,66 @@ class AppLog {
         );
         _emitConsole(summary, level, record);
       }
-      const shouldPersist = true;
-      if (shouldPersist) {
-        if (_store == null) {
-          // 启动日志只短暂留存；主界面不等待磁盘维护，仍有明确容量和缺口记录。
-          final size = _diagnosticSize(record, limit: 64 * 1024);
-          if (size >= 64 * 1024) {
-            unawaited(
-              () async {
-                await initialize();
-                final store = _store;
-                if (store == null) {
-                  _startupDropped++;
-                  return;
-                }
-                // 复用已经脱敏的原始记录及 seq，已有证据引用才能精确找到正文。
-                await store.appendRecord(record, background: true);
-              }().catchError(_handleWriteError),
-            );
-            persistence?.complete(false);
-            return;
-          }
-          while (_startupRecords.isNotEmpty &&
-              (_startupRecords.length >= 128 ||
-                  _startupRecordBytes + size > 2 * 1024 * 1024)) {
-            final removed = _startupRecords.removeAt(0);
-            _startupRecordBytes -= _diagnosticSize(removed, limit: 64 * 1024);
-            _startupDropped++;
-          }
-          _startupRecords.add(record);
-          _startupRecordBytes += size;
+      if (_store == null) {
+        // 启动日志只短暂留存；主界面不等待磁盘维护，仍有明确容量和缺口记录。
+        final size = _diagnosticSize(record, limit: 64 * 1024);
+        if (size >= 64 * 1024) {
+          unawaited(
+            () async {
+              await initialize();
+              final store = _store;
+              if (store == null) {
+                _startupDropped++;
+                return;
+              }
+              // 复用已经脱敏的原始记录及 seq，已有证据引用才能精确找到正文。
+              await store.appendRecord(record, background: true);
+            }().catchError(_handleWriteError),
+          );
           persistence?.complete(false);
           return;
         }
-        final immediateFlush =
-            level.index >= AppLogLevel.warning.index ||
-            persistence != null ||
-            bodyFiles != null;
-        unawaited(
-          _store
-                  ?.appendRecord(
-                    record,
-                    background: _hasLargeDiagnostic(record),
-                    bodyFiles: bodyFiles,
-                    immediateFlush: immediateFlush,
-                  )
-                  .then((_) {
-                    storageAvailable.value = true;
-                    persistence?.complete(true);
-                  })
-                  .catchError((Object error, StackTrace stack) {
-                    _handleWriteError(error);
-                    if (bodyFiles != null) {
-                      logger('app.logging').warning(
-                        'attachment.write_failed',
-                        error: error,
-                        stackTrace: stack,
-                      );
-                    }
-                    persistence?.complete(false);
-                  }) ??
-              Future.value(),
-        );
+        while (_startupRecords.isNotEmpty &&
+            (_startupRecords.length >= 128 ||
+                _startupRecordBytes + size > 2 * 1024 * 1024)) {
+          final removed = _startupRecords.removeAt(0);
+          _startupRecordBytes -= _diagnosticSize(removed, limit: 64 * 1024);
+          _startupDropped++;
+        }
+        _startupRecords.add(record);
+        _startupRecordBytes += size;
+        persistence?.complete(false);
+        return;
       }
+      final immediateFlush =
+          level.index >= AppLogLevel.warning.index ||
+          persistence != null ||
+          bodyFiles != null;
+      unawaited(
+        _store
+                ?.appendRecord(
+                  record,
+                  background: _hasLargeDiagnostic(record),
+                  bodyFiles: bodyFiles,
+                  immediateFlush: immediateFlush,
+                )
+                .then((_) {
+                  storageAvailable.value = true;
+                  persistence?.complete(true);
+                })
+                .catchError((Object error, StackTrace stack) {
+                  _handleWriteError(error);
+                  if (bodyFiles != null) {
+                    logger('app.logging').warning(
+                      'attachment.write_failed',
+                      error: error,
+                      stackTrace: stack,
+                    );
+                  }
+                  persistence?.complete(false);
+                }) ??
+            Future.value(),
+      );
     } catch (writeError) {
       if (persistence?.isCompleted == false) persistence!.complete(false);
       _consoleFallback('日志编码失败', writeError);
@@ -1195,7 +1191,8 @@ class AppLog {
   ) {
     final large = _hasLargeDiagnostic(record);
     final consoleRecord = large ? _consoleAttachmentReference(record) : record;
-    if ((!_inFlutterTest || consoleEnabledForTesting) && !kReleaseMode) {
+    // 调用方已校验 Flutter 测试开关与详细模式；这里只区分 release 的 sink。
+    if (!kReleaseMode) {
       developer.log(
         formatConsoleMessage(consoleRecord),
         name: record['scope']! as String,
@@ -1909,6 +1906,7 @@ class AppLog {
     'force_refresh',
     'enabled',
     'has_cache',
+    'has_asset',
     'offline',
     'not_modified',
     'alive',
@@ -2004,6 +2002,16 @@ class AppLog {
       'external',
     },
     'route': {'VPN', '直连', '请求准备'},
+    'source': {
+      'gh-proxy',
+      'ghproxy',
+      'bgithub',
+      'ur1',
+      'gitclone',
+      '清华镜像',
+      'GitHub 直链',
+      '原始地址',
+    },
     'state': {'resumed', 'inactive', 'hidden', 'paused', 'detached'},
     'method': {
       'GET',
@@ -2332,6 +2340,11 @@ class AppLog {
       }
       if (key == 'status_code' && number < 100) return null;
       return number.toInt();
+    }
+    if (const {'current', 'latest', 'tag'}.contains(key)) {
+      return value is String && _versionFieldPattern.hasMatch(value)
+          ? value
+          : null;
     }
     final text = value is Enum
         ? value.name

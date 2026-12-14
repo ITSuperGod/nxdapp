@@ -69,7 +69,7 @@ class AppUpdateApi {
       _log.info(
         'release.fetched',
         fields: {
-          'status': response.statusCode,
+          'status_code': response.statusCode,
           'tag': release?.tag,
           'has_asset': release?.asset != null,
         },
@@ -138,11 +138,13 @@ class AppUpdateApi {
           fields: {'source': source.label},
         );
         await _deleteQuietly(temporary);
-      } on AppUpdateException catch (error) {
+      } on AppUpdateException catch (error, stackTrace) {
         failed.add(source.label);
         _log.warning(
           'download.rejected',
-          fields: {'source': source.label, 'reason': error.message},
+          fields: {'source': source.label},
+          error: error,
+          stackTrace: stackTrace,
         );
         await _deleteQuietly(temporary);
       }
@@ -165,10 +167,12 @@ class AppUpdateApi {
     try {
       final base = await AppDirectories.temporary();
       return Directory('${base.path}${Platform.pathSeparator}$_assetDirectory');
-    } catch (error) {
+    } catch (error, stackTrace) {
       _log.debug(
         'storage.unavailable',
         fields: {'error_type': error.runtimeType.toString()},
+        error: error,
+        stackTrace: stackTrace,
       );
       throw const AppUpdateException('无法创建下载目录');
     }

@@ -89,9 +89,11 @@ abstract final class CalendarStore {
 
   static Future<Map<String, dynamic>> _read(String name) async {
     final file = await _file(name);
-    if (file == null || !await file.exists()) return const {};
+    if (file == null) return const {};
     try {
-      final decoded = jsonDecode(await file.readAsString());
+      final target = await file.exists() ? file : File('${file.path}.bak');
+      if (!await target.exists()) return const {};
+      final decoded = jsonDecode(await target.readAsString());
       if (decoded is! Map<String, dynamic>) {
         throw const FormatException('顶层不是对象');
       }
@@ -110,15 +112,14 @@ abstract final class CalendarStore {
   static Future<bool> _write(String name, Map<String, dynamic> values) async {
     final file = await _file(name);
     if (file == null) return false;
+    final temporary = File('${file.path}.tmp');
     try {
       final payload = <String, dynamic>{
         ...values,
         'schemaVersion': schemaVersion,
       };
-      final temporary = File('${file.path}.tmp');
       await temporary.writeAsString(jsonEncode(payload), flush: true);
-      if (await file.exists()) await file.delete();
-      await temporary.rename(file.path);
+      await _replace(file, temporary, name);
       return true;
     } catch (error, stackTrace) {
       _log.warning(
@@ -128,6 +129,52 @@ abstract final class CalendarStore {
         stackTrace: stackTrace,
       );
       return false;
+    }
+  }
+
+  /// 优先用重命名原子替换；平台不允许覆盖时改走备份再替换，失败则恢复原文件。
+  static Future<void> _replace(File target, File temporary, String name) async {
+    try {
+      await temporary.rename(target.path);
+      return;
+    } on FileSystemException {
+      // 继续尝试备份替换。
+    }
+    final backup = File('${target.path}.bak');
+    if (await target.exists()) {
+      if (await backup.exists()) await backup.delete();
+      await target.rename(backup.path);
+    }
+    try {
+      await temporary.rename(target.path);
+    } catch (error, stackTrace) {
+      if (!await target.exists() && await backup.exists()) {
+        try {
+          await backup.rename(target.path);
+        } catch (restoreError, restoreStack) {
+          _log.warning(
+            'json.restore_failed',
+            fields: {'file_kind': name},
+            error: restoreError,
+            stackTrace: restoreStack,
+          );
+        }
+      }
+      _log.warning(
+        'json.replace_failed',
+        fields: {'file_kind': name},
+        error: error,
+        stackTrace: stackTrace,
+      );
+      rethrow;
+    }
+    try {
+      if (await backup.exists()) await backup.delete();
+    } catch (error) {
+      _log.debug(
+        'json.backup_cleanup_failed',
+        fields: {'file_kind': name, 'error_type': error.runtimeType.toString()},
+      );
     }
   }
 
@@ -143,7 +190,7 @@ abstract final class CalendarStore {
     ];
   });
 
-  static Future<void> saveEvents(List<CalendarEvent> events) => _log.inSpan(
+  static Future<bool> saveEvents(List<CalendarEvent> events) => _log.inSpan(
     () => _write(eventsFile, {
       'events': [for (final e in events) e.toJson()],
     }),
@@ -156,7 +203,7 @@ abstract final class CalendarStore {
     ];
   });
 
-  static Future<void> saveTodos(List<CalendarTodo> todos) => _log.inSpan(
+  static Future<bool> saveTodos(List<CalendarTodo> todos) => _log.inSpan(
     () => _write(todosFile, {
       'todos': [for (final t in todos) t.toJson()],
     }),
@@ -166,7 +213,7 @@ abstract final class CalendarStore {
     () async => CalendarStoredState.fromJson(await _read(stateFile)),
   );
 
-  static Future<void> saveState(CalendarStoredState state) =>
+  static Future<bool> saveState(CalendarStoredState state) =>
       _log.inSpan(() => _write(stateFile, state.toJson()));
 
   static Future<Map<String, String>> readSnapshot() => _log.inSpan(() async {
@@ -180,6 +227,6 @@ abstract final class CalendarStore {
     };
   });
 
-  static Future<void> saveSnapshot(Map<String, String> snapshot) =>
+  static Future<bool> saveSnapshot(Map<String, String> snapshot) =>
       _log.inSpan(() => _write(snapshotFile, {'entries': snapshot}));
 }

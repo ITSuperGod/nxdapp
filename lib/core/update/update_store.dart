@@ -65,10 +65,12 @@ class AppUpdateStore {
       final dir = Directory('${base.path}${Platform.pathSeparator}settings');
       if (!await dir.exists()) await dir.create(recursive: true);
       return File('${dir.path}${Platform.pathSeparator}$_fileName');
-    } catch (error) {
+    } catch (error, stackTrace) {
       _log.debug(
         'storage.unavailable',
         fields: {'error_type': error.runtimeType.toString()},
+        error: error,
+        stackTrace: stackTrace,
       );
       // widget 测试等没有平台通道的环境，退化成「没有存储」。
       return null;

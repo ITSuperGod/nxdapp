@@ -78,4 +78,41 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('强制提示'), findsNothing);
   });
+
+  testWidgets('对话框销毁后旧控制器释放回调且不再可关闭', (tester) async {
+    MiuixDialogController<bool>? controller;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: appLightTheme(),
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () {
+                showMiuixDialog<bool>(
+                  context,
+                  builder: (context, dialog) {
+                    controller = dialog;
+                    return const Text('对话框内容');
+                  },
+                );
+              },
+              child: const Text('打开可关闭弹窗'),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('打开可关闭弹窗'));
+    await tester.pumpAndSettle();
+    expect(find.text('对话框内容'), findsOneWidget);
+    expect(controller!.isOpen, isTrue);
+
+    // 路由被外部移除时，控制器必须同步失效，避免异步回调触碰已销毁 State。
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+    expect(controller!.isOpen, isFalse);
+    controller!.close(true);
+    expect(tester.takeException(), isNull);
+  });
 }

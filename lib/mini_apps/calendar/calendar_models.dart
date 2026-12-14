@@ -194,7 +194,14 @@ class CalendarTodo {
 }
 
 /// 列表项的来源。
-enum CalendarEntryKind { event, course, exam, other, partnerCourse }
+enum CalendarEntryKind {
+  event,
+  course,
+  exam,
+  other,
+  partnerCourse,
+  partnerExam,
+}
 
 /// 当天列表的统一条目：手动日程、课程、考试或其他教务日程。
 class CalendarEntry {

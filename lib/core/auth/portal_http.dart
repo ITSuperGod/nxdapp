@@ -1,5 +1,7 @@
 import 'package:dio/dio.dart';
 
+import '../logging/diagnostic_error.dart';
+import '../logging/diagnostic_redactor.dart';
 import 'aia_trust.dart';
 import 'campus_transport.dart';
 import 'service_auth_spec.dart';
@@ -15,9 +17,84 @@ void Function(String message)? portalLogger;
 void Function(String event, Map<String, Object?>? fields)? portalEventLogger;
 
 /// 记录稳定事件；纯 Dart 验证环境的旧出口仅接收事件名。
-void portalLog(String event, {Map<String, Object?>? fields}) {
-  portalEventLogger?.call(event, fields);
+///
+/// 传入 [error] 时会把异常类型、脱敏后的原因链与原始堆栈写入
+/// `error_type` / `error_chain` 字段，与统一日志出口直接记录异常的结构一致，
+/// 从而让保持纯 Dart 的登录层也能保留完整原因链。
+void portalLog(
+  String event, {
+  Map<String, Object?>? fields,
+  Object? error,
+  StackTrace? stackTrace,
+  bool secretContext = false,
+}) {
+  var resolvedFields = fields;
+  if (error != null) {
+    resolvedFields = {
+      ...?fields,
+      'error_type': error.runtimeType.toString(),
+      'error_chain': _portalErrorChain(
+        error,
+        stackTrace,
+        secretContext: secretContext,
+      ),
+    };
+  }
+  portalEventLogger?.call(event, resolvedFields);
   portalLogger?.call('[portal] $event');
+}
+
+List<Map<String, Object?>> _portalErrorChain(
+  Object error,
+  StackTrace? stackTrace, {
+  bool secretContext = false,
+}) {
+  final chain = <Map<String, Object?>>[];
+  final seen = Set<Object>.identity();
+  Object? current = error;
+  var stack = stackTrace;
+  while (current != null && seen.add(current)) {
+    if (current is DioException && stack == null) stack = current.stackTrace;
+    if (current is DiagnosticError &&
+        current.diagnosticContext['secret_context'] == true) {
+      secretContext = true;
+    }
+    String message;
+    try {
+      if (secretContext &&
+          current is! DiagnosticError &&
+          current is! FormatException) {
+        message = '[REDACTED_SECRET_CONTEXT]';
+      } else if (current is DioException) {
+        message = current.message ?? current.type.name;
+      } else if (current is FormatException) {
+        message = current.message;
+      } else {
+        message = current.toString();
+      }
+    } catch (_) {
+      message = '异常对象无法生成描述';
+    }
+    chain.add({
+      'type': current.runtimeType.toString(),
+      'message': DiagnosticRedactor.text(message),
+      if (current is FormatException) 'offset': current.offset,
+      if (stack != null) 'stack_trace': stack.toString(),
+      if (current is DiagnosticError)
+        'context': DiagnosticRedactor.value(current.diagnosticContext),
+    });
+    if (current is DiagnosticError) {
+      stack = current.causeStackTrace;
+      current = current.cause;
+    } else if (current is DioException) {
+      stack = current.stackTrace;
+      current = current.error;
+    } else {
+      current = null;
+    }
+  }
+  if (current != null) chain.add({'message': '异常原因链包含循环引用'});
+  return chain;
 }
 
 /// CAS 和旧 UI 调用的兼容门面，HTTP 行为统一委托给 CampusTransport。

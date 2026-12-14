@@ -200,8 +200,13 @@ class FreeClassroomController extends ChangeNotifier {
       });
     } on PortalException catch (e) {
       _buildingsError = e.message;
-    } catch (e) {
-      _buildingsError = '加载教学楼失败：$e';
+    } catch (e, stackTrace) {
+      _buildingsError = '加载教学楼失败，请稍后再试';
+      _log.warning(
+        'buildings.refresh_failed',
+        error: e,
+        stackTrace: stackTrace,
+      );
     } finally {
       _buildingsLoading = false;
       notifyListeners();
@@ -293,6 +298,10 @@ class FreeClassroomController extends ChangeNotifier {
     if (!force) {
       final cached = _cache[key];
       if (cached != null) {
+        // 命中缓存时也要让在途旧查询失效，避免它稍后回来覆盖当前结果。
+        ++_querySeq;
+        _loading = false;
+        _error = null;
         _setResult(cached);
         notifyListeners();
         return;
@@ -326,8 +335,14 @@ class FreeClassroomController extends ChangeNotifier {
       }, fields: {'force': force});
     } on PortalException catch (e) {
       if (seq == _querySeq) _error = e.message;
-    } catch (e) {
-      if (seq == _querySeq) _error = '查询失败：$e';
+    } catch (e, stackTrace) {
+      if (seq == _querySeq) _error = '查询失败，请稍后再试';
+      _log.warning(
+        'query.failed',
+        error: e,
+        stackTrace: stackTrace,
+        fields: {'force': force},
+      );
     } finally {
       if (seq == _querySeq) {
         _loading = false;

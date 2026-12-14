@@ -48,10 +48,11 @@ class PortalStatusCard extends StatelessWidget {
               CircleAvatar(
                 radius: 28,
                 backgroundColor: palette.accent,
-                // 白色图标贴在 accent 实心圆上，底色不随主题变浅，保持白色。
+                // 图标取当前主题的前景色（浅色下白、深色下深），
+                // 在明暗两套 accent 实心圆上都保持足够对比度。
                 child: Icon(
                   bound == true ? Icons.verified_user : Icons.person,
-                  color: Colors.white,
+                  color: palette.surface,
                   size: 30,
                 ),
               ),

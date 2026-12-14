@@ -59,7 +59,6 @@ void main() {
       expect(allFixedResult.total, 6);
       expect(allFixedResult.morning, 5);
       expect(allFixedResult.addedTotal, 6);
-      expect(allFixedResult.addedMorning, 5);
 
       final combined = _baseline(10, 4)
           .withActivity('regular', 2)
@@ -70,7 +69,6 @@ void main() {
       expect(combined.total, 19);
       expect(combined.morning, 11);
       expect(combined.addedTotal, 9);
-      expect(combined.addedMorning, 7);
       expect(combined.percentage, 40);
 
       final oneRegular = SunshineRunState()

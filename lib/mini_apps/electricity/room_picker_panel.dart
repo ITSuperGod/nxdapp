@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/app_select.dart';
 import '../../core/auth/portal_exceptions.dart';
 import '../../core/colors.dart';
+import '../../core/logging/app_log.dart';
 import 'electricity_api.dart';
 import 'electricity_models.dart';
 
@@ -26,6 +27,8 @@ class RoomPickerPanel extends StatefulWidget {
 }
 
 class _RoomPickerPanelState extends State<RoomPickerPanel> {
+  static final _log = AppLog.logger('electricity.room_picker');
+
   List<ElecOption>? _campuses;
   List<ElecOption>? _buildings;
   List<ElecOption>? _rooms;
@@ -38,32 +41,50 @@ class _RoomPickerPanelState extends State<RoomPickerPanel> {
   String? _error;
   bool _saving = false;
 
+  /// 请求代次：用户改选或发起新请求后，旧请求的结果与错误一律丢弃。
+  int _requestGeneration = 0;
+
   @override
   void initState() {
     super.initState();
     _loadCampuses();
   }
 
-  Future<void> _guard(int level, Future<void> Function() task) async {
+  bool _isCurrent(int generation) =>
+      mounted && generation == _requestGeneration;
+
+  Future<void> _guard(
+    int level,
+    Future<void> Function(int generation) task,
+  ) async {
+    final generation = ++_requestGeneration;
     setState(() {
       _loadingLevel = level;
       _error = null;
     });
     try {
-      await task();
+      await task(generation);
     } on PortalException catch (e) {
-      if (mounted) setState(() => _error = e.message);
-    } catch (e) {
-      if (mounted) setState(() => _error = '加载失败：$e');
+      if (_isCurrent(generation)) setState(() => _error = e.message);
+    } catch (e, stackTrace) {
+      if (_isCurrent(generation)) {
+        setState(() => _error = '加载失败，请稍后再试');
+      }
+      _log.warning(
+        'picker.load_failed',
+        error: e,
+        stackTrace: stackTrace,
+        fields: {'level': level},
+      );
     } finally {
-      if (mounted) setState(() => _loadingLevel = null);
+      if (_isCurrent(generation)) setState(() => _loadingLevel = null);
     }
   }
 
   /// 首次打开时把已绑定的宿舍逐级预选出来，用户只想改房间号就不必从区域重选。
-  Future<void> _loadCampuses() => _guard(0, () async {
+  Future<void> _loadCampuses() => _guard(0, (generation) async {
     final list = await ElectricityApi.listCampuses();
-    if (!mounted) return;
+    if (!_isCurrent(generation)) return;
     setState(() => _campuses = list);
     final preset = widget.initial;
     if (preset == null) return;
@@ -71,13 +92,13 @@ class _RoomPickerPanelState extends State<RoomPickerPanel> {
     if (campus == null) return;
     setState(() => _campus = campus);
     final buildings = await ElectricityApi.listBuildings(campus);
-    if (!mounted) return;
+    if (!_isCurrent(generation)) return;
     setState(() => _buildings = buildings);
     final building = _match(buildings, preset.building);
     if (building == null) return;
     setState(() => _building = building);
     final rooms = await ElectricityApi.listRooms(campus, building);
-    if (!mounted) return;
+    if (!_isCurrent(generation)) return;
     setState(() {
       _rooms = rooms;
       _room = _match(rooms, preset.room);
@@ -100,9 +121,11 @@ class _RoomPickerPanelState extends State<RoomPickerPanel> {
       _buildings = null;
       _rooms = null;
     });
-    _guard(1, () async {
+    _guard(1, (generation) async {
       final list = await ElectricityApi.listBuildings(campus);
-      if (mounted && _campus == campus) setState(() => _buildings = list);
+      if (_isCurrent(generation) && _campus == campus) {
+        setState(() => _buildings = list);
+      }
     });
   }
 
@@ -114,9 +137,11 @@ class _RoomPickerPanelState extends State<RoomPickerPanel> {
       _room = null;
       _rooms = null;
     });
-    _guard(2, () async {
+    _guard(2, (generation) async {
       final list = await ElectricityApi.listRooms(campus, building);
-      if (mounted && _building == building) setState(() => _rooms = list);
+      if (_isCurrent(generation) && _building == building) {
+        setState(() => _rooms = list);
+      }
     });
   }
 

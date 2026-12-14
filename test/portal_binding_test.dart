@@ -133,6 +133,22 @@ void main() {
       await pumpEventQueue();
     });
 
+    test('解绑时后台模块抛错不会逸出，并反馈为未完全刷新', () async {
+      final events = <String>[];
+      final actions = PortalBindingActions.forTesting(
+        saveCredential: (_) async {},
+        deleteCredential: () async => events.add('delete'),
+        clearSession: (webView) async => events.add('clear.$webView'),
+        notifyApps: ({required bound}) async {
+          events.add('notify.$bound');
+          throw StateError('合成通知失败');
+        },
+      );
+      expect(await actions.unbind(), isFalse);
+      expect(events, ['delete', 'clear.true', 'notify.false']);
+      await pumpEventQueue();
+    });
+
     test('保存过程中解绑会排队，迟到的保存不会恢复已解绑凭据', () async {
       final saved = Completer<void>();
       final events = <String>[];

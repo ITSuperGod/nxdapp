@@ -907,6 +907,8 @@ class _TimetableWidgetSettingsPageState
                       )
                     : s,
                 last: _previewLast,
+                customPalettes: c.customPalettes,
+                activePalette: c.activePalette,
               ),
               pinRow,
             ],
@@ -1031,17 +1033,24 @@ class _WidgetSliderRow extends StatelessWidget {
 
 /// 4×6 当周课表预览：示例内容走同一布局和颜色规则，不读取真实课程。
 class _WeekWidgetSettingsPreview extends StatelessWidget {
-  const _WeekWidgetSettingsPreview({required this.settings, required this.now});
+  const _WeekWidgetSettingsPreview({
+    required this.settings,
+    required this.now,
+    required this.customPalettes,
+    required this.activePalette,
+  });
 
   final TimetableSettings settings;
   final DateTime now;
+  final List<CoursePaletteDefinition> customPalettes;
+  final CoursePaletteDefinition activePalette;
 
   @override
   Widget build(BuildContext context) {
     final colors = TimetableTheme.colorsOf(context);
     final palette = resolveCoursePalette(
       settings.paletteScheme,
-      TimetableController.instance.customPalettes,
+      customPalettes,
     );
     final prefs = WeekWidgetPrefs.fromSettings(settings, palette: palette);
     final week = WeekWidgetWeek(
@@ -1088,6 +1097,7 @@ class _WeekWidgetSettingsPreview extends StatelessWidget {
                     plan: plan,
                     prefs: prefs,
                     examColor: Color(settings.examColor),
+                    palette: activePalette,
                   ),
                 ),
               ),
@@ -1104,11 +1114,13 @@ class _WeekWidgetPreviewGrid extends StatelessWidget {
     required this.plan,
     required this.prefs,
     required this.examColor,
+    required this.palette,
   });
 
   final WeekWidgetPlan plan;
   final WeekWidgetPrefs prefs;
   final Color examColor;
+  final CoursePaletteDefinition palette;
 
   @override
   Widget build(BuildContext context) {
@@ -1432,7 +1444,7 @@ class _WeekWidgetPreviewGrid extends StatelessWidget {
     final primary = block.primary;
     final pair = TimetableTheme.resolveCoursePair(
       _previewColorIndex(primary.name),
-      TimetableController.instance.activePalette,
+      palette,
       dark: bgSpec?.isDarkSurface ?? colors.isDark,
     );
     final isExam = primary.kind == WidgetItemKind.exam;
@@ -2078,8 +2090,10 @@ class TimetableManagementPage extends StatelessWidget {
               TimetableSettingsRow(
                 key: const Key('tt_settings_debug_clear'),
                 title: '[DEBUG] 清空本地课表',
-                onTap: () =>
-                    withTimetablePersistenceFeedback(context, c.clearCourses),
+                onTap: () => withTimetablePersistenceFeedback(
+                  context,
+                  c.clearJwxtCourses,
+                ),
               ),
             ],
           ),
@@ -2131,10 +2145,14 @@ class _WidgetSettingsPreview extends StatelessWidget {
     required this.settings,
     required this.size,
     required this.last,
+    required this.customPalettes,
+    required this.activePalette,
   });
   final TimetableSettings settings;
   final WidgetPinSize size;
   final bool last;
+  final List<CoursePaletteDefinition> customPalettes;
+  final CoursePaletteDefinition activePalette;
 
   bool get square => size == WidgetPinSize.square;
 
@@ -2240,6 +2258,8 @@ class _WidgetSettingsPreview extends StatelessWidget {
                 return _WeekWidgetSettingsPreview(
                   settings: settings,
                   now: DateTime.now(),
+                  customPalettes: customPalettes,
+                  activePalette: activePalette,
                 );
               }
               final width = constraints.maxWidth
@@ -2498,7 +2518,7 @@ class _WidgetSettingsPreview extends StatelessWidget {
                                 children: [
                                   Expanded(
                                     child: label(
-                                      square ? '我的课表' : '今日课表',
+                                      square ? kDefaultScheduleName : '今日课表',
                                       square ? 11 : 12,
                                       color: colors.labelText,
                                       key: const Key(

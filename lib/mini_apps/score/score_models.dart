@@ -1,4 +1,4 @@
-/// Formats a credit value without rounding.
+/// 格式化学分值，不做四舍五入。
 String formatCreditValue(double value) {
   if (value == value.roundToDouble()) return value.toStringAsFixed(0);
   final truncated = (value * 100 + 1e-9).truncateToDouble() / 100;

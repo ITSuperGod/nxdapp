@@ -543,34 +543,42 @@ class _CourseDetailSheetState extends State<CourseDetailSheet> {
     );
   }
 
-  /// 撤销这一格对应的单日或按周修改记录。
-  Future<void> _restoreDay() async {
-    await withTimetablePersistenceFeedback(
-      context,
-      () => _restoreDayUnchecked(),
-    );
-    if (mounted) setState(() => _restoring = false);
-  }
-
-  Future<void> _restoreDayUnchecked() async {
-    final edit = _cell.dateEdit;
-    final id = edit?.id;
-    if (id == null) return;
+  /// 执行恢复操作：持久化失败时通过统一反馈展示，仅成功才关闭详情页。
+  Future<void> _runRestore({
+    required Future<bool> Function() action,
+    required String successText,
+    required String failureText,
+  }) async {
     setState(() => _restoring = true);
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.maybeOf(context);
-    final ok = await widget.controller.restoreDateEdit(id);
-    if (!mounted) return;
-    setState(() => _restoring = false);
-    if (navigator.canPop()) navigator.pop();
-    messenger?.showSnackBar(
-      AppSnackBar(
-        tone: ok ? AppSnackBarTone.success : AppSnackBarTone.error,
-        behavior: SnackBarBehavior.floating,
-        content: Text(
-          ok ? (edit!.isWeeksScoped ? '已恢复按周修改' : '已恢复这一天') : '恢复失败',
-        ),
-      ),
+    try {
+      await withTimetablePersistenceFeedback(context, () async {
+        final ok = await action();
+        if (!mounted) return;
+        if (ok && navigator.canPop()) navigator.pop();
+        messenger?.showSnackBar(
+          AppSnackBar(
+            tone: ok ? AppSnackBarTone.success : AppSnackBarTone.error,
+            behavior: SnackBarBehavior.floating,
+            content: Text(ok ? successText : failureText),
+          ),
+        );
+      });
+    } finally {
+      if (mounted) setState(() => _restoring = false);
+    }
+  }
+
+  /// 撤销这一格对应的单日或按周修改记录。
+  Future<void> _restoreDay() {
+    final edit = _cell.dateEdit;
+    final id = edit?.id;
+    if (id == null) return Future.value();
+    return _runRestore(
+      action: () => widget.controller.restoreDateEdit(id),
+      successText: edit!.isWeeksScoped ? '已恢复按周修改' : '已恢复这一天',
+      failureText: '恢复失败',
     );
   }
 
@@ -608,55 +616,17 @@ class _CourseDetailSheetState extends State<CourseDetailSheet> {
   }
 
   /// 「恢复原位置」：删掉该时段的全部调课记录，关闭详情（网格随 controller 刷新）。
-  Future<void> _restore(Course course, int slotIndex) async {
-    await withTimetablePersistenceFeedback(
-      context,
-      () => _restoreUnchecked(course, slotIndex),
-    );
-    if (mounted) setState(() => _restoring = false);
-  }
+  Future<void> _restore(Course course, int slotIndex) => _runRestore(
+    action: () => widget.controller.restoreOverride(course, slotIndex),
+    successText: '已恢复原位置',
+    failureText: '恢复失败',
+  );
 
-  Future<void> _restoreUnchecked(Course course, int slotIndex) async {
-    setState(() => _restoring = true);
-    final navigator = Navigator.of(context);
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    final ok = await widget.controller.restoreOverride(course, slotIndex);
-    if (!mounted) return;
-    setState(() => _restoring = false);
-    if (navigator.canPop()) navigator.pop();
-    messenger?.showSnackBar(
-      AppSnackBar(
-        tone: ok ? AppSnackBarTone.success : AppSnackBarTone.error,
-        behavior: SnackBarBehavior.floating,
-        content: Text(ok ? '已恢复原位置' : '恢复失败'),
-      ),
-    );
-  }
-
-  Future<void> _restoreCourse(Course course) async {
-    await withTimetablePersistenceFeedback(
-      context,
-      () => _restoreCourseUnchecked(course),
-    );
-    if (mounted) setState(() => _restoring = false);
-  }
-
-  Future<void> _restoreCourseUnchecked(Course course) async {
-    setState(() => _restoring = true);
-    final navigator = Navigator.of(context);
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    final ok = await widget.controller.restoreJwxtCourse(course.id);
-    if (!mounted) return;
-    setState(() => _restoring = false);
-    if (navigator.canPop()) navigator.pop();
-    messenger?.showSnackBar(
-      AppSnackBar(
-        tone: ok ? AppSnackBarTone.success : AppSnackBarTone.error,
-        behavior: SnackBarBehavior.floating,
-        content: Text(ok ? '已恢复原课程' : '恢复失败'),
-      ),
-    );
-  }
+  Future<void> _restoreCourse(Course course) => _runRestore(
+    action: () => widget.controller.restoreJwxtCourse(course.id),
+    successText: '已恢复原课程',
+    failureText: '恢复失败',
+  );
 
   Future<void> _edit(
     Course course, {

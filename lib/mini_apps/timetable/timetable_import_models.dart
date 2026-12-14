@@ -3,6 +3,7 @@
 import 'dart:convert';
 
 import '../../core/logging/diagnostic_error.dart';
+import 'timetable_exam_parser.dart';
 import 'timetable_models.dart';
 import 'timetable_schedule_event.dart';
 
@@ -74,6 +75,7 @@ class WakeupImportResult {
     required this.courseCount,
     required this.slotCount,
     this.exams = const [],
+    this.examDetails = const {},
     this.userColors = const {},
     this.skippedCount = 0,
     this.warnings = const [],
@@ -86,6 +88,9 @@ class WakeupImportResult {
 
   /// 从分享课表中识别出的考试日程，导入后以主课表考试样式（ScheduleEvent）展示。
   final List<ScheduleEvent> exams;
+
+  /// 考试展示元信息（`examKey -> ExamDisplayMeta`）；仅门户拉取时提供，口令导入为空。
+  final Map<String, ExamDisplayMeta> examDetails;
 
   int get examCount => exams.length;
 

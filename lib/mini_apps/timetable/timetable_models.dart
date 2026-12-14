@@ -4,6 +4,12 @@ import 'dart:convert';
 
 import 'timetable_date_edits.dart';
 
+/// 默认课表名称（用户未自定义时的占位名）。
+const String kDefaultScheduleName = '我的课表';
+
+/// 内置默认学期代码（未同步前占位）。
+const String kDefaultTermCode = '2026-2027-1';
+
 /// 课程的教学类型；未显式指定时沿用教务实验标记与体育识别规则。
 /// [CourseKind.exam] 仅作为表单转换入口，保存时将单次课程移为独立考试日程。
 enum CourseKind { standard, lab, pe, exam }
@@ -525,6 +531,9 @@ class PeriodTime {
 /// 考试默认颜色（§14.3）。
 const int kDefaultExamColor = 0xFFC62828;
 
+/// 情侣课表叠加/入口的统一强调色。
+const int kCoupleAccentArgb = 0xFFE8558A;
+
 /// 首页最多显示数量上限（支持 1–99 自定义输入）。
 const int kMaxHomeMaxItems = 99;
 
@@ -554,7 +563,7 @@ const int kWidgetWeekFontSizeMax = 14;
 /// 外观与学期设置（本地）。
 class TimetableSettings {
   const TimetableSettings({
-    this.scheduleName = '我的课表',
+    this.scheduleName = kDefaultScheduleName,
     this.termCode = '',
     this.termStartDate,
     this.maxWeeks = 30,
@@ -1014,7 +1023,7 @@ class TimetableSettings {
   factory TimetableSettings.fromJson(
     Map<String, dynamic> json,
   ) => TimetableSettings(
-    scheduleName: '${json['scheduleName'] ?? '我的课表'}',
+    scheduleName: '${json['scheduleName'] ?? kDefaultScheduleName}',
     termCode: '${json['termCode'] ?? ''}',
     termStartDate: _parseDate(json['termStartDate']?.toString()),
     maxWeeks: _asInt(json['maxWeeks']) ?? 30,
@@ -1526,7 +1535,7 @@ class TimetableParser {
       }
       var settings = baseSettings ?? const TimetableSettings();
       // 学期代码：dqxnxq（仅 DM/XNDM/XQQM，无开学日）
-      final term = datas['dqxnxq'] ?? datas['dqxnxq'];
+      final term = datas['dqxnxq'];
       if (term is Map) {
         settings = _applyTermMeta(settings, term);
       }
@@ -1738,7 +1747,7 @@ String _dateKey(DateTime d) =>
 
 /// 内置学期配置：教务 dqzc 不可用且无可信缓存时的开学日（第 1 周周一）。
 const Map<String, String> kBuiltinTermStartDates = {
-  '2026-2027-1': '2026-08-31',
+  kDefaultTermCode: '2026-08-31',
 };
 
 /// 开学日来源。

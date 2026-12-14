@@ -3,8 +3,10 @@ import 'package:flutter/foundation.dart';
 import '../../core/schedule/calendar_source.dart';
 import 'timetable_controller.dart';
 import 'timetable_couple.dart';
+import 'timetable_exam_merge.dart';
 import 'timetable_models.dart';
 import 'timetable_overrides.dart';
+import 'timetable_schedule_event.dart';
 import 'timetable_timing.dart';
 
 /// 课表小程序提供给日程页的实现。
@@ -51,9 +53,7 @@ class TimetableCalendarSource implements CalendarSchoolSource {
         ),
       );
     }
-    final couple = _controller.coupleOverlayEnabled
-        ? _controller.coupleController
-        : null;
+    final couple = _controller.coupleOverlayController;
     if (couple != null) {
       for (final (course, slot) in coupleItemsOnDate(
         _controller,
@@ -86,6 +86,20 @@ class TimetableCalendarSource implements CalendarSchoolSource {
     return items;
   }
 
+  /// 当前可见的 TA 日程：叠加开关关闭时为空；与主课表同场考试不重复展示。
+  List<ScheduleEvent> _visiblePartnerEvents() {
+    final couple = _controller.coupleOverlayController;
+    if (couple == null) return const [];
+    final primaryExams = [
+      for (final e in _controller.scheduleEvents)
+        if (e.isExam) e,
+    ];
+    return [
+      for (final e in couple.scheduleEvents)
+        if (!e.isExam || !primaryExams.any((p) => isSameExam(p, e))) e,
+    ];
+  }
+
   @override
   List<CalendarScheduleItem> scheduleItemsOn(DateTime date) {
     final day = calendarDay(date);
@@ -102,6 +116,22 @@ class TimetableCalendarSource implements CalendarSchoolSource {
           isExam: event.isExam,
           location: event.location,
           note: event.note,
+        ),
+      );
+    }
+    for (final event in _visiblePartnerEvents()) {
+      if (!_sameDay(event.date, day)) continue;
+      items.add(
+        CalendarScheduleItem(
+          id: 'partner_event:${event.id}',
+          title: event.title,
+          date: day,
+          start: event.start.format(),
+          end: event.end.format(),
+          isExam: event.isExam,
+          location: event.location,
+          note: event.note,
+          isPartner: true,
         ),
       );
     }
@@ -138,6 +168,12 @@ class TimetableCalendarSource implements CalendarSchoolSource {
           '${event.end.format()}|${event.title}|${event.location}|'
           '${event.kind.name}';
     }
+    for (final event in _visiblePartnerEvents()) {
+      result['partner_schedule:${event.id}'] =
+          '${calendarDayKey(event.date)}|${event.start.format()}|'
+          '${event.end.format()}|${event.title}|${event.location}|'
+          '${event.kind.name}';
+    }
     return result;
   }
 
@@ -148,7 +184,11 @@ class TimetableCalendarSource implements CalendarSchoolSource {
       return const CalendarSyncOutcome(ok: false, message: '未绑定统一门户，无法更新课表与考试');
     }
     final before = contentFingerprints();
-    final ok = await _controller.manualSync();
+    final started = await _controller.manualSync();
+    final ok =
+        started &&
+        _controller.lastSyncOutcome?.success == true &&
+        _controller.syncStatus == TimetableSyncStatus.success;
     final after = contentFingerprints();
     final changed = <DateTime>{};
     if (ok) {

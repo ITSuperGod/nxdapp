@@ -442,13 +442,26 @@ class _IntroCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // 整张卡是实心蓝渐变，里面所有白色都是压在彩色块上的前景，
-    // 深浅主题下都成立，整块不随主题变。
+    final palette = AppPalette.of(context);
+    // 整张卡是压在强调色渐变上的前景：渐变随主题色板走，并保证压在最亮
+    // 一端的文字仍有足够对比度。
+    final deepTarget = palette.isDark ? palette.pageBg : palette.titleText;
+    final start = Color.lerp(
+      palette.accent,
+      deepTarget,
+      palette.isDark ? 0.28 : 0.12,
+    )!;
+    final end = Color.lerp(
+      palette.accent,
+      deepTarget,
+      palette.isDark ? 0.62 : 0.52,
+    )!;
+    final foreground = palette.isDark ? palette.titleText : palette.surface;
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [Color(0xFF087DE1), Color(0xFF45B5ED)],
+        gradient: LinearGradient(
+          colors: [start, end],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
@@ -460,20 +473,20 @@ class _IntroCard extends StatelessWidget {
             width: 44,
             height: 44,
             decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.18),
+              color: foreground.withValues(alpha: 0.18),
               borderRadius: BorderRadius.circular(14),
             ),
-            child: const Icon(Icons.campaign_outlined, color: Colors.white),
+            child: Icon(Icons.campaign_outlined, color: foreground),
           ),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
+                Text(
                   '校园公告，一站阅读',
                   style: TextStyle(
-                    color: Colors.white,
+                    color: foreground,
                     fontSize: 16,
                     fontWeight: FontWeight.w700,
                   ),
@@ -482,7 +495,7 @@ class _IntroCard extends StatelessWidget {
                 Text(
                   enabled ? '订阅已开启 · 首页会整理感兴趣的新公告' : '浏览全部公告，也可按主题开启订阅',
                   style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.9),
+                    color: foreground.withValues(alpha: 0.9),
                     fontSize: 12,
                   ),
                 ),
@@ -492,7 +505,7 @@ class _IntroCard extends StatelessWidget {
           IconButton(
             tooltip: '订阅设置',
             onPressed: onManage,
-            icon: const Icon(Icons.tune, color: Colors.white),
+            icon: Icon(Icons.tune, color: foreground),
           ),
         ],
       ),

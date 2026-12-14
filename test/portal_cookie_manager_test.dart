@@ -9,10 +9,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:xingli/core/auth/nuist_login.dart';
 import 'package:xingli/core/auth/portal_cookie_manager.dart';
 import 'package:xingli/core/auth/portal_cookie_store.dart';
+import 'package:xingli/core/auth/portal_credentials.dart';
 import 'package:xingli/core/auth/portal_exceptions.dart';
 import 'package:xingli/core/auth/portal_http.dart';
 import 'package:xingli/core/auth/safe_message.dart';
 import 'package:xingli/core/auth/student_id_mask.dart';
+import 'package:xingli/core/logging/app_log.dart';
 import 'package:xingli/core/logging/diagnostic_error.dart';
 import 'package:pointycastle/api.dart';
 import 'package:pointycastle/block/aes.dart';
@@ -539,6 +541,86 @@ void main() {
       );
     });
 
+    test('密码加密异常回退明文时只记录脱敏原因链与原始堆栈', () {
+      final previousEventLogger = portalEventLogger;
+      final previousLogger = portalLogger;
+      final records = <Map<String, Object?>>[];
+      portalEventLogger = (event, fields) =>
+          AppLog.logger('core.auth.portal').debug(event, fields: fields);
+      portalLogger = null;
+      AppLog.recordListenerForTesting = records.add;
+      addTearDown(() {
+        portalEventLogger = previousEventLogger;
+        portalLogger = previousLogger;
+        AppLog.recordListenerForTesting = null;
+      });
+
+      const password = 'synthetic-password';
+      final result = NuistLogin.encryptPassword(
+        password,
+        'Qmh4QfRzCejrgpep',
+        random: _ThrowingRandom(password),
+      );
+      expect(result, password);
+      final record = records.singleWhere(
+        (entry) => entry['event'] == 'authentication.password_encrypt_failed',
+      );
+      final attrs = (record['attrs'] as Map).cast<String, Object?>();
+      expect(attrs['outcome'], 'plaintext_fallback');
+      expect(attrs.containsKey('field_validation'), isFalse);
+      final chain = attrs['error_chain'] as List;
+      expect(chain, hasLength(1));
+      expect(chain.single['type'], 'StateError');
+      expect(chain.single['message'], '[REDACTED_SECRET_CONTEXT]');
+      expect(chain.single['stack_trace'], isNotEmpty);
+      expect(jsonEncode(record), isNot(contains(password)));
+    });
+
+    test('验证码探测响应解析失败保留原因链并仍按需要验证码处理', () async {
+      final previousEventLogger = portalEventLogger;
+      final previousLogger = portalLogger;
+      final records = <Map<String, Object?>>[];
+      portalEventLogger = (event, fields) =>
+          AppLog.logger('core.auth.portal').debug(event, fields: fields);
+      portalLogger = null;
+      AppLog.recordListenerForTesting = records.add;
+      final client = _client(
+        CookieJar(),
+        (options) => ResponseBody.fromString(
+          'not-json',
+          200,
+          headers: const {
+            Headers.contentTypeHeader: ['text/plain'],
+          },
+        ),
+      );
+      addTearDown(() {
+        portalEventLogger = previousEventLogger;
+        portalLogger = previousLogger;
+        AppLog.recordListenerForTesting = null;
+      });
+
+      final login = NuistLogin(
+        http: PortalHttp(client),
+        credentials: PortalCredentials(
+          studentId: '202512340001',
+          password: 'synthetic-password',
+          savedAt: DateTime(2026),
+        ),
+      );
+      expect(await login.checkNeedCaptcha(), isTrue);
+      final record = records.singleWhere(
+        (entry) => entry['event'] == 'authentication.captcha_probe_invalid',
+      );
+      final attrs = (record['attrs'] as Map).cast<String, Object?>();
+      expect(attrs['status_code'], 200);
+      expect(attrs.containsKey('field_validation'), isFalse);
+      final chain = attrs['error_chain'] as List;
+      expect(chain, hasLength(1));
+      expect(chain.single['type'], 'FormatException');
+      expect(chain.single['stack_trace'], isNotEmpty);
+    });
+
     test('HTTP错误保留状态、Dio原因与原始栈，不误报门户登录失败', () async {
       final dio = Dio();
       addTearDown(() => dio.close(force: true));
@@ -633,4 +715,20 @@ class _ZeroRandom implements Random {
 
   @override
   double nextDouble() => 0;
+}
+
+/// 模拟随机源损坏，并故意把明文放进异常信息，验证日志出口不会泄漏。
+class _ThrowingRandom implements Random {
+  _ThrowingRandom(this.secret);
+
+  final String secret;
+
+  @override
+  int nextInt(int max) => throw StateError(secret);
+
+  @override
+  bool nextBool() => throw StateError(secret);
+
+  @override
+  double nextDouble() => throw StateError(secret);
 }

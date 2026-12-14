@@ -459,7 +459,6 @@ class SunshineRunState {
           : remaining(passingTotal, _total),
       remainingMorning: remaining(requiredMorning, _morning),
       addedTotal: _total - baseTotal,
-      addedMorning: _morning - baseMorning,
     );
   }
 
@@ -557,7 +556,6 @@ class SunshineRunResult {
     required this.remainingPassingTotal,
     required this.remainingMorning,
     required this.addedTotal,
-    required this.addedMorning,
   });
 
   /// 累计总次数，已包含晨跑。
@@ -595,7 +593,4 @@ class SunshineRunResult {
 
   /// 所有新增活动折算的总次数。
   final int addedTotal;
-
-  /// 新增总次数中属于晨跑的次数。
-  final int addedMorning;
 }

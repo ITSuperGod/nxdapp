@@ -217,6 +217,33 @@ void main() {
     expect((await store.read()).toJson(), data.toJson());
   });
 
+  test('公告主文件缺失时回退备份，重新保存后清理临时文件', () async {
+    final directory = await Directory.systemTemp.createTemp('bulletin-backup-');
+    addTearDown(() => directory.delete(recursive: true));
+    final store = BulletinStore(resolveDirectory: () async => directory);
+    const data = BulletinLocalData(
+      subscription: BulletinSubscription(
+        enabled: true,
+        topics: {BulletinTopic.courses},
+      ),
+    );
+    final cacheDir = Directory(
+      '${directory.path}${Platform.pathSeparator}announcements',
+    );
+    await cacheDir.create(recursive: true);
+    final primary = File(
+      '${cacheDir.path}${Platform.pathSeparator}announcements.json',
+    );
+    await File('${primary.path}.bak').writeAsString(jsonEncode(data.toJson()));
+
+    expect((await store.read()).toJson(), data.toJson());
+
+    await store.save(data);
+    expect(await primary.exists(), isTrue);
+    expect(await File('${primary.path}.tmp').exists(), isFalse);
+    expect((await store.read()).toJson(), data.toJson());
+  });
+
   group('公告附件下载文件名', () {
     late Directory directory;
 

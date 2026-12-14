@@ -801,7 +801,7 @@ class _StandaloneEventAddScaffoldState
   Widget build(BuildContext context) {
     final colors = TimetableTheme.colorsOf(context);
     final w = widget.controller.actualWeek(_date);
-    final dateValue = w != null && w >= 1 && w <= widget.controller.maxWeeks
+    final dateValue = w != null && widget.controller.isWithinTermWeeks(w)
         ? '${scheduleDateText(_date)} · 第 $w 周'
         : scheduleDateText(_date);
 

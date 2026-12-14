@@ -21,12 +21,12 @@ const kTimetableWeekdayLabels = ['周一', '周二', '周三', '周四', '周五
 /// 日期不在本学期周次内时的提示。
 const kOutsideTermHint = '不在本学期，周视图里看不到';
 
-/// [date] 是否落在本学期周视图之外（真实教学周 < 1 或 > [TimetableController.maxWeeks]）。
+/// [date] 是否落在本学期周视图之外（真实教学周不在 [TimetableController.totalWeeks] 范围内）。
 /// 没有开学日期时无法判断 → false（不提示）。
 bool isOutsideTermWeeks(TimetableController c, DateTime date) {
   final w = c.actualWeek(date);
   if (w == null) return false;
-  return w < 1 || w > c.maxWeeks;
+  return !c.isWithinTermWeeks(w);
 }
 
 /// 删除日程的二次确认（表单页与详情弹层共用）。返回 true = 确认删除。

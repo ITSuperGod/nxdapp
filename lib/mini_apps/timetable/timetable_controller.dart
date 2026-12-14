@@ -39,7 +39,8 @@ export 'timetable_sync_coordinator.dart'
         TimetableSyncFailure,
         TimetableSyncOutcome,
         TimetableSyncStatus,
-        classifySyncError;
+        classifySyncError,
+        timetableSyncFailureMessage;
 
 /// [TimetableController.scheduleChanged] 的触发原因（提醒等后续功能订阅）。
 enum ScheduleChangeReason {
@@ -110,6 +111,7 @@ class TimetableController extends ChangeNotifier {
   int _importSeq = 0;
   bool _historicalDiscoveryAttempted = false;
   Future<void>? _historicalDiscoveryInFlight;
+  Future<List<ScheduleMetadata>>? _manualDiscoveryInFlight;
 
   /// 是否已在本会话中触发过一次往年课表自动发现。
   bool get historicalDiscoveryAttempted =>
@@ -171,6 +173,12 @@ class TimetableController extends ChangeNotifier {
   /// 已加载的情侣课表控制器；未连接或尚未加载时为 null。
   TimetableController? get coupleController =>
       (_manager ?? this)._coupleController;
+
+  /// 当前允许叠加显示的情侣课表控制器；关闭叠加后返回 null。
+  ///
+  /// 首页日历、考试卡片与考试安排页统一用它判断是否展示 TA 的课程与考试。
+  TimetableController? get coupleOverlayController =>
+      coupleOverlayEnabled ? coupleController : null;
 
   /// 情侣课表是否绑定了 TA 的门户账号（能自动更新）。
   bool get couplePartnerLinked =>
@@ -255,7 +263,7 @@ class TimetableController extends ChangeNotifier {
 
   String _deriveDefaultScheduleName() {
     final storedName = _snapshot.settings.scheduleName.trim();
-    if (storedName.isNotEmpty && storedName != '我的课表') {
+    if (storedName.isNotEmpty && storedName != kDefaultScheduleName) {
       return storedName;
     }
     final term = _snapshot.settings.termCode.trim();
@@ -423,7 +431,22 @@ class TimetableController extends ChangeNotifier {
   void _fireScheduleChanged(ScheduleChangeReason r) {
     _scheduleVersion++;
     _scheduleChanged.add(r);
-    if (_isPrimaryHost) unawaited(updateNextDayReminder());
+    _scheduleNextDayReminder();
+  }
+
+  /// 后台重排明日提醒；异常记录日志，不产生未处理的异步错误。
+  void _scheduleNextDayReminder() {
+    if (!_isPrimaryHost) return;
+    unawaited(
+      updateNextDayReminder().catchError((Object error, StackTrace stackTrace) {
+        _log.warning(
+          'next_day_reminder.update_failed',
+          fields: {'stage': 'reminder.schedule'},
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }),
+    );
   }
 
   /// 测试开关：开启后即使在 flutter_test 中也把明日提醒计算放进真实 Isolate.run。
@@ -1048,9 +1071,6 @@ class TimetableController extends ChangeNotifier {
       c.resolvedColorIndex;
 
   /// 配色用课名：教务课总用教务原课名（改名 / 单日改名不换色），手动课用存储的课名。
-  /// 配色用课名（教务用原课名，手动用存储名）。自动色哈希用此名。
-  String colorNameOf(Course c) => _colorNameOf(c);
-
   String _colorNameOf(Course c) {
     if (c.isManual) return manualCourseById(c.id)?.name ?? c.name;
     return _jwxtCourseById(c.id)?.name ?? c.name;
@@ -1132,18 +1152,14 @@ class TimetableController extends ChangeNotifier {
   /// 每学期固定的总周数。
   static const kDefaultTotalWeeks = 20;
 
-  /// 已废弃：请用 [totalWeeks]。
-  @Deprecated('Use totalWeeks')
-  int get maxWeeks => totalWeeks;
+  /// [week] 是否落在 1..[totalWeeks] 的学期周次范围内。
+  bool isWithinTermWeeks(int week) => week >= 1 && week <= totalWeeks;
 
   /// 最近一次教务同步状态。
   TimetableSyncStatus get syncStatus => _syncStatus;
 
   /// 最近一次同步失败原因（同步开始/成功时为 none）。
   TimetableSyncFailure get syncFailure => _syncFailure;
-
-  /// 最近一次同步成功。
-  bool get statusIsSuccess => _syncStatus == TimetableSyncStatus.success;
 
   /// 是否已绑定门户凭据（测试可替换）。
   @visibleForTesting
@@ -1460,10 +1476,6 @@ class TimetableController extends ChangeNotifier {
             storedIndex.byId(_viewingScheduleId) == null) {
           _viewingScheduleId = _primaryScheduleId;
         }
-        // 启动初始加载尚未切到别的课表时，默认浏览主课表。
-        if (!_started) {
-          _viewingScheduleId = _primaryScheduleId;
-        }
       }
     }
     _manualCourses = TimetableStore.parseManualCourses(bundle.manualCourses);
@@ -1519,7 +1531,8 @@ class TimetableController extends ChangeNotifier {
               : cached.settings
                     .withDisplayPrefsFrom(storedSettings)
                     .copyWith(
-                      scheduleName: storedSettings.scheduleName != '我的课表'
+                      scheduleName:
+                          storedSettings.scheduleName != kDefaultScheduleName
                           ? storedSettings.scheduleName
                           : cached.settings.scheduleName,
                     ),
@@ -1541,7 +1554,7 @@ class TimetableController extends ChangeNotifier {
         !isImportedSchedule &&
                 activeStorageId == kDefaultScheduleId &&
                 _snapshot.settings.termCode.isEmpty
-            ? _snapshot.settings.copyWith(termCode: '2026-2027-1')
+            ? _snapshot.settings.copyWith(termCode: kDefaultTermCode)
             : _snapshot.settings,
       ),
     );
@@ -1601,7 +1614,14 @@ class TimetableController extends ChangeNotifier {
       _colorMap = _buildFallbackColorMap(palette);
       try {
         await TimetableStore.saveCourseColors(palette.id, _colorMap!);
-      } catch (_) {}
+      } catch (error, stackTrace) {
+        _log.warning(
+          'color_map.save_failed',
+          fields: {'stage': 'color_map.fallback'},
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
     });
   }
 
@@ -1619,9 +1639,6 @@ class TimetableController extends ChangeNotifier {
     _viewingWeekNotifier.setSilent(_defaultViewingWeek);
     _lastSeenCurrentWeek = currentWeek;
   }
-
-  /// 「回到本周」（同 [goToCurrentWeek]；已在本周时不通知）。
-  void jumpToCurrentWeek() => goToCurrentWeek();
 
   /// 纯显示/外观偏好键：只写 settings.json；仅当小组件的有效周末值变化时通知刷新。
   static const _pureAppearanceSettingKeys = <String>{
@@ -2054,16 +2071,17 @@ class TimetableController extends ChangeNotifier {
     if (_jwxtExamsBaselinePending) return true;
     final at = _snapshot.syncedAt;
     if (at == null) return true;
-    final now = DateTime.now();
+    final now = syncClock();
     return at.year != now.year || at.month != now.month || at.day != now.day;
   }
 
   /// 刷新门户登录状态。
   Future<bool> refreshPortalBound() async {
+    final wasBound = _portalBound;
     _portalBound = await bindingCheck();
     notifyListeners();
-    // 明日提醒重排不挡同步/SnackBar；未 mock 的 MethodChannel 在测试里会挂起。
-    unawaited(updateNextDayReminder());
+    // 绑定状态变化才需要重排明日提醒；不挡同步/SnackBar。
+    if (_portalBound != wasBound) _scheduleNextDayReminder();
     return _portalBound;
   }
 
@@ -2161,11 +2179,13 @@ class TimetableController extends ChangeNotifier {
     final term = settings.termCode.trim();
     if (term.isEmpty) return Future.value();
     late final Future<void> f;
-    f = _doSyncHistorical(term).whenComplete(() {
-      if (identical(_syncInFlight, f)) _syncInFlight = null;
-    });
+    f = SilentRefresh.track(
+      () => _doSyncHistorical(term).whenComplete(() {
+        if (identical(_syncInFlight, f)) _syncInFlight = null;
+      }),
+    );
     _syncInFlight = f;
-    return f;
+    return SilentRefresh.join(f);
   }
 
   Future<void> _doSyncHistorical(String term) async {
@@ -2208,7 +2228,7 @@ class TimetableController extends ChangeNotifier {
         settings: snapshot.settings
             .withDisplayPrefsFrom(settings)
             .copyWith(termCode: term, scheduleName: resolvedName),
-        syncedAt: DateTime.now(),
+        syncedAt: syncClock(),
         clearError: true,
       );
       await _inScope(
@@ -2218,7 +2238,10 @@ class TimetableController extends ChangeNotifier {
       );
       _snapshot = snapshot;
       lastSyncDiff = null;
-      if (hadBaseline) {
+      if (!hadBaseline) {
+        await _resetSyncChanges();
+        if (bindingRevision != host._portalBindingRevision) return;
+      } else {
         try {
           final courseDiff = await _inScope(
             () => TimetableSyncDiff.applyAfterFetch(
@@ -2314,22 +2337,42 @@ class TimetableController extends ChangeNotifier {
         ),
         persist: true,
       );
+      final succeededAt = syncClock();
+      await ScheduleStore.saveLastSyncSuccess(succeededAt);
+      if (bindingRevision != host._portalBindingRevision) return;
+      await host._setPortalSessionExpired(false);
+      if (bindingRevision != host._portalBindingRevision) return;
+      _lastSyncSuccessAt = succeededAt;
       _clampViewingWeek();
       _statusMessage = '已同步 ${_snapshot.courses.length} 门课程';
       _syncStatus = TimetableSyncStatus.success;
       _syncFailure = TimetableSyncFailure.none;
+      _lastFailureOffline = false;
+      _lastAutoSyncFailed = false;
       outcome = const TimetableSyncOutcome.success(automatic: false);
       _fireScheduleChanged(ScheduleChangeReason.sync);
-    } catch (e) {
+    } catch (e, stackTrace) {
       if (bindingRevision != host._portalBindingRevision) return;
+      SilentRefresh.failCurrent();
+      _lastFailureOffline = TimetableSyncCoordinator.isOffline(e);
       _syncFailure = classifySyncError(e);
       outcome = TimetableSyncOutcome.failure(
         automatic: false,
         failure: _syncFailure,
-        offline: TimetableSyncCoordinator.isOffline(e),
+        offline: _lastFailureOffline,
       );
-      _statusMessage = '同步失败：$e';
+      _statusMessage = timetableSyncFailureMessage(_syncFailure);
       _syncStatus = TimetableSyncStatus.failure;
+      _log.warning(
+        'sync.failed',
+        fields: {
+          'stage': 'sync.historical',
+          'failure_kind': _syncFailure.name,
+          'offline': _lastFailureOffline,
+        },
+        error: e,
+        stackTrace: stackTrace,
+      );
       if (_syncFailure == TimetableSyncFailure.sessionExpired) {
         await host._setPortalSessionExpired(true);
       }
@@ -2340,9 +2383,6 @@ class TimetableController extends ChangeNotifier {
       if (outcome case final completed?) _syncOutcomes.add(completed);
     }
   }
-
-  /// [syncFromJwxt] 的别名：从教务远程拉取全量课表，行为与 [syncFromJwxt] 完全等同。
-  Future<void> syncFromRemote() => syncFromJwxt();
 
   Future<void> _doSync({bool automatic = false}) async {
     final bindingRevision = _portalBindingRevision;
@@ -2358,7 +2398,7 @@ class TimetableController extends ChangeNotifier {
         () async {
           final term = settings.termCode.isNotEmpty
               ? settings.termCode
-              : '2026-2027-1';
+              : kDefaultTermCode;
           final previous = settings;
           // SW01：记下同步前浏览周与是否在看本周。
           final viewingWeekBeforeSync = viewingWeek;
@@ -2392,7 +2432,7 @@ class TimetableController extends ChangeNotifier {
               for (final c in snapshot.courses)
                 if (c.source == CourseSource.jwxt) c,
             ],
-            syncedAt: DateTime.now(),
+            syncedAt: syncClock(),
             clearError: true,
           );
           late final List<Course> previousJwxt;
@@ -2653,7 +2693,7 @@ class TimetableController extends ChangeNotifier {
           final existingDefault = host.scheduleMetaOf(kDefaultScheduleId);
           final defaultMetaName = existingDefault?.customName == true
               ? existingDefault!.name
-              : (settings.scheduleName != '我的课表' &&
+              : (settings.scheduleName != kDefaultScheduleName &&
                         previous.termCode == effectiveTerm
                     ? settings.scheduleName
                     : formatTermScheduleName(effectiveTerm));
@@ -2718,9 +2758,11 @@ class TimetableController extends ChangeNotifier {
         failure: _syncFailure,
         offline: _lastFailureOffline,
       );
-      _statusMessage = '同步失败：$e';
+      final message = timetableSyncFailureMessage(_syncFailure);
+      _statusMessage = message;
       _syncStatus = TimetableSyncStatus.failure;
-      _snapshot = _snapshot.copyWith(lastError: '$e');
+      _snapshot = _snapshot.copyWith(lastError: message);
+      // 失败日志由上方 _log.operation('sync') 统一记录，避免重复事件。
       if (_syncFailure == TimetableSyncFailure.sessionExpired) {
         await host._setPortalSessionExpired(true);
       }
@@ -2813,10 +2855,16 @@ class TimetableController extends ChangeNotifier {
     _primaryScheduleId = kDefaultScheduleId;
     _viewingScheduleId = kDefaultScheduleId;
     _scopedControllers.clear();
+    _coupleController = null;
+    _coupleLoading = null;
+    _couplePartnerStudentId = '';
+    _coupleRefreshFailed = false;
+    _coupleRefreshing = null;
     _probedHistoricalSnapshots.clear();
     _importSeq = 0;
     _historicalDiscoveryAttempted = false;
     _historicalDiscoveryInFlight = null;
+    _manualDiscoveryInFlight = null;
     _nextDayReminderConfigurationInputs = null;
     _nextDayReminderConfiguration = null;
     _sentNextDayReminderInputs = null;
@@ -2908,9 +2956,6 @@ class TimetableController extends ChangeNotifier {
     if (firstFailure case final error?) throw error;
   }
 
-  /// 兼容旧调用（页面 DEBUG 菜单）：仅清教务课程，手动课程保留。
-  Future<void> clearCourses() => clearJwxtCourses();
-
   /// 退出登录/解绑门户：默认清掉教务课程、snapshot 磁盘缓存与教务学期元数据，
   /// 手动课程与展示设置保留；从 WakeUp 导入的他人课表保留。
   /// [clearJwxt] 为 false 时仅更新登录态，教务缓存与手动课程都保留。
@@ -2989,7 +3034,14 @@ class TimetableController extends ChangeNotifier {
       _scopedControllers.remove(id);
       try {
         await TimetableStore.deleteScheduleDirectory(id);
-      } catch (_) {}
+      } catch (error, stackTrace) {
+        _log.warning(
+          'schedule.clear_delete_failed',
+          fields: {'stage': 'schedule.clear', 'schedule_id': id},
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
     }
     final primaryWasCleared = historicalIds.contains(_primaryScheduleId);
     if (primaryWasCleared) {
@@ -3051,7 +3103,7 @@ class TimetableController extends ChangeNotifier {
           name: _deriveDefaultScheduleName(),
           customName:
               _snapshot.settings.scheduleName.trim().isNotEmpty &&
-              _snapshot.settings.scheduleName.trim() != '我的课表' &&
+              _snapshot.settings.scheduleName.trim() != kDefaultScheduleName &&
               _snapshot.settings.scheduleName.trim() !=
                   formatTermScheduleName(_snapshot.settings.termCode),
           sourceKind: TimetableSourceKind.jwxt,
@@ -3108,6 +3160,11 @@ class TimetableController extends ChangeNotifier {
     if (_historicalDiscoveryInFlight != null) {
       return _historicalDiscoveryInFlight!;
     }
+    final manual = _manualDiscoveryInFlight;
+    if (manual != null) {
+      await manual.catchError((Object _) => const <ScheduleMetadata>[]);
+      return;
+    }
     if (_historicalDiscoveryAttempted) return;
     if (!_portalBound || currentTermCode.trim().isEmpty) return;
     late final Future<void> task;
@@ -3117,7 +3174,13 @@ class TimetableController extends ChangeNotifier {
         final added = await _discoverHistoricalTermsImpl();
         if (bindingRevision != _portalBindingRevision) return;
         if (added.isNotEmpty) notifyListeners();
-      } catch (_) {
+      } catch (error, stackTrace) {
+        _log.warning(
+          'history.auto_discovery_failed',
+          fields: {'stage': 'history.auto_discovery'},
+          error: error,
+          stackTrace: stackTrace,
+        );
         // 自动发现失败时重置标记，以便下次同步或打开切换器时可再次尝试。
         if (bindingRevision == _portalBindingRevision) {
           _historicalDiscoveryAttempted = false;
@@ -3130,6 +3193,21 @@ class TimetableController extends ChangeNotifier {
     }();
     _historicalDiscoveryInFlight = task;
     return task;
+  }
+
+  /// 保存多课表索引；失败记录日志后抛出，不提前污染内存。
+  Future<void> _saveSchedulesIndex(SchedulesIndex next) async {
+    try {
+      await TimetableStore.saveSchedulesIndex(next);
+    } catch (error, stackTrace) {
+      _log.warning(
+        'schedules.index_save_failed',
+        fields: {'stage': 'schedules.index'},
+        error: error,
+        stackTrace: stackTrace,
+      );
+      rethrow;
+    }
   }
 
   Future<void> _upsertScheduleMetadata(
@@ -3146,14 +3224,15 @@ class TimetableController extends ChangeNotifier {
       list.add(meta);
     }
     final sorted = _sortedSchedules(list);
-    _schedulesIndex = _schedulesIndex.copyWith(
+    final next = _schedulesIndex.copyWith(
       primaryScheduleId: _primaryScheduleId,
       currentTermCode: currentTermCode ?? _schedulesIndex.currentTermCode,
       schedules: List.unmodifiable(sorted),
     );
     if (persist) {
-      await TimetableStore.saveSchedulesIndex(_schedulesIndex);
+      await _saveSchedulesIndex(next);
     }
+    _schedulesIndex = next;
     notifyListeners();
   }
 
@@ -3213,19 +3292,25 @@ class TimetableController extends ChangeNotifier {
     if (scheduleId.isNotEmpty && host.scheduleMetaOf(scheduleId) == null) {
       return;
     }
-    host._coupleController = null;
-    host._schedulesIndex = host._schedulesIndex.copyWith(
+    final previous = host._schedulesIndex;
+    final next = previous.copyWith(
       coupleScheduleId: scheduleId,
       clearCouple: scheduleId.isEmpty,
     );
-    await TimetableStore.saveSchedulesIndex(host._schedulesIndex);
+    await host._saveSchedulesIndex(next);
+    host._schedulesIndex = next;
+    host._coupleController = null;
     host.notifyListeners();
     if (scheduleId.isNotEmpty) await host.ensureCoupleLoaded();
   }
 
-  /// 彻底解除情侣课表：删掉 TA 的凭据、登录态与本地课表数据。
+  /// 彻底解除情侣课表：先解除并删除本地课表，再清理 TA 的凭据与登录态。
   Future<void> unlinkCouplePartner() async {
     final host = _manager ?? this;
+    await host.clearCoupleSchedule();
+    host._couplePartnerStudentId = '';
+    host._coupleRefreshFailed = false;
+    host.notifyListeners();
     try {
       await PartnerCredentialStore.delete();
     } catch (error, stackTrace) {
@@ -3244,9 +3329,6 @@ class TimetableController extends ChangeNotifier {
         stackTrace: stackTrace,
       );
     }
-    host._couplePartnerStudentId = '';
-    host._coupleRefreshFailed = false;
-    await host.clearCoupleSchedule();
   }
 
   /// 解除情侣课表；[deleteData] 为 true 时同时删除本机保存的 TA 的课表。
@@ -3254,12 +3336,13 @@ class TimetableController extends ChangeNotifier {
     final host = _manager ?? this;
     final id = host.coupleScheduleId;
     if (id.isEmpty) return;
-    host._coupleController = null;
-    host._schedulesIndex = host._schedulesIndex.copyWith(
+    final next = host._schedulesIndex.copyWith(
       clearCouple: true,
       coupleOverlayEnabled: true,
     );
-    await TimetableStore.saveSchedulesIndex(host._schedulesIndex);
+    await host._saveSchedulesIndex(next);
+    host._schedulesIndex = next;
+    host._coupleController = null;
     if (deleteData) {
       await host.deleteSchedule(id);
     } else {
@@ -3272,10 +3355,9 @@ class TimetableController extends ChangeNotifier {
     final host = _manager ?? this;
     await host._ensureIndexSeeded();
     if (host._rootIndex.coupleOverlayEnabled == enabled) return;
-    host._schedulesIndex = host._schedulesIndex.copyWith(
-      coupleOverlayEnabled: enabled,
-    );
-    await TimetableStore.saveSchedulesIndex(host._schedulesIndex);
+    final next = host._schedulesIndex.copyWith(coupleOverlayEnabled: enabled);
+    await host._saveSchedulesIndex(next);
+    host._schedulesIndex = next;
     host.notifyListeners();
   }
 
@@ -3284,10 +3366,9 @@ class TimetableController extends ChangeNotifier {
     final host = _manager ?? this;
     await host._ensureIndexSeeded();
     if (host._rootIndex.coupleAlignByDate == align) return;
-    host._schedulesIndex = host._schedulesIndex.copyWith(
-      coupleAlignByDate: align,
-    );
-    await TimetableStore.saveSchedulesIndex(host._schedulesIndex);
+    final next = host._schedulesIndex.copyWith(coupleAlignByDate: align);
+    await host._saveSchedulesIndex(next);
+    host._schedulesIndex = next;
     host.notifyListeners();
   }
 
@@ -3372,7 +3453,7 @@ class TimetableController extends ChangeNotifier {
     if (!host.couplePartnerLinked) return;
     if (!await host.coupleAutoRefreshAvailable()) return;
     final syncedAt = host.coupleScheduleMeta?.syncedAt;
-    if (syncedAt != null && DateTime.now().difference(syncedAt) < maxAge) {
+    if (syncedAt != null && syncClock().difference(syncedAt) < maxAge) {
       return;
     }
     await host.refreshCoupleFromPortal();
@@ -3388,11 +3469,10 @@ class TimetableController extends ChangeNotifier {
     }
     final primaryChanged = host._primaryScheduleId != scheduleId;
     if (primaryChanged) {
+      final next = host._schedulesIndex.copyWith(primaryScheduleId: scheduleId);
+      await host._saveSchedulesIndex(next);
+      host._schedulesIndex = next;
       host._primaryScheduleId = scheduleId;
-      host._schedulesIndex = host._schedulesIndex.copyWith(
-        primaryScheduleId: scheduleId,
-      );
-      await TimetableStore.saveSchedulesIndex(host._schedulesIndex);
       // 原主课表如果刚好被缓存为子控制器，释放后按新主课表重新加载 host。
       host._scopedControllers.remove(scheduleId);
       final includeChangeLog = !TimetableChangeLogStore.hasDebugMemory;
@@ -3424,8 +3504,8 @@ class TimetableController extends ChangeNotifier {
     final existing = host.scheduleMetaOf(scheduleId);
     if (existing == null) return;
     final updated = existing.copyWith(name: trimmed, customName: true);
-    await host._upsertScheduleMetadata(updated, persist: true);
 
+    // 先写课表快照，成功后再更新索引，避免快照失败时索引名称先行改变。
     if (scheduleId == host._primaryScheduleId) {
       final snap = host._snapshot.copyWith(
         settings: host._snapshot.settings.copyWith(scheduleName: trimmed),
@@ -3438,7 +3518,6 @@ class TimetableController extends ChangeNotifier {
         );
       }
       host._snapshot = snap;
-      host.notifyListeners();
     } else if (host._scopedControllers[scheduleId] case final scoped?) {
       final snap = scoped._snapshot.copyWith(
         settings: scoped._snapshot.settings.copyWith(scheduleName: trimmed),
@@ -3451,7 +3530,6 @@ class TimetableController extends ChangeNotifier {
         );
       }
       scoped._snapshot = snap;
-      scoped.notifyListeners();
     } else {
       await TimetableStore.withScheduleScope(scheduleId, () async {
         final snap = await TimetableStore.readSnapshot();
@@ -3463,6 +3541,7 @@ class TimetableController extends ChangeNotifier {
         }
       });
     }
+    await host._upsertScheduleMetadata(updated, persist: true);
   }
 
   /// 删除非默认课表（如导入的他人课表或往年学期缓存）。
@@ -3477,25 +3556,27 @@ class TimetableController extends ChangeNotifier {
     final wasViewing = host._viewingScheduleId == scheduleId;
     final wasCouple = host._rootIndex.coupleScheduleId == scheduleId;
 
-    host._scopedControllers.remove(scheduleId);
-    if (wasCouple) host._coupleController = null;
-    await TimetableStore.deleteScheduleDirectory(scheduleId);
+    final nextPrimary = wasPrimary
+        ? kDefaultScheduleId
+        : host._primaryScheduleId;
+    final nextViewing = wasViewing ? nextPrimary : host._viewingScheduleId;
     final nextList = [
       for (final s in host._schedulesIndex.schedules)
         if (s.id != scheduleId) s,
     ];
-    if (wasPrimary) {
-      host._primaryScheduleId = kDefaultScheduleId;
-    }
-    if (wasViewing) {
-      host._viewingScheduleId = host._primaryScheduleId;
-    }
-    host._schedulesIndex = host._schedulesIndex.copyWith(
-      primaryScheduleId: host._primaryScheduleId,
+    final nextIndex = host._schedulesIndex.copyWith(
+      primaryScheduleId: nextPrimary,
       schedules: List.unmodifiable(nextList),
       clearCouple: wasCouple,
     );
-    await TimetableStore.saveSchedulesIndex(host._schedulesIndex);
+    // 先落盘移除索引，再删除目录；避免目录已删而索引仍指向缺失数据。
+    await host._saveSchedulesIndex(nextIndex);
+    await TimetableStore.deleteScheduleDirectory(scheduleId);
+    host._schedulesIndex = nextIndex;
+    host._primaryScheduleId = nextPrimary;
+    host._viewingScheduleId = nextViewing;
+    host._scopedControllers.remove(scheduleId);
+    if (wasCouple) host._coupleController = null;
     if (wasPrimary) {
       host._scopedControllers.remove(kDefaultScheduleId);
       final includeChangeLog = !TimetableChangeLogStore.hasDebugMemory;
@@ -3623,11 +3704,24 @@ class TimetableController extends ChangeNotifier {
       paletteColors: palette.colors,
     );
 
+    final examKeys = {
+      for (final e in result.exams)
+        if (e.isFromJwxt && e.isExam) ?e.jwxtKey,
+    };
+    final examMeta = ExamMetaData(
+      termCode: adaptedSnapshot.settings.termCode,
+      details: Map.unmodifiable({
+        for (final entry in result.examDetails.entries)
+          if (examKeys.contains(entry.key) && !entry.value.isEmpty)
+            entry.key: entry.value,
+      }),
+    );
     await TimetableStore.withScheduleScope(id, () async {
       await TimetableStore.writeBatch(() async {
         await TimetableStore.saveSnapshot(adaptedSnapshot);
         await TimetableStore.saveCourseColors(palette.id, colorMap);
         await ScheduleStore.saveEvents(result.exams);
+        await ScheduleStore.saveExamMeta(examMeta);
       });
     });
 
@@ -3718,14 +3812,24 @@ class TimetableController extends ChangeNotifier {
         emptyTerms.remove(term);
         host._probedHistoricalSnapshots[term] = snap;
         available.add(opt);
-      } catch (e) {
+      } catch (e, stackTrace) {
         final failure = classifySyncError(e);
         if (failure == TimetableSyncFailure.sessionExpired ||
             (failure == TimetableSyncFailure.network &&
                 TimetableSyncCoordinator.isOffline(e))) {
           rethrow;
         }
-        if (!emptyTerms.contains(term)) emptyTerms.add(term);
+        // 临时错误不能当成「该学期无课」持久化，否则后续会永久跳过。
+        _log.warning(
+          'history.term_probe_failed',
+          fields: {
+            'stage': 'history.probe',
+            'failure_kind': failure.name,
+            'offline': TimetableSyncCoordinator.isOffline(e),
+          },
+          error: e,
+          stackTrace: stackTrace,
+        );
       }
     }
     if (!listEquals(emptyTerms, host._schedulesIndex.checkedEmptyTerms)) {
@@ -3836,7 +3940,17 @@ class TimetableController extends ChangeNotifier {
             detectedAt: snapshot.syncedAt,
           ),
         );
-      } catch (_) {}
+      } catch (error, stackTrace) {
+        _log.warning(
+          'changes.update_failed',
+          fields: {
+            'stage': 'sync.history_change_detection',
+            'term_code': trimmed,
+          },
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
     }
     // 尽力拉取该学期考试，按学期与时间窗过滤后保存（保留该课表内的非教务日程），失败记录考试基线待补。
     var histExamsSucceeded = false;
@@ -3889,7 +4003,14 @@ class TimetableController extends ChangeNotifier {
         });
         histExamsSucceeded = true;
       }
-    } catch (_) {}
+    } catch (error, stackTrace) {
+      _log.warning(
+        'sync.history_exam_fetch_failed',
+        fields: {'stage': 'sync.history_exams', 'term_code': trimmed},
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
     if (histExamsSucceeded) {
       if (prevHistHasExamBaseline) {
         try {
@@ -3903,7 +4024,17 @@ class TimetableController extends ChangeNotifier {
               detectedAt: snapshot.syncedAt,
             ),
           );
-        } catch (_) {}
+        } catch (error, stackTrace) {
+          _log.warning(
+            'changes.exam_update_failed',
+            fields: {
+              'stage': 'sync.history_exam_change_detection',
+              'term_code': trimmed,
+            },
+            error: error,
+            stackTrace: stackTrace,
+          );
+        }
       }
     } else if (!prevHistHasExamBaseline) {
       try {
@@ -3911,7 +4042,14 @@ class TimetableController extends ChangeNotifier {
           id,
           () => ScheduleStore.saveJwxtExamsBaselinePending(true),
         );
-      } catch (_) {}
+      } catch (error, stackTrace) {
+        _log.warning(
+          'exams.baseline_pending_failed',
+          fields: {'stage': 'sync.history_exams', 'term_code': trimmed},
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
     }
 
     final meta = ScheduleMetadata(
@@ -3937,14 +4075,42 @@ class TimetableController extends ChangeNotifier {
   Future<List<ScheduleMetadata>> discoverHistoricalTerms({
     int maxAcademicYears = 4,
     bool forceRescan = false,
-  }) async {
+  }) {
     final host = _manager ?? this;
-    final inFlight = host._historicalDiscoveryInFlight;
-    if (inFlight != null) await inFlight;
-    return host._discoverHistoricalTermsImpl(
+    return host._discoverHistoricalTermsCoalesced(
       maxAcademicYears: maxAcademicYears,
       forceRescan: forceRescan,
     );
+  }
+
+  Future<List<ScheduleMetadata>> _discoverHistoricalTermsCoalesced({
+    required int maxAcademicYears,
+    required bool forceRescan,
+  }) {
+    final existing = _manualDiscoveryInFlight;
+    if (existing != null && !forceRescan) return existing;
+    // 强制重扫必须等上一轮结束，但新任务立即登记，避免并发重扫各自排队。
+    late final Future<List<ScheduleMetadata>> task;
+    task =
+        () async {
+          final auto = _historicalDiscoveryInFlight;
+          if (auto != null) {
+            await auto.catchError((Object _) {});
+          }
+          if (existing != null) {
+            await existing.catchError((Object _) => const <ScheduleMetadata>[]);
+          }
+          return _discoverHistoricalTermsImpl(
+            maxAcademicYears: maxAcademicYears,
+            forceRescan: forceRescan,
+          );
+        }().whenComplete(() {
+          if (identical(_manualDiscoveryInFlight, task)) {
+            _manualDiscoveryInFlight = null;
+          }
+        });
+    _manualDiscoveryInFlight = task;
+    return task;
   }
 
   Future<List<ScheduleMetadata>> _discoverHistoricalTermsImpl({
@@ -3983,7 +4149,14 @@ class TimetableController extends ChangeNotifier {
       if (forceRescan && existing != null) {
         try {
           await host.syncHistoricalTerm(term);
-        } catch (_) {}
+        } catch (error, stackTrace) {
+          _log.warning(
+            'history.term_resync_failed',
+            fields: {'stage': 'history.rescan', 'term_code': term},
+            error: error,
+            stackTrace: stackTrace,
+          );
+        }
         continue;
       }
       try {
@@ -4035,8 +4208,14 @@ class TimetableController extends ChangeNotifier {
         );
         await host._upsertScheduleMetadata(meta, persist: true);
         added.add(meta);
-      } catch (_) {
-        // 单个历史学期失败不影响继续发现或当前课表使用。
+      } catch (error, stackTrace) {
+        // 单个历史学期失败不影响继续发现或当前课表使用，但保留原因链便于诊断。
+        _log.warning(
+          'history.term_discovery_failed',
+          fields: {'stage': 'history.discovery', 'term_code': term},
+          error: error,
+          stackTrace: stackTrace,
+        );
       }
     }
     if (!listEquals(emptyTerms, host._schedulesIndex.checkedEmptyTerms)) {
@@ -6711,7 +6890,7 @@ class TimetableController extends ChangeNotifier {
         applyVerifiedBound: (stillBound) {
           _portalBound = stillBound;
           notifyListeners();
-          unawaited(updateNextDayReminder());
+          _scheduleNextDayReminder();
         },
         syncFromJwxt: syncFromJwxt,
         handleLogout: () => handleLogout(clearJwxt: true),
@@ -6734,7 +6913,7 @@ class TimetableController extends ChangeNotifier {
       notifyListeners();
     }
     if (dateChanged || weekChanged) {
-      unawaited(updateNextDayReminder());
+      _scheduleNextDayReminder();
     }
     if (_elapsedSinceSuccess(resumeRemoteSyncInterval)) {
       // 与冷启动一样走 _trigger（90 分钟节流不再套用；此处用 6h due）。

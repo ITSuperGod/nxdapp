@@ -282,8 +282,27 @@ class _AppIconEntryState extends State<_AppIconEntry>
 }
 
 /// 设置页里的播报入口：展示已勾选的内容与音色，点击进入播报设置。
-class _BroadcastEntry extends StatelessWidget {
+class _BroadcastEntry extends StatefulWidget {
   const _BroadcastEntry();
+
+  @override
+  State<_BroadcastEntry> createState() => _BroadcastEntryState();
+}
+
+class _BroadcastEntryState extends State<_BroadcastEntry> {
+  bool _opening = false;
+
+  Future<void> _open() async {
+    if (_opening) return;
+    _opening = true;
+    try {
+      await BroadcastSettingsController.instance.load();
+      if (!mounted) return;
+      await AppNavigation.push(context, '/settings/broadcast');
+    } finally {
+      _opening = false;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -314,12 +333,7 @@ class _BroadcastEntry extends StatelessWidget {
             title: const Text('今日播报'),
             subtitle: Text(summary),
             trailing: Icon(Icons.chevron_right, color: palette.chevron),
-            onTap: () async {
-              await settings.load();
-              if (context.mounted) {
-                await AppNavigation.push(context, '/settings/broadcast');
-              }
-            },
+            onTap: _open,
           );
         },
       ),

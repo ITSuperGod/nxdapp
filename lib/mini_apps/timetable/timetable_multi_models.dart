@@ -1,5 +1,7 @@
 // 多课表元数据模型、学期命名与学年学期比较（纯 Dart，不依赖 Flutter）。
 
+import 'timetable_models.dart';
+
 export '../../core/auth/enrollment_year.dart' show enrollmentYearFromStudentId;
 
 /// 默认（当前学期/初始）课表标识；数据仍保存在 `timetable/` 根目录以保持向后兼容。
@@ -39,7 +41,7 @@ class JwxtTermOption {
 /// - 其他格式直接返回原代码兜底。
 String formatTermScheduleName(String termCode) {
   final trimmed = termCode.trim();
-  if (trimmed.isEmpty) return '我的课表';
+  if (trimmed.isEmpty) return kDefaultScheduleName;
   final match = RegExp(r'^(\d{4})-(\d{4})-(\d+)$').firstMatch(trimmed);
   if (match == null) return trimmed;
   final startYear = match.group(1)!;
@@ -178,7 +180,9 @@ class ScheduleMetadata {
       id: id,
       name: name.isNotEmpty
           ? name
-          : (termCode.isNotEmpty ? formatTermScheduleName(termCode) : '我的课表'),
+          : (termCode.isNotEmpty
+                ? formatTermScheduleName(termCode)
+                : kDefaultScheduleName),
       customName: raw['customName'] == true,
       sourceKind: sourceKind,
       termCode: termCode,

@@ -459,11 +459,12 @@ class VpnAuth {
         ),
       );
       vpnLog('registration.completed');
-    } catch (error) {
+    } catch (error, stackTrace) {
       vpnLog(
         'registration.failed',
         fields: {'outcome': 'skipped'},
         error: error,
+        stackTrace: stackTrace,
       );
       // 网关已经接受握手，不因非必需的维护接口失败中断用户请求。
     }

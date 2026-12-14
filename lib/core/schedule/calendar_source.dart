@@ -74,6 +74,7 @@ class CalendarScheduleItem {
     required this.isExam,
     this.location = '',
     this.note = '',
+    this.isPartner = false,
   });
 
   final String id;
@@ -86,6 +87,9 @@ class CalendarScheduleItem {
   final bool isExam;
   final String location;
   final String note;
+
+  /// 是否来自情侣课表（TA 的考试或其他日程）；日程页用不同标签和配色区分。
+  final bool isPartner;
 }
 
 /// 一次同步的结果。

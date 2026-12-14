@@ -15,8 +15,9 @@ const kClassroomColor = Color(0xFF722ED1);
 /// 集中按 [AppPalette] 取色，调用方不必各自判断明暗。
 abstract final class ClassroomFillColors {
   /// 置灰标签、已过时段格的底色。
-  static Color muted(AppPalette palette) =>
-      palette.isDark ? palette.rowDivider : const Color(0xFFF7F8FA);
+  static Color muted(AppPalette palette) => palette.isDark
+      ? palette.rowDivider
+      : Color.alphaBlend(palette.hint.withValues(alpha: 0.08), palette.surface);
 
   /// 置灰态的前景文字与图标。
   static Color mutedForeground(AppPalette palette) => palette.chevron;

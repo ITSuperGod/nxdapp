@@ -55,12 +55,12 @@ class BulletinStore {
     try {
       await _pendingSave;
       final file = await _file();
-      if (file == null || !await file.exists()) {
-        return const BulletinLocalData();
-      }
+      if (file == null) return const BulletinLocalData();
+      final target = await file.exists() ? file : File('${file.path}.bak');
+      if (!await target.exists()) return const BulletinLocalData();
       return await compute(
         _decodeLocalData,
-        await file.readAsString(),
+        await target.readAsString(),
         debugLabel: 'bulletin.decode_cache',
       );
     } catch (error, stackTrace) {
@@ -82,7 +82,9 @@ class BulletinStore {
             data,
             debugLabel: 'bulletin.encode_cache',
           );
-          await file.writeAsString(encoded, flush: true);
+          final temporary = File('${file.path}.tmp');
+          await temporary.writeAsString(encoded, flush: true);
+          await _replaceFile(file, temporary);
         } catch (error, stackTrace) {
           SilentRefresh.degradeCurrent(reason: 'cache_write_failed');
           AppLog.reportOutcome('degraded', reason: 'cache_write_failed');
@@ -95,6 +97,55 @@ class BulletinStore {
         }
       }),
     );
+  }
+
+  /// 优先原子重命名覆盖；平台拒绝覆盖时改为先备份旧文件再替换，失败时恢复。
+  Future<void> _replaceFile(File target, File temporary) async {
+    try {
+      await temporary.rename(target.path);
+      return;
+    } on FileSystemException {
+      // 继续尝试备份替换。
+    }
+    final backup = File('${target.path}.bak');
+    if (await target.exists()) {
+      if (await backup.exists()) await backup.delete();
+      await target.rename(backup.path);
+    }
+    try {
+      await temporary.rename(target.path);
+    } catch (error, stackTrace) {
+      if (!await target.exists() && await backup.exists()) {
+        try {
+          await backup.rename(target.path);
+        } catch (restoreError, restoreStack) {
+          _log.warning(
+            'cache.restore_failed',
+            fields: {'file_kind': _fileName},
+            error: restoreError,
+            stackTrace: restoreStack,
+          );
+        }
+      }
+      _log.warning(
+        'cache.replace_failed',
+        fields: {'file_kind': _fileName},
+        error: error,
+        stackTrace: stackTrace,
+      );
+      rethrow;
+    }
+    try {
+      if (await backup.exists()) await backup.delete();
+    } catch (error) {
+      _log.debug(
+        'cache.backup_cleanup_failed',
+        fields: {
+          'file_kind': _fileName,
+          'error_type': error.runtimeType.toString(),
+        },
+      );
+    }
   }
 }
 

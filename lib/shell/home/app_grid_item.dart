@@ -33,7 +33,7 @@ class AppGridItem extends StatelessWidget {
     final dark = palette.isDark;
     // 深色下把品牌色提亮，避免在深色底上发闷；底块用品牌色低透明度叠在卡片
     // 底色上，得到同色系的浅底。
-    final iconColor = dark ? Color.lerp(brand, Colors.white, 0.3)! : brand;
+    final iconColor = dark ? Color.lerp(brand, palette.titleText, 0.3)! : brand;
     final tileColor = Color.alphaBlend(
       brand.withValues(alpha: dark ? 0.24 : 0.12),
       palette.surface,
@@ -91,7 +91,8 @@ class AppGridItem extends StatelessWidget {
       // 图形自己决定怎么响应尺寸与颜色（颜色从 IconTheme 取）。
       return build(context);
     }
-    final iconColor = IconTheme.of(context).color ?? Colors.white;
+    final iconColor =
+        IconTheme.of(context).color ?? AppPalette.of(context).titleText;
     if (app.glyph case final glyph?) {
       return Center(
         child: Text(

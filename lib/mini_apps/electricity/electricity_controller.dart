@@ -89,6 +89,7 @@ class ElectricityController extends ChangeNotifier {
   Future<void>? _starting;
   Future<void>? _loadingLocal;
   Future<void>? _refreshing;
+  int? _refreshingRevision;
   int _bindingRevision = 0;
 
   ElecRoom? get room => _room;
@@ -165,10 +166,18 @@ class ElectricityController extends ChangeNotifier {
     bool? knownBinding,
     bool userInitiated = false,
     String? trigger,
-  }) {
-    if (_refreshing case final refreshing?) {
-      return SilentRefresh.join(refreshing);
+  }) async {
+    // 同一代次并发调用共用同一次请求；换绑或换宿舍后旧请求已失效，
+    // 必须等它结束再为当前选择发起新请求，不能直接 join 旧结果。
+    while (true) {
+      final refreshing = _refreshing;
+      if (refreshing == null) break;
+      if (_refreshingRevision == _bindingRevision) {
+        return SilentRefresh.join(refreshing);
+      }
+      await refreshing;
     }
+    final revision = _bindingRevision;
     late final Future<void> future;
     future = SilentRefresh.track(
       () =>
@@ -177,10 +186,14 @@ class ElectricityController extends ChangeNotifier {
             userInitiated: userInitiated,
             trigger: trigger,
           ).whenComplete(() {
-            if (identical(_refreshing, future)) _refreshing = null;
+            if (identical(_refreshing, future)) {
+              _refreshing = null;
+              _refreshingRevision = null;
+            }
           }),
     );
     _refreshing = future;
+    _refreshingRevision = revision;
     return SilentRefresh.join(future);
   }
 
@@ -254,13 +267,21 @@ class ElectricityController extends ChangeNotifier {
   }
 
   Future<void> bindRoom(ElecRoom room) async {
+    final revision = ++_bindingRevision;
     await _ensureLocalLoaded();
+    if (revision != _bindingRevision) return;
     await _log.operation('room.bind', () async {
       await ElectricityStore.saveRoom(room);
+      if (revision != _bindingRevision) return;
       _room = room;
-      _latest = await _readLatest(room);
+      final latest = await _readLatest(room);
+      if (revision != _bindingRevision) return;
+      _latest = latest;
       _error = null;
       notifyListeners();
+      // 旧宿舍的请求可能仍在返回；等它结束后再为新宿舍拉取余额。
+      if (_refreshing case final refreshing?) await refreshing;
+      if (revision != _bindingRevision) return;
       await refresh();
     });
   }

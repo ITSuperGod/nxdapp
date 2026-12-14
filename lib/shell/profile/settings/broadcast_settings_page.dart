@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/app_snack_bar.dart';
 import '../../../core/colors.dart';
+import '../../../core/logging/app_log.dart';
 import '../../../mini_apps/timetable/timetable_controller.dart';
 import '../../broadcast/broadcast_settings.dart';
 import '../../broadcast/broadcast_tts.dart';
@@ -18,6 +19,7 @@ class BroadcastSettingsPage extends StatefulWidget {
 }
 
 class _BroadcastSettingsPageState extends State<BroadcastSettingsPage> {
+  static final _log = AppLog.logger('shell.profile.broadcast_settings');
   final BroadcastSettingsController _settings =
       BroadcastSettingsController.instance;
   final TextEditingController _city = TextEditingController();
@@ -119,31 +121,10 @@ class _BroadcastSettingsPageState extends State<BroadcastSettingsPage> {
   }
 
   Future<String?> _askText(String title, String hint) async {
-    final controller = TextEditingController();
     final value = await showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(title),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          maxLength: 40,
-          decoration: InputDecoration(hintText: hint),
-          onSubmitted: (value) => Navigator.of(context).pop(value),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('取消'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(controller.text),
-            child: const Text('添加'),
-          ),
-        ],
-      ),
+      builder: (_) => _TextPromptDialog(title: title, hint: hint),
     );
-    controller.dispose();
     final text = value?.trim() ?? '';
     return text.isEmpty ? null : text;
   }
@@ -211,19 +192,18 @@ class _BroadcastSettingsPageState extends State<BroadcastSettingsPage> {
         await BroadcastSpeechPlayer.instance.play(bytes);
       } on BroadcastVoiceException catch (error) {
         if (mounted) _message(error.message);
-      } catch (error) {
+      } catch (error, stackTrace) {
+        _log.warning('preview_failed', error: error, stackTrace: stackTrace);
         if (mounted) _message('在线音色播放失败，请稍后重试');
       } finally {
         if (mounted) setState(() => _previewing = false);
       }
       return;
     }
+    var started = false;
     try {
       if (!await BroadcastTts.instance.available()) {
-        if (mounted) {
-          setState(() => _previewing = false);
-          _message('当前设备暂不支持语音播报');
-        }
+        if (mounted) _message('当前设备暂不支持语音播报');
         return;
       }
       _previewSubscription ??= BroadcastTts.instance.events.listen((event) {
@@ -236,11 +216,15 @@ class _BroadcastSettingsPageState extends State<BroadcastSettingsPage> {
         }
       });
       await BroadcastTts.instance.speak(_previewText, rate: _rate);
+      started = true;
     } on BroadcastTtsException catch (error) {
-      if (mounted) {
-        setState(() => _previewing = false);
-        _message(error.message);
-      }
+      if (mounted) _message(error.message);
+    } catch (error, stackTrace) {
+      _log.warning('preview_failed', error: error, stackTrace: stackTrace);
+      if (mounted) _message('系统音色播放失败，请稍后重试');
+    } finally {
+      // 启动失败或停止事件先到时统一复位；成功启动后由事件回调复位。
+      if (!started && mounted) setState(() => _previewing = false);
     }
   }
 
@@ -522,6 +506,51 @@ class _BroadcastSettingsPageState extends State<BroadcastSettingsPage> {
           );
         },
       ),
+    );
+  }
+}
+
+/// 输入歌手或歌曲名的对话框；自行持有并释放输入控制器。
+class _TextPromptDialog extends StatefulWidget {
+  const _TextPromptDialog({required this.title, required this.hint});
+
+  final String title;
+  final String hint;
+
+  @override
+  State<_TextPromptDialog> createState() => _TextPromptDialogState();
+}
+
+class _TextPromptDialogState extends State<_TextPromptDialog> {
+  final _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.title),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        maxLength: 40,
+        decoration: InputDecoration(hintText: widget.hint),
+        onSubmitted: (value) => Navigator.of(context).pop(value),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(_controller.text),
+          child: const Text('添加'),
+        ),
+      ],
     );
   }
 }

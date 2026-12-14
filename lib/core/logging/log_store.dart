@@ -1224,7 +1224,28 @@ class RotatingLogStore {
         } catch (_) {
           if (sanitizer != null) {
             recovered = true;
-            continue;
+            // 单条水合失败不能静默丢掉证据；保留已脱敏记录并标明不完整原因。
+            final reference = entry.record;
+            if (reference != null) {
+              try {
+                final attrs = reference['attrs'];
+                final details = attrs is Map && attrs['details'] is Map
+                    ? Map<String, Object?>.from(attrs['details'] as Map)
+                    : <String, Object?>{};
+                details['complete'] = false;
+                details['incomplete_reason'] =
+                    'diagnostic_record_hydration_failed';
+                line = jsonEncode({
+                  ...reference,
+                  'attrs': {
+                    if (attrs is Map) ...Map<String, Object?>.from(attrs),
+                    'details': details,
+                  },
+                });
+              } catch (_) {
+                // 连回退结构也无法编码时至少保留已脱敏索引行。
+              }
+            }
           }
         }
         final at = recordAt ?? _recordTime(line) ?? modified;

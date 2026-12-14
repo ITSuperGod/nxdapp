@@ -2423,7 +2423,7 @@ const Color _coupleFillLight = Color(0xFFFFD3E0);
 const Color _coupleFillDark = Color(0xFF432631);
 const Color _coupleTextLight = Color(0xFF9C2B52);
 const Color _coupleTextDark = Color(0xFFFFB6CD);
-const Color _coupleAccent = Color(0xFFE8558A);
+const Color _coupleAccent = Color(kCoupleAccentArgb);
 
 /// TA 的一节课：粉色块，只读。
 class _PartnerCell extends StatelessWidget {

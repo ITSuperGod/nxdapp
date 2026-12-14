@@ -12,6 +12,7 @@ import 'timetable_change_alert.dart';
 import 'timetable_controller.dart';
 import 'timetable_notify_bridge.dart' show WidgetPinSize;
 import 'timetable_import_page.dart';
+import 'timetable_models.dart';
 import 'timetable_perf.dart';
 import 'timetable_settings_page.dart';
 import 'timetable_switcher_sheet.dart';
@@ -1127,7 +1128,7 @@ class _TopBar extends StatelessWidget {
             _IconBtn(
               key: const Key('timetable_couple_button'),
               icon: coupleActive ? Icons.favorite : Icons.favorite_border,
-              color: coupleActive ? const Color(0xFFE8558A) : null,
+              color: coupleActive ? const Color(kCoupleAccentArgb) : null,
               onTap: onCouple,
               tooltip: '情侣课表',
             ),

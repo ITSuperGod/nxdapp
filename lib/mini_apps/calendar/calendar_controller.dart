@@ -53,6 +53,8 @@ class CalendarController extends ChangeNotifier {
   bool _started = false;
   bool _disposed = false;
   Future<void>? _starting;
+  Future<void>? _syncTask;
+  Future<void> _stateQueue = Future<void>.value();
   String? _message;
 
   CalendarSchoolSource? _attachedSource;
@@ -203,7 +205,21 @@ class CalendarController extends ChangeNotifier {
     });
   }
 
-  Future<void> _reconcileSyncNow() async {
+  /// 串行执行会修改 `_snapshot` / `_stored` / `_badges` 并落盘的操作，
+  /// 避免对账与同步交错覆盖彼此结果。
+  Future<T> _serializedState<T>(Future<T> Function() action) {
+    final completer = Completer<T>();
+    _stateQueue = _stateQueue.then((_) async {
+      try {
+        completer.complete(await action());
+      } catch (error, stackTrace) {
+        completer.completeError(error, stackTrace);
+      }
+    });
+    return completer.future;
+  }
+
+  Future<void> _reconcileSyncNow() => _serializedState(() async {
     final source = CalendarSchool.source;
     if (source == null) return;
     final successAt = source.lastSyncSuccessAt;
@@ -228,20 +244,23 @@ class CalendarController extends ChangeNotifier {
     _snapshot = after;
     _stored = _stored.copyWith(lastSeenSyncAt: marker);
     await CalendarStore.saveSnapshot(after);
-    await _persistState();
+    await _persistStateLocked();
     if (changed) {
       _refreshAll();
       _notify();
     }
-  }
+  });
 
   /// 手动或自动同步一次；未绑定时只提示，不弹错误。
   ///
-  /// 手动与自动共用同一个在途标记，避免启动时的自动同步与按钮重复请求。
+  /// 手动与自动共用同一个在途任务，避免启动时的自动同步与按钮重复请求；
+  /// 已有任务在跑时调用方会等待它结束。
   Future<void> syncNow({bool automatic = false}) async {
-    if (_syncing) return;
     await ensureStarted();
-    if (_syncing) return;
+    if (_syncTask case final running?) {
+      await running;
+      return;
+    }
     final source = CalendarSchool.source;
     if (source == null) {
       _message = '课表模块不可用，无法更新课程与考试';
@@ -249,8 +268,25 @@ class CalendarController extends ChangeNotifier {
       return;
     }
     _syncing = true;
+    final task = _syncWithSource(source, automatic: automatic);
+    _syncTask = task;
     if (!automatic) _message = null;
     _notify();
+    try {
+      await task;
+    } finally {
+      if (identical(_syncTask, task)) {
+        _syncTask = null;
+        _syncing = false;
+        _notify();
+      }
+    }
+  }
+
+  Future<void> _syncWithSource(
+    CalendarSchoolSource source, {
+    required bool automatic,
+  }) async {
     try {
       final outcome = await source.sync();
       if (!outcome.ok) {
@@ -260,27 +296,28 @@ class CalendarController extends ChangeNotifier {
         return;
       }
       final after = source.contentFingerprints();
-      final days = _snapshot.isEmpty ? <String>{} : _diffDays(_snapshot, after);
-      if (days.isNotEmpty) _badges.addAll(days);
-      _snapshot = after;
-      _stored = _stored.copyWith(
-        lastSeenSyncAt:
-            source.lastSyncSuccessAt?.toIso8601String() ??
-            _clock().toIso8601String(),
-        lastAutoSyncDate: calendarDayKey(_clock()),
-      );
-      await CalendarStore.saveSnapshot(after);
-      await _persistState();
-      if (!automatic) {
-        _message = days.isEmpty ? '已更新，没有新的变化' : '已更新课程与考试';
-      }
-      _refreshAll();
+      await _serializedState(() async {
+        final days = _snapshot.isEmpty
+            ? <String>{}
+            : _diffDays(_snapshot, after);
+        if (days.isNotEmpty) _badges.addAll(days);
+        _snapshot = after;
+        _stored = _stored.copyWith(
+          lastSeenSyncAt:
+              source.lastSyncSuccessAt?.toIso8601String() ??
+              _clock().toIso8601String(),
+          lastAutoSyncDate: calendarDayKey(_clock()),
+        );
+        await CalendarStore.saveSnapshot(after);
+        await _persistStateLocked();
+        if (!automatic) {
+          _message = days.isEmpty ? '已更新，没有新的变化' : '已更新课程与考试';
+        }
+        _refreshAll();
+      });
     } catch (error, stackTrace) {
       _log.warning('sync.failed', error: error, stackTrace: stackTrace);
       if (!automatic) _message = '更新失败，请稍后重试';
-    } finally {
-      _syncing = false;
-      _notify();
     }
   }
 
@@ -527,7 +564,9 @@ class CalendarController extends ChangeNotifier {
             CalendarEntry(
               id: item.id,
               kind: item.isExam
-                  ? CalendarEntryKind.exam
+                  ? (item.isPartner
+                        ? CalendarEntryKind.partnerExam
+                        : CalendarEntryKind.exam)
                   : CalendarEntryKind.other,
               title: item.title,
               date: day,
@@ -573,7 +612,9 @@ class CalendarController extends ChangeNotifier {
     return days;
   }
 
-  Future<void> _persistState() async {
+  Future<void> _persistState() => _serializedState(_persistStateLocked);
+
+  Future<void> _persistStateLocked() async {
     _stored = _stored.copyWith(badges: Set<String>.of(_badges));
     await CalendarStore.saveState(_stored);
   }

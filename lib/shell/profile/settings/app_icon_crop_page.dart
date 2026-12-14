@@ -61,13 +61,26 @@ class _AppIconCropPageState extends State<AppIconCropPage> {
     super.dispose();
   }
 
+  static double _coverScale(ui.Image image, double side) =>
+      image.width >= image.height ? side / image.height : side / image.width;
+
+  /// 首帧构建只计算布局，等帧结束再更新变换矩阵，避免在 build 期间触发监听通知。
+  void _schedulePrepareViewport(double side) {
+    final image = _image;
+    if (image == null) return;
+    final displayScale = _coverScale(image, side);
+    if (_viewportSide == side && _displayScale == displayScale) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _prepareViewport(side);
+    });
+  }
+
   /// 让原图以最小 cover 比例居中；原图四边始终可拖动到方框内。
   void _prepareViewport(double side) {
     final image = _image;
     if (image == null) return;
-    final displayScale = image.width >= image.height
-        ? side / image.height
-        : side / image.width;
+    final displayScale = _coverScale(image, side);
     if (_viewportSide == side && _displayScale == displayScale) return;
     final previousSide = _viewportSide;
     _viewportSide = side;
@@ -204,7 +217,7 @@ class _AppIconCropPageState extends State<AppIconCropPage> {
                   .clamp(160.0, 420.0)
                   .clamp(0.0, constraints.maxWidth)
                   .toDouble();
-              _prepareViewport(side);
+              _schedulePrepareViewport(side);
               return SingleChildScrollView(
                 child: ConstrainedBox(
                   constraints: BoxConstraints(minHeight: constraints.maxHeight),
@@ -228,7 +241,9 @@ class _AppIconCropPageState extends State<AppIconCropPage> {
                           child: Builder(
                             builder: (context) {
                               final image = _image;
-                              final displayScale = _displayScale;
+                              final displayScale = image == null
+                                  ? null
+                                  : _coverScale(image, side);
                               return SizedBox.square(
                                 dimension: side,
                                 child: Stack(

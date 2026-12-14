@@ -72,6 +72,22 @@ TimetableSyncFailure classifySyncError(Object e) {
   return TimetableSyncFailure.unknown;
 }
 
+/// 将同步失败原因转换为可展示给用户的安全提示文案。
+String timetableSyncFailureMessage(TimetableSyncFailure failure) {
+  switch (failure) {
+    case TimetableSyncFailure.none:
+      return '';
+    case TimetableSyncFailure.network:
+      return '网络异常，同步失败，请稍后重试';
+    case TimetableSyncFailure.server:
+      return '教务服务暂时不可用，请稍后重试';
+    case TimetableSyncFailure.sessionExpired:
+      return '登录已过期，请重新登录后同步';
+    case TimetableSyncFailure.unknown:
+      return '同步失败，请稍后重试';
+  }
+}
+
 /// 一次同步（任意来源）结束后的结果。
 @immutable
 class TimetableSyncOutcome {

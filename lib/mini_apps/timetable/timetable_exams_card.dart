@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../core/navigation/app_navigation.dart';
 import 'timetable_controller.dart';
+import 'timetable_exam_detail_sheet.dart';
+import 'timetable_exam_merge.dart';
 import 'timetable_schedule_event.dart';
 import 'timetable_schedule_event_layout.dart';
 import 'timetable_theme.dart';
@@ -20,6 +24,104 @@ List<ScheduleEvent> upcomingExams(
   TimetableController controller, {
   required DateTime today,
 }) => controller.upcomingExamsOn(today);
+
+/// 考试卡片与考试安排页展示的一条考试记录。
+///
+/// [isPartner] 为 true 表示来自情侣课表的 TA 的考试：只能查看，不能编辑、删除或定位到主课表。
+@immutable
+class TimetableExamItem {
+  const TimetableExamItem({
+    required this.event,
+    required this.controller,
+    this.isPartner = false,
+  });
+
+  /// 考试事件。
+  final ScheduleEvent event;
+
+  /// 该考试所属的课表控制器（用于读取考试元信息、配色与判定覆盖）。
+  final TimetableController controller;
+
+  /// 是否来自情侣课表（TA 的考试）。
+  final bool isPartner;
+
+  /// 行 key 后缀；TA 的考试加前缀，避免与主课表同 id 的条目冲突。
+  String get keyId => isPartner ? 'partner:${event.id}' : event.id;
+}
+
+int _compareExamDateAsc(ScheduleEvent a, ScheduleEvent b) {
+  final byDate = DateTime(
+    a.date.year,
+    a.date.month,
+    a.date.day,
+  ).compareTo(DateTime(b.date.year, b.date.month, b.date.day));
+  if (byDate != 0) return byDate;
+  return a.start.compareTo(b.start);
+}
+
+int _compareExamDateDesc(ScheduleEvent a, ScheduleEvent b) {
+  final byDate = DateTime(
+    b.date.year,
+    b.date.month,
+    b.date.day,
+  ).compareTo(DateTime(a.date.year, a.date.month, a.date.day));
+  if (byDate != 0) return byDate;
+  return b.start.compareTo(a.start);
+}
+
+/// 当前可见的即将到来考试：主课表在前，开启情侣叠加时只读并入未被主课表同场去重覆盖的 TA 考试。
+List<TimetableExamItem> upcomingExamItems(
+  TimetableController controller, {
+  required DateTime today,
+}) {
+  final primary = controller.upcomingExamsOn(today);
+  final items = <TimetableExamItem>[
+    for (final event in primary)
+      TimetableExamItem(event: event, controller: controller),
+  ];
+  final partner = controller.coupleOverlayController;
+  if (partner == null) return items;
+  final partnerExams = partner.upcomingExamsOn(today);
+  var added = false;
+  for (final event in partnerExams) {
+    if (primary.any((mine) => isSameExam(mine, event))) continue;
+    items.add(
+      TimetableExamItem(event: event, controller: partner, isPartner: true),
+    );
+    added = true;
+  }
+  if (added) {
+    items.sort((a, b) => _compareExamDateAsc(a.event, b.event));
+  }
+  return items;
+}
+
+/// 当前可见的已结束考试：主课表在前，开启情侣叠加时只读并入未被主课表同场去重覆盖的 TA 考试。
+List<TimetableExamItem> pastExamItems(
+  TimetableController controller, {
+  required DateTime today,
+}) {
+  final primary = controller.pastExamsOn(today);
+  final items = <TimetableExamItem>[
+    for (final event in primary)
+      TimetableExamItem(event: event, controller: controller),
+  ];
+  final partner = controller.coupleOverlayController;
+  if (partner == null) return items;
+  final partnerExams = partner.pastExamsOn(today);
+  var added = false;
+  for (final event in partnerExams) {
+    if (primary.any((mine) => isSameExam(mine, event))) continue;
+    items.add(
+      TimetableExamItem(event: event, controller: partner, isPartner: true),
+    );
+    added = true;
+  }
+  if (added) {
+    items.sort((a, b) => _compareExamDateDesc(a.event, b.event));
+  }
+  return items;
+}
 
 /// 距今天的天数（today / date 都只取年月日）。date 早于今天返回负数。
 int examDaysAway(DateTime today, DateTime date) {
@@ -138,7 +240,9 @@ class _TimetableExamsCardState extends State<TimetableExamsCard> {
   @override
   void initState() {
     super.initState();
-    _controller.ensureStarted();
+    unawaited(
+      _controller.ensureStarted().then((_) => _controller.ensureCoupleLoaded()),
+    );
   }
 
   void _openExams() => AppNavigation.push(context, '/apps/exam-schedule');
@@ -149,7 +253,7 @@ class _TimetableExamsCardState extends State<TimetableExamsCard> {
       listenable: _controller,
       builder: (context, _) {
         final now = widget.now?.call() ?? _controller.today;
-        final exams = upcomingExams(_controller, today: now);
+        final exams = upcomingExamItems(_controller, today: now);
         // 一场近期考试都没有：整张卡片隐藏。
         if (exams.isEmpty) return const SizedBox.shrink();
         final visibleExams = exams.take(_controller.settings.homeMaxExams);
@@ -170,16 +274,28 @@ class _TimetableExamsCardState extends State<TimetableExamsCard> {
               children: [
                 _Header(count: exams.length, onTap: _openExams),
                 const SizedBox(height: 6),
-                for (final e in visibleExams)
+                for (final item in visibleExams)
                   _ExamRow(
-                    controller: _controller,
-                    event: e,
+                    item: item,
                     today: now,
-                    onTap: () => AppNavigation.push(
-                      context,
-                      '/apps/timetable',
-                      extra: e,
-                    ),
+                    onTap: () {
+                      if (item.isPartner) {
+                        unawaited(
+                          showExamDetailSheet(
+                            context,
+                            event: item.event,
+                            controller: item.controller,
+                            readOnly: true,
+                          ),
+                        );
+                        return;
+                      }
+                      AppNavigation.push(
+                        context,
+                        '/apps/timetable',
+                        extra: item.event,
+                      );
+                    },
                   ),
               ],
             ),
@@ -240,19 +356,20 @@ class _Header extends StatelessWidget {
 /// 一场考试的一行：左侧 3dp 色条 + 课程名与右上倒计时 / 日期时间 / 仅教室名与右对齐座位号。
 class _ExamRow extends StatelessWidget {
   const _ExamRow({
-    required this.controller,
-    required this.event,
+    required this.item,
     required this.today,
     required this.onTap,
   });
 
-  final TimetableController controller;
-  final ScheduleEvent event;
+  final TimetableExamItem item;
   final DateTime today;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
+    final controller = item.controller;
+    final event = item.event;
+    final keyId = item.keyId;
     final colors = TimetableTheme.colorsOf(context);
     final accent = scheduleAccentOnWhite(controller, event);
     final done = examDaysAway(today, event.date) < 0;
@@ -265,7 +382,7 @@ class _ExamRow extends StatelessWidget {
     final hasRoomOrSeat = event.location.isNotEmpty || seatLabel.isNotEmpty;
 
     return InkWell(
-      key: Key('exams_card_row_${event.id}'),
+      key: Key('exams_card_row_$keyId'),
       onTap: onTap,
       borderRadius: BorderRadius.circular(8),
       child: Padding(
@@ -314,9 +431,18 @@ class _ExamRow extends StatelessWidget {
                             ),
                           ),
                         ),
+                        if (item.isPartner) ...[
+                          const SizedBox(width: 6),
+                          Text(
+                            'TA的考试',
+                            style: TimetableTheme.microStyle(
+                              color: colors.hint,
+                            ),
+                          ),
+                        ],
                         const SizedBox(width: 8),
                         ExamCountdownBadge(
-                          key: Key('exams_card_countdown_${event.id}'),
+                          key: Key('exams_card_countdown_$keyId'),
                           today: today,
                           date: event.date,
                           examAccent: accent,
@@ -350,7 +476,7 @@ class _ExamRow extends StatelessWidget {
                             const SizedBox(width: 8),
                             Text(
                               seatLabel,
-                              key: Key('exams_card_seat_${event.id}'),
+                              key: Key('exams_card_seat_$keyId'),
                               style: subStyle,
                             ),
                           ],

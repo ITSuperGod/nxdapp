@@ -553,13 +553,22 @@ class _DayCell extends StatelessWidget {
     final palette = AppPalette.of(context);
     final dark = palette.isDark;
     // 与原版 SmartCalendar 一致：0 条灰、1–2 条淡靛蓝、3–4 条浅黄、5 条以上橙。
-    // 深色下换成同色系的低亮度版本，保证文字对比度。今天与选中只用边框区分，
-    // 不覆盖忙碌底色。
+    // 底色由主题强调色/提醒色与卡片底色混合派生，深浅模式都保持文字对比度。
+    // 今天与选中只用边框区分，不覆盖忙碌底色。
     final background = switch (count) {
-      >= 5 => dark ? const Color(0xFF713C17) : const Color(0xFFFFCF9E),
-      >= 3 => dark ? const Color(0xFF554B19) : const Color(0xFFFFEDAD),
-      >= 1 => dark ? const Color(0xFF343E70) : const Color(0xFFE1E5FF),
-      _ => dark ? const Color(0xFF24262B) : const Color(0xFFF2F3F5),
+      >= 5 => Color.alphaBlend(
+        palette.warning.withValues(alpha: dark ? 0.44 : 0.32),
+        palette.surface,
+      ),
+      >= 3 => Color.alphaBlend(
+        palette.warning.withValues(alpha: dark ? 0.28 : 0.17),
+        palette.surface,
+      ),
+      >= 1 => Color.alphaBlend(
+        palette.accent.withValues(alpha: dark ? 0.34 : 0.16),
+        palette.surface,
+      ),
+      _ => palette.rowDivider,
     };
     final labelColor = inMonth ? palette.titleText : palette.hint;
     return Semantics(
@@ -633,7 +642,7 @@ class _DayCell extends StatelessWidget {
                   ],
                 ),
                 if (isExam)
-                  Positioned(top: 3, right: 3, child: _ExamBadge(dark: dark)),
+                  const Positioned(top: 3, right: 3, child: _ExamBadge()),
               ],
             ),
           ),
@@ -645,25 +654,24 @@ class _DayCell extends StatelessWidget {
 
 /// 日期格右上角的考试角标。
 class _ExamBadge extends StatelessWidget {
-  const _ExamBadge({required this.dark});
-
-  final bool dark;
+  const _ExamBadge();
 
   @override
   Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 2.5, vertical: 0.5),
       decoration: BoxDecoration(
-        color: dark ? const Color(0xFFE5484D) : const Color(0xFFE0302A),
+        color: palette.danger,
         borderRadius: BorderRadius.circular(4),
       ),
-      child: const Text(
+      child: Text(
         '考',
         style: TextStyle(
           fontSize: 8,
           height: 1.15,
           fontWeight: FontWeight.w700,
-          color: Colors.white,
+          color: palette.surface,
         ),
       ),
     );

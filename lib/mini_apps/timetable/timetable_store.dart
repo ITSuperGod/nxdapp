@@ -1150,19 +1150,58 @@ class TimetableStore {
 
   /// 将默认课表根目录中的单课表文件复制归档到 `schedules/<targetScheduleId>/`
   /// （如跨学期自动归档旧学期）。目标目录已有 `snapshot.json` 时跳过，避免覆盖已有记录。
+  ///
+  /// 先写其余文件并逐个原子替换，最后才写 `snapshot.json`；中途失败时不会留下
+  /// 带 `snapshot.json` 的半归档目录，重试仍可继续。
   static Future<void> archiveDefaultToSchedule(String targetScheduleId) async {
     final target = sanitizeScheduleId(targetScheduleId);
     if (target == kDefaultScheduleId) return;
-    final dir = await _dir();
-    if (dir == null) return;
-    final existingSnap = await _file(_snapshotFile, scheduleId: target);
-    if (existingSnap != null && await existingSnap.exists()) return;
-    for (final name in _perScheduleFiles) {
-      final src = await _file(name, scheduleId: kDefaultScheduleId);
-      if (src == null || !await src.exists()) continue;
-      final dst = await _file(name, forWrite: true, scheduleId: target);
-      if (dst == null) continue;
-      await dst.writeAsBytes(await src.readAsBytes(), flush: true);
+    try {
+      final dir = await _dir();
+      if (dir == null) return;
+      final existingSnap = await _file(_snapshotFile, scheduleId: target);
+      if (existingSnap != null && await existingSnap.exists()) return;
+      for (final name in _perScheduleFiles) {
+        if (name == _snapshotFile) continue;
+        await _archiveOneScheduleFile(name, target);
+      }
+      await _archiveOneScheduleFile(_snapshotFile, target);
+    } on TimetablePersistenceException {
+      rethrow;
+    } catch (error, stackTrace) {
+      _log.error(
+        'schedule.archive_failed',
+        fields: {'target_kind': 'schedule'},
+        error: error,
+        stackTrace: stackTrace,
+        errorKind: 'storage_write',
+      );
+      throw TimetablePersistenceException(
+        cause: error,
+        causeStackTrace: stackTrace,
+      );
+    }
+  }
+
+  static Future<void> _archiveOneScheduleFile(
+    String name,
+    String targetId,
+  ) async {
+    final src = await _file(name, scheduleId: kDefaultScheduleId);
+    if (src == null || !await src.exists()) return;
+    final bytes = await src.readAsBytes();
+    final dst = await _file(name, forWrite: true, scheduleId: targetId);
+    if (dst == null) return;
+    final temporary = File('${dst.path}.tmp');
+    try {
+      await temporary.writeAsBytes(bytes, flush: true);
+      if (await dst.exists()) await dst.delete();
+      await temporary.rename(dst.path);
+    } catch (_) {
+      try {
+        if (await temporary.exists()) await temporary.delete();
+      } catch (_) {}
+      rethrow;
     }
   }
 

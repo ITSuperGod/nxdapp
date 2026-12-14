@@ -19,9 +19,10 @@ extension BulletinSearchPalette on AppPalette {
   Color get searchCurrentHighlight =>
       isDark ? const Color(0xFFD21E39) : const Color(0xFFC31932);
 
-  Color get searchHighlightText => AppPalette.light.titleText;
+  // 普通命中是黄底，两套主题下都要用深色文字；当前命中是红底，用浅色文字。
+  Color get searchHighlightText => isDark ? pageBg : titleText;
 
-  Color get searchCurrentHighlightText => AppPalette.light.surface;
+  Color get searchCurrentHighlightText => isDark ? titleText : surface;
 }
 
 /// 合并短时间内的键入，只展示最新关键词和大小写选项的结果。

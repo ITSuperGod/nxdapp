@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -20,6 +21,7 @@ class _FakeSource implements CalendarSchoolSource {
   DateTime? successAt;
   CalendarSyncOutcome outcome = const CalendarSyncOutcome(ok: true);
   int syncCalls = 0;
+  Completer<void>? syncGate;
   Map<String, List<CalendarScheduleItem>> scheduleItems = {};
 
   @override
@@ -43,6 +45,8 @@ class _FakeSource implements CalendarSchoolSource {
   @override
   Future<CalendarSyncOutcome> sync() async {
     syncCalls++;
+    final gate = syncGate;
+    if (gate != null) await gate.future;
     return outcome;
   }
 
@@ -98,6 +102,18 @@ ResponseBody _jsonBody(Object body, {int status = 200}) =>
       },
     );
 
+Future<void> _deleteTempDirectory(Directory directory) async {
+  for (var attempt = 0; ; attempt++) {
+    try {
+      if (await directory.exists()) await directory.delete(recursive: true);
+      return;
+    } on FileSystemException {
+      if (attempt >= 5) rethrow;
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -122,7 +138,7 @@ void main() {
     CalendarSchool.source = null;
     AppDirectories.resetForTesting();
     await AppLog.resetForTesting();
-    if (await root.exists()) await root.delete(recursive: true);
+    await _deleteTempDirectory(root);
   });
 
   group('日历考试标注', () {
@@ -356,6 +372,58 @@ void main() {
     });
   });
 
+  group('同步并发与状态落盘', () {
+    test('并发手动同步共用同一在途请求，不重复调用数据源', () async {
+      await controller.ensureStarted();
+      final gate = Completer<void>();
+      source.syncGate = gate;
+      final first = controller.syncNow();
+      final second = controller.syncNow();
+      await pumpEventQueue();
+      expect(source.syncCalls, 1);
+
+      gate.complete();
+      await Future.wait([first, second]);
+      expect(source.syncCalls, 1);
+      expect(controller.syncing, isFalse);
+      expect(await CalendarStore.readState(), isA<CalendarStoredState>());
+    });
+
+    test('对账与同步排队执行，最终状态与快照都被写入', () async {
+      final dayKey = calendarDayKey(DateTime(2026, 12, 11));
+      final marker1 = DateTime(2026, 12, 11, 8).toIso8601String();
+      final marker2 = DateTime(2026, 12, 11, 8, 30);
+      const snapshotKey = 'course:1';
+      await CalendarStore.saveSnapshot({
+        snapshotKey: '2026-12-11|08:00|09:00|A',
+      });
+      await CalendarStore.saveState(
+        CalendarStoredState(
+          lastAutoSyncDate: '2026-12-10',
+          lastSeenSyncAt: marker1,
+        ),
+      );
+      source.successAt = marker2;
+      source.fingerprints = {snapshotKey: '2026-12-11|08:00|09:00|B'};
+      final gate = Completer<void>();
+      source.syncGate = gate;
+      final syncing = controller.syncNow();
+      final reconciling = controller.onAppStart();
+      await pumpEventQueue();
+      gate.complete();
+      await Future.wait([syncing, reconciling]);
+
+      expect(source.syncCalls, 1);
+      expect(await CalendarStore.readSnapshot(), {
+        snapshotKey: '2026-12-11|08:00|09:00|B',
+      });
+      final state = await CalendarStore.readState();
+      expect(state.lastAutoSyncDate, '2026-12-11');
+      expect(state.lastSeenSyncAt, marker2.toIso8601String());
+      expect(state.badges, {dayKey});
+    });
+  });
+
   group('本地存储', () {
     test('日程、待办、状态与指纹写入后可原样读回', () async {
       final event = _event(
@@ -407,6 +475,44 @@ void main() {
 
       expect(await CalendarStore.readEvents(), isEmpty);
       expect(await CalendarStore.readState(), isA<CalendarStoredState>());
+    });
+
+    test('主文件缺失时回退读取备份，保存后清理临时文件', () async {
+      final dir = Directory('${root.path}${Platform.pathSeparator}calendar');
+      await dir.create(recursive: true);
+      final primary = File(
+        '${dir.path}${Platform.pathSeparator}${CalendarStore.eventsFile}',
+      );
+      final backup = File('${primary.path}.bak');
+      final event = _event(
+        start: DateTime(2026, 12, 11, 10),
+        end: DateTime(2026, 12, 11, 11),
+      );
+      await backup.writeAsString(
+        jsonEncode({
+          'schemaVersion': CalendarStore.schemaVersion,
+          'events': [event.toJson()],
+        }),
+      );
+      expect((await CalendarStore.readEvents()).single.id, event.id);
+
+      final saved = await CalendarStore.saveEvents([event]);
+      expect(saved, isTrue);
+      expect(await primary.exists(), isTrue);
+      expect(await File('${primary.path}.tmp').exists(), isFalse);
+      expect((await CalendarStore.readEvents()).single.id, event.id);
+    });
+
+    test('存储目录不可用时保存返回 false 而不是抛异常', () async {
+      await File('${root.path}${Platform.pathSeparator}calendar')
+          .writeAsString('占用');
+
+      expect(await CalendarStore.saveEvents(const []), isFalse);
+      expect(
+        await CalendarStore.saveState(const CalendarStoredState()),
+        isFalse,
+      );
+      expect(await CalendarStore.readEvents(), isEmpty);
     });
   });
 

@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:cookie_jar/cookie_jar.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:xingli/core/app_directories.dart';
 import 'package:xingli/core/auth/campus_transport.dart';
 import 'package:xingli/core/auth/cas_session.dart';
 import 'package:xingli/core/auth/portal_cookie_store.dart';
@@ -14,7 +16,9 @@ import 'package:xingli/core/logging/diagnostic_error.dart';
 import 'package:xingli/mini_apps/academic/academic_api.dart';
 import 'package:xingli/mini_apps/academic/academic_models.dart';
 import 'package:xingli/mini_apps/electricity/electricity_api.dart';
+import 'package:xingli/mini_apps/electricity/electricity_controller.dart';
 import 'package:xingli/mini_apps/electricity/electricity_models.dart';
+import 'package:xingli/mini_apps/electricity/electricity_store.dart';
 import 'package:xingli/mini_apps/free_classroom/free_classroom_api.dart';
 import 'package:xingli/mini_apps/free_classroom/free_classroom_models.dart';
 import 'package:xingli/mini_apps/innovation_credit/innovation_credit_api.dart';
@@ -779,6 +783,102 @@ void main() {
       expect(h.targetRequests, hasLength(2));
     });
   }
+
+  group('电费绑定与本地存储', () {
+    const room1 = ElecRoom(
+      campus: ElecOption(name: '东区', value: '1'),
+      building: ElecOption(name: '1栋', value: '1&1'),
+      room: ElecOption(name: '101', value: '1&1&101'),
+    );
+    const room2 = ElecRoom(
+      campus: ElecOption(name: '东区', value: '1'),
+      building: ElecOption(name: '2栋', value: '1&2'),
+      room: ElecOption(name: '202', value: '1&2&202'),
+    );
+
+    test('换宿舍会作废旧刷新，等旧请求结束后再拉新宿舍余额', () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'electricity_test_',
+      );
+      AppDirectories.overrideForTesting(
+        applicationDocuments: () async => directory,
+      );
+      addTearDown(() async {
+        AppDirectories.resetForTesting();
+        if (await directory.exists()) await directory.delete(recursive: true);
+      });
+      final oldQuery = Completer<double>();
+      final queriedRooms = <String>[];
+      final appendedRooms = <String>[];
+      final controller = ElectricityController.forTesting(
+        bindingCheck: () async => true,
+        readRoom: () async => room1,
+        readLatest: (_) async => null,
+        queryBalance: (room) {
+          queriedRooms.add(room.room.value);
+          return room == room1 ? oldQuery.future : Future.value(20.0);
+        },
+        appendReading: (room, _) async => appendedRooms.add(room.room.value),
+      );
+      addTearDown(controller.dispose);
+
+      final oldRefresh = controller.refresh();
+      await pumpEventQueue();
+      expect(queriedRooms, [room1.room.value]);
+
+      final binding = controller.bindRoom(room2);
+      for (var i = 0; i < 50; i++) {
+        if (controller.room?.room.value == room2.room.value) break;
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(controller.room?.room.value, room2.room.value);
+      expect(queriedRooms, [room1.room.value]);
+
+      oldQuery.complete(5);
+      await Future.wait([oldRefresh, binding]);
+
+      expect(queriedRooms, [room1.room.value, room2.room.value]);
+      expect(appendedRooms, [room2.room.value]);
+      expect(controller.room?.room.value, room2.room.value);
+      expect(controller.latest?.kwh, 20);
+      expect(controller.loading, isFalse);
+      expect(controller.error, isNull);
+    });
+
+    test('并发追加历史不丢记录，主文件缺失时回退备份', () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'electricity_store_',
+      );
+      AppDirectories.overrideForTesting(
+        applicationDocuments: () async => directory,
+      );
+      addTearDown(() async {
+        AppDirectories.resetForTesting();
+        if (await directory.exists()) await directory.delete(recursive: true);
+      });
+      final first = ElecReading(time: DateTime(2026, 12, 10, 8), kwh: 30);
+      final second = ElecReading(time: DateTime(2026, 12, 10, 9), kwh: 29.5);
+
+      await Future.wait([
+        ElectricityStore.appendReading(room1, first),
+        ElectricityStore.appendReading(room1, second),
+      ]);
+      final history = await ElectricityStore.readHistory(room1);
+      expect(history.map((r) => r.kwh), [30, 29.5]);
+      final latest = await ElectricityStore.latest(room1);
+      expect(latest?.time, second.time);
+      expect(latest?.kwh, second.kwh);
+
+      final historyFile = File(
+        '${directory.path}${Platform.pathSeparator}electricity'
+        '${Platform.pathSeparator}history.json',
+      );
+      expect(await historyFile.exists(), isTrue);
+      expect(await File('${historyFile.path}.tmp').exists(), isFalse);
+      await historyFile.rename('${historyFile.path}.bak');
+      expect((await ElectricityStore.readHistory(room1)).length, 2);
+    });
+  });
 }
 
 /// 已登录页面常见的导航栏：CAS 注销链接与子系统自己的 /AuthServer 路径。

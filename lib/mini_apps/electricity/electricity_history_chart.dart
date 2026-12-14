@@ -178,9 +178,11 @@ class ElectricityHistoryChart extends StatelessWidget {
             touchTooltipData: LineTouchTooltipData(
               fitInsideHorizontally: true,
               fitInsideVertically: true,
-              // tooltip 两套主题下都画成深底白字：深色里 titleText 是浅色，
-              // 直接拿来当底色会和白字糊在一起，这里固定用浅色色板的主文字色。
-              getTooltipColor: (_) => AppColors.titleText,
+              // tooltip 两套主题下都画成深底白字：浅色下主文字色本身就是深色，
+              // 深色下把它压暗后再作为底色，保证白字对比度。
+              getTooltipColor: (_) => palette.isDark
+                  ? Color.lerp(palette.titleText, Colors.black, 0.75)!
+                  : palette.titleText,
               getTooltipItems: (touched) => [
                 for (final spot in touched)
                   LineTooltipItem(

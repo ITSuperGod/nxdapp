@@ -50,12 +50,23 @@ class ElectricityStore {
         : File('${dir.path}${Platform.pathSeparator}$name');
   }
 
+  /// 串行化读改写操作，避免并发追加或更新时间戳互相覆盖。
+  static Future<void> _pendingWrite = Future<void>.value();
+
+  static Future<void> _serialized(Future<void> Function() action) {
+    final result = _pendingWrite.then((_) => action());
+    _pendingWrite = result.then<void>((_) {}, onError: (_, _) {});
+    return result;
+  }
+
   static Future<Map<String, dynamic>> _readJson(String name) =>
       _log.inSpan(() async {
         try {
           final file = await _file(name);
-          if (file == null || !await file.exists()) return {};
-          final decoded = jsonDecode(await file.readAsString());
+          if (file == null) return {};
+          final target = await file.exists() ? file : File('${file.path}.bak');
+          if (!await target.exists()) return {};
+          final decoded = jsonDecode(await target.readAsString());
           if (decoded is Map<String, dynamic>) return decoded;
           _log.warning(
             'cache.schema_invalid',
@@ -84,8 +95,10 @@ class ElectricityStore {
           SilentRefresh.degradeCurrent(reason: 'storage_unavailable');
           return;
         }
+        final temporary = File('${file.path}.tmp');
         try {
-          await file.writeAsString(jsonEncode(data), flush: true);
+          await temporary.writeAsString(jsonEncode(data), flush: true);
+          await _replaceFile(file, temporary, name);
         } catch (error, stackTrace) {
           SilentRefresh.degradeCurrent(reason: 'cache_write_failed');
           _log.warning(
@@ -96,6 +109,58 @@ class ElectricityStore {
           );
         }
       });
+
+  /// 用临时文件替换目标文件；部分平台不允许直接覆盖已存在文件，
+  /// 此时先把旧文件改名为备份，失败则尝试恢复，避免丢失原数据。
+  static Future<void> _replaceFile(
+    File target,
+    File temporary,
+    String name,
+  ) async {
+    try {
+      await temporary.rename(target.path);
+      return;
+    } on FileSystemException {
+      // 继续走备份替换。
+    }
+    final backup = File('${target.path}.bak');
+    if (await target.exists()) {
+      if (await backup.exists()) await backup.delete();
+      await target.rename(backup.path);
+    }
+    try {
+      await temporary.rename(target.path);
+    } catch (error, stackTrace) {
+      if (!await target.exists() && await backup.exists()) {
+        try {
+          await backup.rename(target.path);
+        } catch (restoreError, restoreStack) {
+          _log.warning(
+            'cache.restore_failed',
+            error: restoreError,
+            stackTrace: restoreStack,
+            fields: {'file_kind': name},
+          );
+        }
+      }
+      _log.warning(
+        'cache.replace_failed',
+        error: error,
+        stackTrace: stackTrace,
+        fields: {'file_kind': name},
+      );
+      rethrow;
+    }
+    try {
+      if (await backup.exists()) await backup.delete();
+    } catch (error) {
+      // 目标已经写入成功，旧备份清不掉不影响本次结果。
+      _log.debug(
+        'cache.backup_cleanup_failed',
+        fields: {'file_kind': name, 'error_type': error.runtimeType.toString()},
+      );
+    }
+  }
 
   // ==================== 宿舍 ====================
 
@@ -129,28 +194,30 @@ class ElectricityStore {
     return value is String ? DateTime.tryParse(value) : null;
   }
 
-  static Future<void> saveLastAutomaticAttempt(DateTime at) async {
-    final state = await _readJson(_syncStateFile);
-    state['lastAutomaticAttemptAt'] = at.toIso8601String();
-    await _writeJson(_syncStateFile, state);
-  }
+  static Future<void> saveLastAutomaticAttempt(DateTime at) =>
+      _serialized(() async {
+        final state = await _readJson(_syncStateFile);
+        state['lastAutomaticAttemptAt'] = at.toIso8601String();
+        await _writeJson(_syncStateFile, state);
+      });
 
   // ==================== 历史 ====================
 
   static const _historyFile = 'history.json';
 
-  static Future<void> appendReading(ElecRoom room, ElecReading reading) async {
-    final all = await _readJson(_historyFile);
-    final byDay = _asMap(all[room.key]);
-    final day = _dayKey(reading.time);
-    final list = List<Map<String, dynamic>>.from(
-      (byDay[day] as List?)?.whereType<Map<String, dynamic>>() ?? const [],
-    );
-    list.add({'t': _timeKey(reading.time), 'kwh': reading.kwh});
-    byDay[day] = list;
-    all[room.key] = byDay;
-    await _writeJson(_historyFile, all);
-  }
+  static Future<void> appendReading(ElecRoom room, ElecReading reading) =>
+      _serialized(() async {
+        final all = await _readJson(_historyFile);
+        final byDay = _asMap(all[room.key]);
+        final day = _dayKey(reading.time);
+        final list = List<Map<String, dynamic>>.from(
+          (byDay[day] as List?)?.whereType<Map<String, dynamic>>() ?? const [],
+        );
+        list.add({'t': _timeKey(reading.time), 'kwh': reading.kwh});
+        byDay[day] = list;
+        all[room.key] = byDay;
+        await _writeJson(_historyFile, all);
+      });
 
   /// 某宿舍的全部记录，按时间升序。
   static Future<List<ElecReading>> readHistory(ElecRoom room) async {

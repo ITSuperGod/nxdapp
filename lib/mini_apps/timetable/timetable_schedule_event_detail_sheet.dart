@@ -171,7 +171,7 @@ class _ScheduleEventDetailSheetState extends State<ScheduleEventDetailSheet> {
         final colors = TimetableTheme.colorsOf(context);
         final accent = scheduleAccentOnWhite(c, e);
         final week = c.actualWeek(e.date);
-        final dateLine = week != null && week >= 1 && week <= c.maxWeeks
+        final dateLine = week != null && c.isWithinTermWeeks(week)
             ? '${scheduleDateText(e.date)} · 第 $week 周'
             : scheduleDateText(e.date);
         final hasNote = e.note.trim().isNotEmpty;

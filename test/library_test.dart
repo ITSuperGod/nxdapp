@@ -5,12 +5,14 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:xingli/core/auth/portal_exceptions.dart';
 import 'package:xingli/core/config/campus_config.dart';
 import 'package:xingli/core/logging/app_log.dart';
 import 'package:xingli/core/theme.dart';
 import 'package:xingli/mini_apps/library/library_api.dart';
 import 'package:xingli/mini_apps/library/library_book_cover.dart';
 import 'package:xingli/mini_apps/library/library_book_info_card.dart';
+import 'package:xingli/mini_apps/library/library_controller.dart';
 import 'package:xingli/mini_apps/library/library_models.dart';
 import 'package:xingli/mini_apps/library/library_page.dart';
 
@@ -119,6 +121,35 @@ class _LibraryApi extends LibraryApi {
   }) => loanPage ?? super.fetchLoans(page, cancelToken: cancelToken);
 }
 
+class _ControllerApi extends LibraryApi {
+  Object? failure;
+  int searches = 0;
+
+  @override
+  Future<LibraryResultPage<LibraryBook>> search(
+    String keyword,
+    LibrarySearchField field,
+    int page, {
+    CancelToken? cancelToken,
+  }) async {
+    searches++;
+    final error = failure;
+    if (error != null) throw error;
+    return LibraryResultPage(
+      items: [
+        LibraryBook.fromJson(const {
+          'bibId': 'mock-book',
+          'title': '测试馆藏',
+          'author': '测试作者',
+          'itemCount': 1,
+          'circCount': 1,
+        }),
+      ],
+      total: 1,
+    );
+  }
+}
+
 final _fakeCover = base64Decode(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNgYAAAAAMAAWgmWQ0AAAAASUVORK5CYII=',
 );
@@ -194,6 +225,35 @@ void main() {
     expect(diagnostics, contains('REDACTED_PERSONAL'));
     expect(diagnostics, contains('测试馆藏'));
     expect(diagnostics, isNot(contains('私人检索测试词')));
+  });
+
+  test('控制器记录加载事件且日志不包含检索词，未知失败展示安全文案', () async {
+    final records = <Map<String, Object?>>[];
+    AppLog.recordListenerForTesting = records.add;
+    final api = _ControllerApi();
+    final controller = LibraryController(api);
+    expect(api.searches, 0);
+    addTearDown(controller.dispose);
+
+    await controller.search('私人检索测试词', LibrarySearchField.title);
+    expect(controller.catalogue.items.single.title, '测试馆藏');
+    expect(controller.catalogue.loading, isFalse);
+    final diagnostics = jsonEncode(records);
+    expect(diagnostics, contains('catalogue.search_submitted'));
+    expect(diagnostics, contains('catalogue.page_loaded'));
+    expect(diagnostics, isNot(contains('私人检索测试词')));
+
+    api.failure = StateError('底层细节不应展示');
+    await controller.search('另一检索词', LibrarySearchField.keyword);
+    expect(controller.catalogue.error, '暂时无法查询馆藏，请重试');
+    expect(
+      jsonEncode(records),
+      allOf(contains('catalogue.page_failed'), isNot(contains('另一检索词'))),
+    );
+
+    api.failure = const PortalNetworkError('网络不可用，请重试');
+    await controller.search('第三检索词', LibrarySearchField.isbn);
+    expect(controller.catalogue.error, '网络不可用，请重试');
   });
 
   test('借阅接口报错或缺失列表时不会展示为无借阅', () {

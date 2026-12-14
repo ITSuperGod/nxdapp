@@ -47,6 +47,8 @@ class TimetableImportApi {
       final raw = response.data;
       final body = raw is String && raw.isNotEmpty
           ? jsonDecode(raw)
+          : raw is Map
+          ? Map<String, dynamic>.from(raw)
           : const <String, dynamic>{};
       if (body is! Map) {
         throw const TimetableImportException(

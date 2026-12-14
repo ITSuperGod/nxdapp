@@ -4,11 +4,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:xingli/app.dart';
+import 'package:xingli/core/app_manifest.dart';
+import 'package:xingli/core/app_registry.dart';
+import 'package:xingli/core/theme.dart';
 import 'package:xingli/core/theme_mode.dart';
 import 'package:xingli/mini_apps/registry.dart';
+import 'package:xingli/router.dart';
 import 'package:xingli/shell/home/app_grid_item.dart';
 import 'package:xingli/shell/study/study_page.dart';
 import 'package:xingli/shell/toolbox/toolbox_page.dart';
+
+Widget _buildEmptyStudyCard(BuildContext context) => const SizedBox.shrink();
 
 Future<void> _pumpPhone(WidgetTester tester) async {
   tester.view.devicePixelRatio = 1;
@@ -44,8 +50,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('课表'), findsOneWidget);
     expect(find.text('空教室'), findsOneWidget);
+    expect(find.text('场馆预约'), findsOneWidget);
     expect(find.text('学习通作业'), findsOneWidget);
-    expect(find.byType(AppGridItem), findsNWidgets(9));
+    expect(find.byType(AppGridItem), findsNWidgets(10));
     expect(find.byType(StudyPage), findsNothing);
 
     await tester.tap(find.text('学习'));
@@ -217,6 +224,27 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('统一门户'), findsOneWidget);
     expect(find.text('深色模式'), findsNothing);
+  });
+
+  testWidgets('仅提供学习卡片的模块深链显示不存在兜底页', (tester) async {
+    final registry = AppRegistry([
+      const AppManifest.cardOnly(
+        id: 'card_only',
+        label: '仅卡片',
+        studyCard: StudyCardContribution(
+          order: 0,
+          builder: _buildEmptyStudyCard,
+        ),
+      ),
+    ]);
+    final router = buildRouter(registry: registry);
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      MaterialApp.router(theme: appLightTheme(), routerConfig: router),
+    );
+    router.go('/apps/card_only');
+    await tester.pumpAndSettle();
+    expect(find.text('小程序「card_only」不存在或已下线'), findsOneWidget);
   });
 
   testWidgets('全面屏底栏避让系统安全区且全局 SnackBar 不遮挡页签', (tester) async {

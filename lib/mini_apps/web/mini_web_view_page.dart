@@ -82,7 +82,7 @@ class _MiniWebViewPageState extends State<MiniWebViewPage> {
           onHttpError: _diagnostics.httpError,
         ),
       );
-    _start();
+    unawaited(_start());
   }
 
   // 系统在手势开始前就需要知道能否退出，不能等返回回调里再异步查询。
@@ -156,7 +156,10 @@ class _MiniWebViewPageState extends State<MiniWebViewPage> {
       return;
     }
     if (!mounted) return;
-    if (showPreparing) setState(() => _preparing = false);
+    setState(() {
+      _preparing = false;
+      _error = null;
+    });
     try {
       await _controller.loadRequest(Uri.parse(url));
     } catch (error, stackTrace) {
@@ -166,7 +169,18 @@ class _MiniWebViewPageState extends State<MiniWebViewPage> {
         error: error,
         stackTrace: stackTrace,
       );
-      rethrow;
+      if (mounted) {
+        setState(() {
+          _error = PortalNetworkError(
+            '页面加载失败，请检查网络后重试',
+            code: 'webview_load_failed',
+            stage: 'webview.load',
+            cause: error,
+            causeStackTrace: stackTrace,
+            context: {'app_id': widget.manifest.id},
+          );
+        });
+      }
     }
   }
 

@@ -12,12 +12,13 @@ import '../../core/ui/miuix_dialog.dart';
 import 'timetable_controller.dart';
 import 'timetable_couple_sheet.dart';
 import 'timetable_import_page.dart';
+import 'timetable_models.dart';
 import 'timetable_multi_models.dart';
 import 'timetable_persistence_feedback.dart';
 import 'timetable_theme.dart';
 
 /// 情侣课表统一使用的粉色强调色（与周视图叠加层一致）。
-const Color _coupleAccent = Color(0xFFE8558A);
+const Color _coupleAccent = Color(kCoupleAccentArgb);
 
 /// 弹出周数与多课表切换弹窗：可选周次并管理「我的课表（本学期/往年）」与「导入的课表」。
 Future<void> showTimetableSwitcherSheet(
@@ -479,19 +480,42 @@ class _TimetableSwitcherContentState extends State<TimetableSwitcherContent> {
     }
     setState(() => _resyncingOwn = true);
     try {
-      await widget.controller.manualSync();
+      final started = await widget.controller.manualSync();
       await widget.controller.discoverHistoricalTerms(forceRescan: true);
       if (!mounted) return;
+      final ok =
+          started &&
+          widget.controller.lastSyncOutcome?.success == true &&
+          widget.controller.syncStatus == TimetableSyncStatus.success;
+      if (!ok) {
+        final message = timetableSyncFailureMessage(
+          widget.controller.syncFailure,
+        );
+        messenger.showSnackBar(
+          AppSnackBar(
+            tone: AppSnackBarTone.warning,
+            content: Text(message.isEmpty ? '重新拉取失败，请稍后重试' : message),
+          ),
+        );
+        return;
+      }
       messenger.showSnackBar(
         AppSnackBar(
           tone: AppSnackBarTone.success,
           content: const Text('已重新拉取我的课表'),
         ),
       );
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
       messenger.showSnackBar(
-        AppSnackBar(tone: AppSnackBarTone.warning, content: Text('重新拉取失败：$e')),
+        AppSnackBar(
+          tone: AppSnackBarTone.warning,
+          content: Text(
+            timetableSyncFailureMessage(widget.controller.syncFailure).isEmpty
+                ? '重新拉取失败，请稍后重试'
+                : timetableSyncFailureMessage(widget.controller.syncFailure),
+          ),
+        ),
       );
     } finally {
       if (mounted) setState(() => _resyncingOwn = false);
@@ -711,22 +735,41 @@ class _ScheduleItemTile extends StatelessWidget {
           meta.id == kDefaultScheduleId ||
           (meta.termCode.isNotEmpty &&
               meta.termCode == controller.currentTermCode);
+      var ok = true;
       if (isCurrent) {
-        await controller.manualSync();
+        final started = await controller.manualSync();
+        ok =
+            started &&
+            controller.lastSyncOutcome?.success == true &&
+            controller.syncStatus == TimetableSyncStatus.success;
       } else if (meta.termCode.isNotEmpty) {
         await controller.syncHistoricalTerm(meta.termCode);
       }
       if (!context.mounted) return;
+      if (!ok) {
+        final message = timetableSyncFailureMessage(controller.syncFailure);
+        messenger.showSnackBar(
+          AppSnackBar(
+            tone: AppSnackBarTone.warning,
+            content: Text(message.isEmpty ? '重新拉取失败，请稍后重试' : message),
+          ),
+        );
+        return;
+      }
       messenger.showSnackBar(
         AppSnackBar(
           tone: AppSnackBarTone.success,
           content: Text('已重新拉取「${meta.name}」'),
         ),
       );
-    } catch (e) {
+    } catch (_) {
       if (!context.mounted) return;
+      final message = timetableSyncFailureMessage(controller.syncFailure);
       messenger.showSnackBar(
-        AppSnackBar(tone: AppSnackBarTone.warning, content: Text('重新拉取失败：$e')),
+        AppSnackBar(
+          tone: AppSnackBarTone.warning,
+          content: Text(message.isEmpty ? '重新拉取失败，请稍后重试' : message),
+        ),
       );
     }
   }

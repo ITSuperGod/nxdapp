@@ -104,7 +104,28 @@ class PortalBindingActions {
         stage = 'binding.clear_session';
         await _clearSession(true);
         stage = 'binding.notify';
-        return _notifyApps(bound: false);
+        final completed =
+            await Future<bool>.sync(() => _notifyApps(bound: false)).then(
+              (value) => value,
+              onError: (Object error, StackTrace stackTrace) {
+                _log.warning(
+                  'reload.failed',
+                  error: error,
+                  stackTrace: stackTrace,
+                );
+                return false;
+              },
+            );
+        if (!completed) {
+          _log.warning(
+            'reload.partial_failure',
+            fields: {
+              'reason_code': 'binding_modules_incomplete',
+              'outcome': 'partial_failure',
+            },
+          );
+        }
+        return completed;
       },
       errorFields: (_) => {'stage': stage},
       resultFields: (completed) => {

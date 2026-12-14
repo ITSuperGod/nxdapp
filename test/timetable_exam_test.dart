@@ -430,7 +430,7 @@ void main() {
       exams = (_) async => _parse('exam_mock.json');
       await _c.syncFromJwxt();
       expect(examCalls, 1);
-      expect(_c.statusIsSuccess, isTrue);
+      expect((_c.syncStatus == TimetableSyncStatus.success), isTrue);
       expect(jwxtExams().map((e) => e.courseCode), ['00000001', '00000002']);
       final raw = File('${tmp.path}/${ScheduleStore.scheduleEventsFile}')
           .readAsStringSync();
@@ -475,7 +475,7 @@ void main() {
       ];
       exams = (_) async => _parse('exam_mock_empty.json');
       await _c.syncFromJwxt();
-      expect(_c.statusIsSuccess, isTrue);
+      expect((_c.syncStatus == TimetableSyncStatus.success), isTrue);
       expect(jwxtExams(), isEmpty);
       expect([
         for (final e in _c.scheduleEvents)
@@ -487,7 +487,7 @@ void main() {
     test('EX34 exam_mock_missing_fields.json：只入库第 4 行（整批成功）', () async {
       exams = (_) async => _parse('exam_mock_missing_fields.json');
       await _c.syncFromJwxt();
-      expect(_c.statusIsSuccess, isTrue);
+      expect((_c.syncStatus == TimetableSyncStatus.success), isTrue);
       expect(jwxtExams().single.courseCode, '00000006');
     });
 
@@ -527,7 +527,7 @@ void main() {
       await _c.syncFromJwxt();
       TimetableController.fetchExams = origFetchExams;
       await _c.syncFromJwxt();
-      expect(_c.statusIsSuccess, isTrue);
+      expect((_c.syncStatus == TimetableSyncStatus.success), isTrue);
       expect(jwxtExams(), hasLength(2));
     });
 
@@ -549,7 +549,7 @@ void main() {
       TimetableController.fetchSnapshot = (term, {baseSettings}) async =>
           throw const JwxtHttpError('kb', 500);
       await _c.syncFromJwxt();
-      expect(_c.statusIsSuccess, isFalse);
+      expect((_c.syncStatus == TimetableSyncStatus.success), isFalse);
       expect(examCalls, 1);
     });
 
@@ -570,7 +570,11 @@ void main() {
         TimetableController.syncClock = () => later;
         exams = (_) async => throw entry.value;
         await _c.syncFromJwxt();
-        expect(_c.statusIsSuccess, isTrue, reason: entry.key);
+        expect(
+          (_c.syncStatus == TimetableSyncStatus.success),
+          isTrue,
+          reason: entry.key,
+        );
         expect(_c.syncFailure, TimetableSyncFailure.none, reason: entry.key);
         expect(_c.snapshot.lastError, isNull, reason: entry.key);
         expect(_c.lastSyncSuccessAt, later, reason: entry.key);
@@ -594,7 +598,7 @@ void main() {
       exams = (_) async => throw const JwxtHttpError('cxxsksap.do', 500);
       expect(await _c.onAppStart(), isTrue);
       expect(examCalls, 1);
-      expect(_c.statusIsSuccess, isTrue);
+      expect((_c.syncStatus == TimetableSyncStatus.success), isTrue);
 
       exams = (_) async => _parse('exam_mock.json');
       t = t.add(const Duration(minutes: 89));
@@ -647,7 +651,7 @@ void main() {
       TimetableController.fetchSnapshot = (term, {baseSettings}) async =>
           throw const SocketException('offline');
       await _c.syncFromJwxt();
-      expect(_c.statusIsSuccess, isFalse);
+      expect((_c.syncStatus == TimetableSyncStatus.success), isFalse);
       expect(_c.isJwxtOverridden(examKey: key), isTrue);
       expect(
         _c.scheduleEvents.firstWhere((e) => e.id == a.id).location,
@@ -657,7 +661,7 @@ void main() {
       TimetableController.fetchSnapshot = okSnapshot;
       exams = (_) async => throw TimeoutException('t');
       await _c.syncFromJwxt();
-      expect(_c.statusIsSuccess, isTrue);
+      expect((_c.syncStatus == TimetableSyncStatus.success), isTrue);
       expect((await ScheduleStore.readExamOverrides()).keys, [key]);
       expect(
         _c.scheduleEvents.firstWhere((e) => e.id == a.id).location,

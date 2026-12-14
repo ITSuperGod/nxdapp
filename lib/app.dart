@@ -37,6 +37,7 @@ import 'mini_apps/timetable/timetable_week_classes.dart';
 import 'router.dart';
 import 'shell/privacy/privacy_policy_page.dart';
 
+/// 「星历」根组件：主题、路由、隐私同意、门户验证码弹窗与生命周期协调。
 class XingliApp extends StatefulWidget {
   const XingliApp({
     super.key,
@@ -139,7 +140,7 @@ class _XingliAppState extends State<XingliApp> with WidgetsBindingObserver {
     PortalCaptchaGate.instance.handler = _captchaHandler;
     // 学校要求多因子二次认证时，同样由壳层收集一次性验证码。
     PortalSmsGate.instance.handler = _smsHandler;
-    AppThemeMode.instance.load();
+    // 明暗模式已在 main 的首帧预加载中读取（AppThemeMode.load 会复用同一次读取）。
     PrivacyConsent.openPolicy = (context) => Navigator.of(
       context,
       rootNavigator: true,

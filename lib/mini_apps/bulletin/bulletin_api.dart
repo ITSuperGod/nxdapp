@@ -14,6 +14,12 @@ import 'bulletin_models.dart';
 import 'bulletin_tagger.dart';
 
 const _nonAttachmentExtensions = {'jsp', 'aspx', 'php', 'cgi'};
+const _redirectFailureCodes = {
+  'redirect_host_rejected',
+  'redirect_limit_exceeded',
+  'redirect_location_missing',
+  'redirect_location_invalid',
+};
 
 final _invalidFileNameCharsPattern = RegExp(r'''[\\/:*?"<>|\x00-\x1f]''');
 final _fileExtensionPattern = RegExp(
@@ -136,26 +142,13 @@ class BulletinApi {
         ),
       );
     } on PortalLoginError catch (error) {
-      if (official &&
-          const {
-            'redirect_host_rejected',
-            'redirect_limit_exceeded',
-            'redirect_location_missing',
-            'redirect_location_invalid',
-          }.contains(error.code)) {
-        return null;
-      }
+      if (official && _redirectFailureCodes.contains(error.code)) return null;
       rethrow;
     } on DioException catch (error) {
       final cause = error.error;
       if (official &&
           cause is PortalLoginError &&
-          const {
-            'redirect_host_rejected',
-            'redirect_limit_exceeded',
-            'redirect_location_missing',
-            'redirect_location_invalid',
-          }.contains(cause.code)) {
+          _redirectFailureCodes.contains(cause.code)) {
         return null;
       }
       rethrow;

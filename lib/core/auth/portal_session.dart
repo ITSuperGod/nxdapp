@@ -62,6 +62,10 @@ abstract final class PortalServices {
   /// 该页「统一认证」按钮经 `/UnifiedAuth/CASLogin` 再 302 到 CAS，service 即此。
   /// 主机名统一小写后已实测 CAS 校验通过。
   static final labor = 'https://${CampusHosts.labor}/UnifiedAuth/CASLogin';
+
+  /// 场馆预约（会议室平台）。未登录访问 `/user/` 会被 302 到 CAS，service
+  /// 末尾斜杠必须保留；只有 HTTP 入口，主机已加入 Android 明文白名单。
+  static final meeting = 'http://${CampusHosts.meeting}/user/';
 }
 
 /// 本次取得的真实落地地址及其诊断依据；诊断副本已脱敏，业务地址保持原样。

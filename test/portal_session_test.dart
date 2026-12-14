@@ -2460,4 +2460,59 @@ void main() {
     );
     expect(bfpCalls, 0);
   });
+
+  test('设备指纹上报异常保留脱敏原因链与原始堆栈', () async {
+    const fingerprint = '0123456789ABCDEF0123456789ABCDEF';
+    final records = <Map<String, Object?>>[];
+    final previousEventLogger = portalEventLogger;
+    final previousLogger = portalLogger;
+    portalEventLogger = (event, fields) =>
+        AppLog.logger('core.auth.portal').debug(event, fields: fields);
+    portalLogger = null;
+    AppLog.recordListenerForTesting = records.add;
+    addTearDown(() {
+      portalEventLogger = previousEventLogger;
+      portalLogger = previousLogger;
+      AppLog.recordListenerForTesting = null;
+    });
+    final http = _http(CookieJar(), (options) {
+      if (options.uri.path == NuistLogin.bfpPath) {
+        throw StateError('synthetic transport failed ${options.uri}');
+      }
+      if (options.uri.path == NuistLogin.loginPath) {
+        return ResponseBody.fromString(
+          _Campus._loginForm,
+          200,
+          headers: const {
+            Headers.contentTypeHeader: ['text/html; charset=utf-8'],
+          },
+        );
+      }
+      throw StateError('未预期的请求：${options.method} ${options.uri.path}');
+    });
+    final login = NuistLogin(
+      http: http,
+      credentials: _credentials(),
+      deviceFingerprint: fingerprint,
+    );
+    expect(
+      await login.open(
+        'https://jwxt.test/landing',
+        followServiceRedirects: false,
+      ),
+      isNull,
+    );
+    final record = records.singleWhere(
+      (entry) => entry['event'] == 'authentication.device_fingerprint',
+    );
+    final attrs = (record['attrs'] as Map).cast<String, Object?>();
+    expect(attrs['outcome'], 'failed');
+    expect(attrs.containsKey('field_validation'), isFalse);
+    final chain = attrs['error_chain'] as List;
+    expect(chain, isNotEmpty);
+    expect(chain.any((step) => step['stack_trace'] is String), isTrue);
+    final encoded = jsonEncode(record);
+    expect(encoded, contains('synthetic transport failed'));
+    expect(encoded, isNot(contains(fingerprint)));
+  });
 }

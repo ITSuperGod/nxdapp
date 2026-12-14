@@ -56,10 +56,12 @@ class PrivacyConsent extends ValueNotifier<PrivacyDecision> {
       final dir = Directory('${base.path}${Platform.pathSeparator}settings');
       if (!await dir.exists()) await dir.create(recursive: true);
       return dir;
-    } catch (error) {
+    } catch (error, stackTrace) {
       _log.debug(
         'storage.unavailable',
         fields: {'error_type': error.runtimeType.toString()},
+        error: error,
+        stackTrace: stackTrace,
       );
       return null;
     }

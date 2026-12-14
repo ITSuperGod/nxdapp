@@ -3,6 +3,7 @@ import '../../core/auth/portal_http.dart';
 import '../../core/auth/portal_session.dart';
 import '../../core/logging/app_log.dart';
 import 'timetable_api.dart';
+import 'timetable_exam_parser.dart';
 import 'timetable_import_models.dart';
 import 'timetable_models.dart';
 import 'timetable_schedule_event.dart';
@@ -13,11 +14,15 @@ class PartnerPortalSnapshot {
     required this.termCode,
     required this.snapshot,
     required this.exams,
+    this.examDetails = const {},
   });
 
   final String termCode;
   final TimetableSnapshot snapshot;
   final List<ScheduleEvent> exams;
+
+  /// 考试展示元信息（`examKey -> ExamDisplayMeta`），与 [exams] 一起写入考试安排页。
+  final Map<String, ExamDisplayMeta> examDetails;
 
   int get courseCount => snapshot.courses.length;
 
@@ -31,6 +36,7 @@ class PartnerPortalSnapshot {
     courseCount: courseCount,
     slotCount: slotCount,
     exams: exams,
+    examDetails: examDetails,
   );
 }
 
@@ -63,11 +69,14 @@ class TimetablePartnerPortal {
       now: now,
     );
     var exams = <ScheduleEvent>[];
+    var examDetails = <String, ExamDisplayMeta>{};
     try {
-      exams = (await TimetableApi.fetchExamsWithMeta(
+      final fetched = await TimetableApi.fetchExamsWithMeta(
         termCode,
         executor: executor,
-      )).exams;
+      );
+      exams = fetched.exams;
+      examDetails = fetched.details;
     } catch (error, stackTrace) {
       // 考试是附加信息：拉不到就只显示课表，别让整个同步失败。
       _log.warning(
@@ -85,6 +94,7 @@ class TimetablePartnerPortal {
       termCode: termCode,
       snapshot: snapshot,
       exams: exams,
+      examDetails: examDetails,
     );
   }
 

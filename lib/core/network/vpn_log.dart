@@ -165,7 +165,7 @@ class VpnRequestLog {
   }
 
   /// 失败沿用请求编号，原始异常及原因链由统一日志出口清洗并保留。
-  void fail(Object error, {int? status}) {
+  void fail(Object error, {int? status, StackTrace? stackTrace}) {
     if (_finished) return;
     _finished = true;
     watch.stop();
@@ -180,6 +180,7 @@ class VpnRequestLog {
           'duration_ms': watch.elapsedMilliseconds,
         },
         error: error,
+        stackTrace: stackTrace,
         errorKind: vpnErrorKind(error),
       ),
     );
@@ -212,21 +213,26 @@ class VpnConnectionLog {
       _span.run(() => runZoned(action, zoneValues: {_connectionLogKey: this}));
 
   /// 记录不含目标路径或凭据的连接事件。
-  void write(String event, {Map<String, Object?>? fields, Object? error}) =>
-      _span.run(
-        () => vpnLog(
-          event,
-          error: error,
-          fields: {
-            ...?fields,
-            'connection_id': connectionId,
-            'host': host,
-            'service': AppLog.serviceForHost(host),
-            'port': port,
-            'duration_ms': watch.elapsedMilliseconds,
-          },
-        ),
-      );
+  void write(
+    String event, {
+    Map<String, Object?>? fields,
+    Object? error,
+    StackTrace? stackTrace,
+  }) => _span.run(
+    () => vpnLog(
+      event,
+      error: error,
+      stackTrace: stackTrace,
+      fields: {
+        ...?fields,
+        'connection_id': connectionId,
+        'host': host,
+        'service': AppLog.serviceForHost(host),
+        'port': port,
+        'duration_ms': watch.elapsedMilliseconds,
+      },
+    ),
+  );
 }
 
 /// 摘要使用稳定错误类别，完整原因保留在统一日志详情中。

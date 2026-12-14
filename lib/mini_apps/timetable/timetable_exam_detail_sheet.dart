@@ -55,10 +55,13 @@ String fullExamLocationString(
 }
 
 /// 弹出统一的 Miuix 考试详情底部抽屉（供课表周视图与考试相关入口复用）。
+///
+/// [readOnly] 为 true 时用于 TA 的考试：只展示信息，不提供编辑、删除、恢复或备注输入。
 Future<void> showExamDetailSheet(
   BuildContext context, {
   required ScheduleEvent event,
   required TimetableController controller,
+  bool readOnly = false,
 }) {
   return showGeneralDialog<void>(
     context: context,
@@ -66,16 +69,24 @@ Future<void> showExamDetailSheet(
     barrierDismissible: false,
     barrierColor: Colors.transparent,
     transitionDuration: Duration.zero,
-    pageBuilder: (routeContext, _, _) =>
-        _ExamDetailSheetPage(eventId: event.id, controller: controller),
+    pageBuilder: (routeContext, _, _) => _ExamDetailSheetPage(
+      eventId: event.id,
+      controller: controller,
+      readOnly: readOnly,
+    ),
   );
 }
 
 class _ExamDetailSheetPage extends StatefulWidget {
-  const _ExamDetailSheetPage({required this.eventId, required this.controller});
+  const _ExamDetailSheetPage({
+    required this.eventId,
+    required this.controller,
+    this.readOnly = false,
+  });
 
   final String eventId;
   final TimetableController controller;
+  final bool readOnly;
 
   @override
   State<_ExamDetailSheetPage> createState() => _ExamDetailSheetPageState();
@@ -124,6 +135,7 @@ class _ExamDetailSheetPageState extends State<_ExamDetailSheetPage> {
                     child: ExamDetailSheet(
                       eventId: widget.eventId,
                       controller: widget.controller,
+                      readOnly: widget.readOnly,
                       onClose: _close,
                     ),
                   ),
@@ -144,11 +156,15 @@ class ExamDetailSheet extends StatefulWidget {
     required this.eventId,
     required this.controller,
     required this.onClose,
+    this.readOnly = false,
   });
 
   final String eventId;
   final TimetableController controller;
   final VoidCallback onClose;
+
+  /// 是否只读展示（TA 的考试禁止编辑、删除、恢复与备注保存）。
+  final bool readOnly;
 
   @override
   State<ExamDetailSheet> createState() => _ExamDetailSheetState();
@@ -236,13 +252,17 @@ class _ExamDetailSheetState extends State<ExamDetailSheet> {
           return const SizedBox.shrink();
         }
         final c = widget.controller;
+        final readOnly = widget.readOnly;
         final colors = TimetableTheme.colorsOf(context);
         final accent = scheduleAccentOnWhite(c, e);
         final examKey = e.isFromJwxt ? c.jwxtExamKeyOf(e.id) : null;
         final overridden =
-            examKey != null && c.isJwxtOverridden(examKey: examKey);
+            !readOnly &&
+            examKey != null &&
+            c.isJwxtOverridden(examKey: examKey);
         final meta = c.examDisplayMetaOf(e);
-        final locationOverridden = c.isJwxtExamLocationOverridden(e);
+        final locationOverridden =
+            !readOnly && c.isJwxtExamLocationOverridden(e);
         final seatLabel = formatExamSeatLabel(meta?.seatNumber ?? '');
         final batchName = meta?.examBatchName ?? '';
         final fullLocation = fullExamLocationString(
@@ -280,47 +300,52 @@ class _ExamDetailSheetState extends State<ExamDetailSheet> {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  Tooltip(
-                    message: '编辑考试',
-                    child: MiuixIconButton(
-                      key: const Key('exam_detail_edit'),
-                      enabled: !_busy,
-                      minWidth: 34,
-                      minHeight: 34,
-                      onPressed: _busy ? null : () => _edit(e),
-                      child: Icon(
-                        Icons.edit_outlined,
-                        size: 20,
-                        color: colors.labelText,
+                  if (!readOnly) ...[
+                    Tooltip(
+                      message: '编辑考试',
+                      child: MiuixIconButton(
+                        key: const Key('exam_detail_edit'),
+                        enabled: !_busy,
+                        minWidth: 34,
+                        minHeight: 34,
+                        onPressed: _busy ? null : () => _edit(e),
+                        child: Icon(
+                          Icons.edit_outlined,
+                          size: 20,
+                          color: colors.labelText,
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 2),
-                  Tooltip(
-                    message: '删除考试',
-                    child: MiuixIconButton(
-                      key: const Key('exam_detail_delete'),
-                      enabled: !_busy,
-                      minWidth: 34,
-                      minHeight: 34,
-                      onPressed: _busy ? null : () => _delete(e),
-                      child: Icon(
-                        Icons.delete_outline,
-                        size: 20,
-                        color: colors.danger,
+                    const SizedBox(width: 2),
+                    Tooltip(
+                      message: '删除考试',
+                      child: MiuixIconButton(
+                        key: const Key('exam_detail_delete'),
+                        enabled: !_busy,
+                        minWidth: 34,
+                        minHeight: 34,
+                        onPressed: _busy ? null : () => _delete(e),
+                        child: Icon(
+                          Icons.delete_outline,
+                          size: 20,
+                          color: colors.danger,
+                        ),
                       ),
                     ),
-                  ),
+                  ],
                 ],
               ),
-              if (!e.isFromJwxt || overridden) ...[
+              if (readOnly || !e.isFromJwxt || overridden) ...[
                 const SizedBox(height: 6),
                 Wrap(
                   spacing: 6,
                   runSpacing: 6,
                   children: [
-                    if (!e.isFromJwxt) const _ExamTag(label: '手动添加'),
-                    if (overridden) const _ExamTag(label: '已修改', accent: true),
+                    if (readOnly) const _ExamTag(label: 'TA的考试'),
+                    if (!readOnly && !e.isFromJwxt)
+                      const _ExamTag(label: '手动添加'),
+                    if (!readOnly && overridden)
+                      const _ExamTag(label: '已修改', accent: true),
                   ],
                 ),
               ],
@@ -413,8 +438,26 @@ class _ExamDetailSheetState extends State<ExamDetailSheet> {
                   ),
                 ),
               ],
-              const SizedBox(height: 10),
-              _ExamInlineNoteRow(event: e, controller: c, enabled: !_busy),
+              if (readOnly) ...[
+                if (e.note.trim().isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  MiuixCard(
+                    cornerRadius: 16,
+                    insideMargin: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 4,
+                    ),
+                    child: _ExamInfoRow(
+                      icon: Icons.notes_rounded,
+                      label: '备注',
+                      text: e.note.trim(),
+                    ),
+                  ),
+                ],
+              ] else ...[
+                const SizedBox(height: 10),
+                _ExamInlineNoteRow(event: e, controller: c, enabled: !_busy),
+              ],
             ],
           ),
         );

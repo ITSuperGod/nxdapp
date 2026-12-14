@@ -84,7 +84,14 @@ class _TimetableImportPageState extends State<TimetableImportPage> {
         _inputController.text = text;
         _error = null;
       });
-    } catch (_) {}
+    } catch (error, stackTrace) {
+      _log.warning(
+        'import.clipboard_read_failed',
+        fields: {'stage': 'import.paste'},
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
   }
 
   Future<void> _parse() async {
@@ -125,8 +132,13 @@ class _TimetableImportPageState extends State<TimetableImportPage> {
         _error = error.message;
         _preview = null;
       });
-    } on DioException {
-      // 页面退出取消请求时不提示。
+    } on DioException catch (error) {
+      // 页面退出取消请求时不提示；其余网络错误给出统一提示。
+      if (CancelToken.isCancel(error) || !mounted) return;
+      setState(() {
+        _error = '解析口令失败，请稍后重试';
+        _preview = null;
+      });
     } catch (_) {
       if (!mounted) return;
       setState(() {

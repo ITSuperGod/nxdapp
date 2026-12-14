@@ -147,8 +147,8 @@ class AppUpdateController extends ValueNotifier<AppUpdateState> {
         fields: {'current': current, 'latest': release.version},
       );
       value = value.copyWith(phase: AppUpdatePhase.available, release: release);
-    } on AppUpdateException catch (error) {
-      _log.warning('update.check_failed', fields: {'reason': error.message});
+    } on AppUpdateException catch (error, stackTrace) {
+      _log.warning('update.check_failed', error: error, stackTrace: stackTrace);
       value = value.copyWith(
         phase: AppUpdatePhase.failed,
         error: error.message,
@@ -198,8 +198,12 @@ class AppUpdateController extends ValueNotifier<AppUpdateState> {
         apkPath: path,
         progress: 1,
       );
-    } on AppUpdateException catch (error) {
-      _log.warning('update.download_failed', fields: {'reason': error.message});
+    } on AppUpdateException catch (error, stackTrace) {
+      _log.warning(
+        'update.download_failed',
+        error: error,
+        stackTrace: stackTrace,
+      );
       value = value.copyWith(
         phase: AppUpdatePhase.failed,
         error: error.message,
@@ -240,10 +244,12 @@ class AppUpdateController extends ValueNotifier<AppUpdateState> {
   static Future<String?> _readVersion() async {
     try {
       return (await PackageInfo.fromPlatform()).version;
-    } catch (error) {
+    } catch (error, stackTrace) {
       _log.debug(
         'version.unavailable',
         fields: {'error_type': error.runtimeType.toString()},
+        error: error,
+        stackTrace: stackTrace,
       );
       return null;
     }

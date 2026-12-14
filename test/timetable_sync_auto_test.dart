@@ -676,7 +676,7 @@ void main() {
 
   group('同步拆分：refreshLocal vs 远程同步', () {
     test(
-      'refreshLocal 只重读本地磁盘、抛错返回 false；manualSync / syncFromRemote 写 diff',
+      'refreshLocal 只重读本地磁盘、抛错返回 false；manualSync / syncFromJwxt 写 diff',
       () async {
         TimetableChangeLogStore.debugMemory = [];
         addTearDown(() {
@@ -737,7 +737,7 @@ void main() {
         };
         expect(await c.manualSync(), isTrue);
         expect(c.lastSyncDiff, isNotNull);
-        await c.syncFromRemote();
+        await c.syncFromJwxt();
         expect(c.jwxtCourses.single.slots.single.location, '测试楼 B202');
         expect(c.lastSyncDiff!.allWritten, isNotEmpty);
         expect(c.lastSyncDiff!.hasNewChanges, isTrue);
@@ -756,7 +756,7 @@ void main() {
       addTearDown(() => AppLog.recordListenerForTesting = null);
 
       expect(c.syncStatus, TimetableSyncStatus.idle);
-      expect(c.statusIsSuccess, isFalse);
+      expect((c.syncStatus == TimetableSyncStatus.success), isFalse);
       final seen = <TimetableSyncStatus>[];
       void l() => seen.add(c.syncStatus);
       c.addListener(l);
@@ -765,7 +765,7 @@ void main() {
 
       expect(seen.first, TimetableSyncStatus.syncing);
       expect(c.syncStatus, TimetableSyncStatus.success);
-      expect(c.statusIsSuccess, isTrue);
+      expect((c.syncStatus == TimetableSyncStatus.success), isTrue);
       final completed = records.singleWhere(
         (r) => r['event'] == 'sync.completed',
       );
@@ -941,14 +941,14 @@ void main() {
       expect(c.viewingWeek, 9);
       expect(outcomes.single.success, isTrue);
 
-      // jumpToCurrentWeek 只触发 viewingWeekListenable
+      // goToCurrentWeek 只触发 viewingWeekListenable
       var weekCalls = 0;
       var ctlCalls = 0;
       void wL() => weekCalls++;
       void cL() => ctlCalls++;
       c.viewingWeekListenable.addListener(wL);
       c.addListener(cL);
-      c.jumpToCurrentWeek();
+      c.goToCurrentWeek();
       c.viewingWeekListenable.removeListener(wL);
       c.removeListener(cL);
       expect(c.viewingWeek, 2);

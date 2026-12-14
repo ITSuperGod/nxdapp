@@ -429,37 +429,19 @@ class _RunColors {
   final AppPalette palette;
   Color get action => appSnackBarActionColor(palette);
   Color get hint => Color.lerp(palette.hint, palette.labelText, 0.38)!;
-  Color get sun => Color.lerp(
-    palette.warning,
-    palette.titleText,
-    palette.isDark ? 0.18 : 0.3,
-  )!;
-  Color get success => Color.lerp(
-    palette.success,
-    palette.titleText,
-    palette.isDark ? 0.3 : 0.36,
-  )!;
-  Color get danger => Color.lerp(
-    palette.danger,
-    palette.titleText,
-    palette.isDark ? 0.15 : 0.2,
-  )!;
-  Color get accentSoft => Color.alphaBlend(
-    palette.accent.withValues(alpha: palette.isDark ? 0.14 : 0.09),
+  Color _tone(Color base, double dark, double light) =>
+      Color.lerp(base, palette.titleText, palette.isDark ? dark : light)!;
+  Color _soft(Color base, double dark, double light) => Color.alphaBlend(
+    base.withValues(alpha: palette.isDark ? dark : light),
     palette.surface,
   );
-  Color get sunSoft => Color.alphaBlend(
-    palette.warning.withValues(alpha: palette.isDark ? 0.14 : 0.1),
-    palette.surface,
-  );
-  Color get successSoft => Color.alphaBlend(
-    palette.success.withValues(alpha: palette.isDark ? 0.12 : 0.08),
-    palette.surface,
-  );
-  Color get dangerSoft => Color.alphaBlend(
-    palette.danger.withValues(alpha: palette.isDark ? 0.14 : 0.08),
-    palette.surface,
-  );
+  Color get sun => _tone(palette.warning, 0.18, 0.3);
+  Color get success => _tone(palette.success, 0.3, 0.36);
+  Color get danger => _tone(palette.danger, 0.15, 0.2);
+  Color get accentSoft => _soft(palette.accent, 0.14, 0.09);
+  Color get sunSoft => _soft(palette.warning, 0.14, 0.1);
+  Color get successSoft => _soft(palette.success, 0.12, 0.08);
+  Color get dangerSoft => _soft(palette.danger, 0.14, 0.08);
   Color get onGradient => palette.isDark ? palette.pageBg : palette.surface;
 
   // 从应用语义色派生柔亮的蓝橙渐变，深色下保持清晰的环带。
@@ -1738,8 +1720,13 @@ class _StepButtonState extends State<_StepButton> {
     _repeating = true;
     widget.onStep(true, false);
     _timer = Timer.periodic(const Duration(milliseconds: 95), (_) {
-      if (!mounted || !widget.enabled) {
+      if (!mounted) {
         _timer?.cancel();
+        _timer = null;
+        return;
+      }
+      if (!widget.enabled) {
+        _finish();
         return;
       }
       widget.onStep(false, false);
@@ -1771,25 +1758,21 @@ class _StepButtonState extends State<_StepButton> {
       onTap: widget.enabled ? () => widget.onStep(true, true) : null,
       child: Tooltip(
         message: widget.label,
-        child: Listener(
-          onPointerUp: (_) => _finish(),
-          onPointerCancel: (_) => _finish(),
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: widget.enabled ? () => widget.onStep(true, true) : null,
-            onLongPressStart: widget.enabled ? (_) => _start() : null,
-            onLongPressEnd: (_) => _finish(),
-            onLongPressCancel: _finish,
-            child: SizedBox(
-              width: 44,
-              height: 44,
-              child: Icon(
-                widget.icon,
-                size: 20,
-                color: widget.enabled
-                    ? colors.action
-                    : colors.hint.withValues(alpha: 0.38),
-              ),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.enabled ? () => widget.onStep(true, true) : null,
+          onLongPressStart: widget.enabled ? (_) => _start() : null,
+          onLongPressEnd: (_) => _finish(),
+          onLongPressCancel: _finish,
+          child: SizedBox(
+            width: 44,
+            height: 44,
+            child: Icon(
+              widget.icon,
+              size: 20,
+              color: widget.enabled
+                  ? colors.action
+                  : colors.hint.withValues(alpha: 0.38),
             ),
           ),
         ),

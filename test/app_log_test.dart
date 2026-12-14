@@ -188,6 +188,24 @@ void main() {
       );
     });
 
+    test('单条记录水合异常时保留已脱敏记录并声明不完整原因', () async {
+      final store = create();
+      await store.initialize();
+      await File('${temp.path}/app.log').writeAsString(
+        '${jsonEncode({'ts': DateTime.now().toUtc().toIso8601String(), 'seq': 1, 'session_id': 'a' * 16, 'event': 'sample.hydration_failed', 'record_attachment': 'missing.json.gz', 'record_attachment_bytes': 12, 'attrs': 'invalid'})}\n',
+      );
+      final snapshot = await store.snapshot();
+      final retained = decode(snapshot).single;
+      expect(retained['event'], 'sample.hydration_failed');
+      final attrs = retained['attrs'] as Map;
+      expect(attrs['details']['complete'], isFalse);
+      expect(
+        attrs['details']['incomplete_reason'],
+        'diagnostic_record_hydration_failed',
+      );
+      expect(snapshot.stats.recoveredFileCount, 1);
+    });
+
     test('附件预算按解压长度整组淘汰，清空后新附件不继承旧占用', () async {
       final store = create(budget: 100000);
       await store.initialize();
@@ -752,6 +770,46 @@ void main() {
     expect(text, isNot(contains('synthetic-')));
     expect(text, isNot(contains('202512340001')));
     expect(text, isNot(contains(CampusHosts.jwxt)));
+  });
+
+  test('更新日志保留版本号、下载来源与状态码，拒绝非版本值', () {
+    final records = <Map<String, Object?>>[];
+    AppLog.recordListenerForTesting = records.add;
+    final log = AppLog.logger('test.update');
+    log.info(
+      'update.available',
+      fields: {'current': '1.0.0', 'latest': 'v1.1.0'},
+    );
+    log.info(
+      'release.fetched',
+      fields: {'status_code': 200, 'tag': 'v1.1.0', 'has_asset': true},
+    );
+    log.info('download.started', fields: {'source': '清华镜像'});
+    log.info(
+      'download.invalid',
+      fields: {
+        'source': 'https://synthetic.invalid/app.apk',
+        'current': 'nightly',
+      },
+    );
+
+    final available = records[0]['attrs'] as Map;
+    expect(available['current'], '1.0.0');
+    expect(available['latest'], 'v1.1.0');
+    expect(available.containsKey('field_validation'), isFalse);
+
+    final fetched = records[1]['attrs'] as Map;
+    expect(fetched['status_code'], 200);
+    expect(fetched['tag'], 'v1.1.0');
+    expect(fetched['has_asset'], isTrue);
+
+    final started = records[2]['attrs'] as Map;
+    expect(started['source'], '清华镜像');
+
+    final invalid = records[3]['attrs'] as Map;
+    expect(invalid.containsKey('source'), isFalse);
+    expect(invalid.containsKey('current'), isFalse);
+    expect(invalid.containsKey('field_validation'), isTrue);
   });
 
   test('截断的 UTF-8 与 JSON 尾行不会阻断有效日志、后续写入和导出', () async {

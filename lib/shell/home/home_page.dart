@@ -194,34 +194,11 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _showTodoDialog() async {
-    final text = TextEditingController();
     final value = await showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('添加待办'),
-        content: TextField(
-          controller: text,
-          autofocus: true,
-          decoration: const InputDecoration(
-            hintText: '要做什么？',
-            border: OutlineInputBorder(),
-          ),
-          onSubmitted: (value) => Navigator.of(context).pop(value),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('取消'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(text.text),
-            child: const Text('添加'),
-          ),
-        ],
-      ),
+      builder: (_) => const _TodoDialog(),
     );
-    text.dispose();
-    if (value == null) return;
+    if (value == null || !mounted) return;
     await _calendar.addTodo(value);
   }
 
@@ -614,7 +591,9 @@ class _EntryRow extends StatelessWidget {
     final color = switch (entry.kind) {
       CalendarEntryKind.exam => palette.danger,
       CalendarEntryKind.course => palette.accent,
-      CalendarEntryKind.partnerCourse => const Color(0xFFE8558A),
+      // 情侣课表 / TA 的考试沿用暖粉语义，从语义色派生并随明暗自动调整对比度。
+      CalendarEntryKind.partnerCourse || CalendarEntryKind.partnerExam =>
+        Color.lerp(palette.danger, palette.accent, 0.4)!,
       CalendarEntryKind.other => palette.warning,
       CalendarEntryKind.event =>
         entry.status == CalendarEventStatus.pending
@@ -625,6 +604,7 @@ class _EntryRow extends StatelessWidget {
       CalendarEntryKind.exam => '考试',
       CalendarEntryKind.course => '课程',
       CalendarEntryKind.partnerCourse => 'TA的课',
+      CalendarEntryKind.partnerExam => 'TA的考试',
       CalendarEntryKind.other => '其他',
       CalendarEntryKind.event => null,
     };
@@ -741,6 +721,50 @@ class _EntryRow extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// 添加待办对话框；自行持有并释放输入控制器。
+class _TodoDialog extends StatefulWidget {
+  const _TodoDialog();
+
+  @override
+  State<_TodoDialog> createState() => _TodoDialogState();
+}
+
+class _TodoDialogState extends State<_TodoDialog> {
+  final _text = TextEditingController();
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('添加待办'),
+      content: TextField(
+        controller: _text,
+        autofocus: true,
+        decoration: const InputDecoration(
+          hintText: '要做什么？',
+          border: OutlineInputBorder(),
+        ),
+        onSubmitted: (value) => Navigator.of(context).pop(value),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(_text.text),
+          child: const Text('添加'),
+        ),
+      ],
     );
   }
 }

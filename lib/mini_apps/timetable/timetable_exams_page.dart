@@ -51,6 +51,10 @@ class _TimetableExamsPageState extends State<TimetableExamsPage> {
 
   /// 各抽屉的内容数据，在该抽屉退场动画结束后才清空，避免退场途中内容变空。
   String? _detailEventId;
+
+  /// 当前详情所属的课表控制器；TA 的考试指向情侣课表控制器。
+  TimetableController? _detailController;
+  bool _detailReadOnly = false;
   UnscheduledExamCourse? _unscheduledCourse;
 
   bool get _hasActiveOverlay => _sheetKind != _ExamSheetKind.none;
@@ -67,6 +71,7 @@ class _TimetableExamsPageState extends State<TimetableExamsPage> {
 
   Future<void> _bootstrap() async {
     await _controller.ensureLocalReady();
+    await _controller.ensureCoupleLoaded();
     if (!mounted) return;
     _changeAlertCoordinator.schedule();
     await _controller.autoSyncIfNeeded();
@@ -116,16 +121,24 @@ class _TimetableExamsPageState extends State<TimetableExamsPage> {
     );
   }
 
-  void _openExamDetail(ScheduleEvent event) {
+  void _openExamDetail(TimetableExamItem item) {
     setState(() {
-      _detailEventId = event.id;
+      _detailEventId = item.event.id;
+      _detailController = item.controller;
+      _detailReadOnly = item.isPartner;
       _sheetKind = _ExamSheetKind.detail;
     });
   }
 
-  void _tapExamRow(ScheduleEvent event) {
+  void _tapExamRow(TimetableExamItem item) {
+    // TA 的考试不在主课表里，点击改为打开只读详情；主课表考试照旧定位到周视图。
+    if (item.isPartner) {
+      _closeOverlays();
+      _openExamDetail(item);
+      return;
+    }
     _closeOverlays();
-    _openTimetable(event);
+    _openTimetable(item.event);
   }
 
   void _openUnscheduledActions(UnscheduledExamCourse course) {
@@ -196,9 +209,10 @@ class _TimetableExamsPageState extends State<TimetableExamsPage> {
     final id = _detailEventId;
     if (id == null) return const SizedBox.shrink();
     return ExamDetailSheet(
-      key: ValueKey(id),
+      key: ValueKey(_detailReadOnly ? 'partner:$id' : id),
       eventId: id,
-      controller: _controller,
+      controller: _detailController ?? _controller,
+      readOnly: _detailReadOnly,
       onClose: _closeOverlays,
     );
   }
@@ -287,8 +301,8 @@ class _TimetableExamsPageState extends State<TimetableExamsPage> {
                 listenable: _controller,
                 builder: (context, _) {
                   final now = _today();
-                  final upcoming = upcomingExams(_controller, today: now);
-                  final past = pastExams(_controller, today: now);
+                  final upcoming = upcomingExamItems(_controller, today: now);
+                  final past = pastExamItems(_controller, today: now);
                   final markedDone = _controller.markedDoneUnscheduledExams;
                   final unscheduled = _controller.unscheduledExamCourses;
                   final pastTotal = past.length + markedDone.length;
@@ -321,13 +335,12 @@ class _TimetableExamsPageState extends State<TimetableExamsPage> {
                           sliver: SliverList.builder(
                             itemCount: upcoming.length,
                             itemBuilder: (context, index) {
-                              final e = upcoming[index];
+                              final item = upcoming[index];
                               return _UpcomingExamCard(
-                                controller: _controller,
-                                event: e,
+                                item: item,
                                 today: now,
-                                onTap: () => _tapExamRow(e),
-                                onLongPress: () => _openExamDetail(e),
+                                onTap: () => _tapExamRow(item),
+                                onLongPress: () => _openExamDetail(item),
                               );
                             },
                           ),
@@ -358,12 +371,11 @@ class _TimetableExamsPageState extends State<TimetableExamsPage> {
                             sliver: SliverToBoxAdapter(
                               child: _GroupedSurfaceCard(
                                 children: [
-                                  for (final e in past)
+                                  for (final item in past)
                                     _PastExamRow(
-                                      controller: _controller,
-                                      event: e,
-                                      onTap: () => _tapExamRow(e),
-                                      onLongPress: () => _openExamDetail(e),
+                                      item: item,
+                                      onTap: () => _tapExamRow(item),
+                                      onLongPress: () => _openExamDetail(item),
                                     ),
                                   for (final c in markedDone)
                                     _MarkedDoneCourseRow(
@@ -434,7 +446,11 @@ class _TimetableExamsPageState extends State<TimetableExamsPage> {
             _buildSheet(
               kind: _ExamSheetKind.detail,
               miuixTheme: miuixTheme,
-              onDismissFinished: () => _detailEventId = null,
+              onDismissFinished: () {
+                _detailEventId = null;
+                _detailController = null;
+                _detailReadOnly = false;
+              },
               child: _buildDetailContent(),
             ),
             _buildSheet(
@@ -567,25 +583,27 @@ class _GroupedSurfaceCard extends StatelessWidget {
 /// - 第 3 行：左 `校区 · 楼栋 · 教室`（或本地覆盖地点），右 `XX号座`
 class _UpcomingExamCard extends StatelessWidget {
   const _UpcomingExamCard({
-    required this.controller,
-    required this.event,
+    required this.item,
     required this.today,
     required this.onTap,
     required this.onLongPress,
   });
 
-  final TimetableController controller;
-  final ScheduleEvent event;
+  final TimetableExamItem item;
   final DateTime today;
   final VoidCallback onTap;
   final VoidCallback onLongPress;
 
   @override
   Widget build(BuildContext context) {
+    final controller = item.controller;
+    final event = item.event;
+    final keyId = item.keyId;
     final colors = TimetableTheme.colorsOf(context);
     final accent = scheduleAccentOnWhite(controller, event);
     final meta = controller.examDisplayMetaOf(event);
-    final locationOverridden = controller.isJwxtExamLocationOverridden(event);
+    final locationOverridden =
+        !item.isPartner && controller.isJwxtExamLocationOverridden(event);
     final batchName = meta?.examBatchName ?? '';
     final seatLabel = formatExamSeatLabel(meta?.seatNumber ?? '');
     final location = examLocationParts(
@@ -604,7 +622,7 @@ class _UpcomingExamCard extends StatelessWidget {
         color: colors.surface,
         borderRadius: cardRadius,
         child: InkWell(
-          key: Key('exams_page_row_${event.id}'),
+          key: Key('exams_page_row_$keyId'),
           borderRadius: cardRadius,
           onTap: onTap,
           onLongPress: onLongPress,
@@ -646,9 +664,21 @@ class _UpcomingExamCard extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
+                    if (item.isPartner) ...[
+                      const SizedBox(width: 6),
+                      Text(
+                        'TA的考试',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w300,
+                          height: 1.15,
+                          color: colors.hint,
+                        ),
+                      ),
+                    ],
                     const SizedBox(width: 10),
                     ExamCountdownBadge(
-                      key: Key('exams_page_countdown_${event.id}'),
+                      key: Key('exams_page_countdown_$keyId'),
                       today: today,
                       date: event.date,
                       examAccent: accent,
@@ -696,7 +726,7 @@ class _UpcomingExamCard extends StatelessWidget {
                         flex: 3,
                         child: Text(
                           note,
-                          key: Key('exams_page_note_${event.id}'),
+                          key: Key('exams_page_note_$keyId'),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           textAlign: TextAlign.right,
@@ -718,7 +748,7 @@ class _UpcomingExamCard extends StatelessWidget {
                   children: [
                     Expanded(
                       child: _LocationLine(
-                        key: Key('exams_page_location_${event.id}'),
+                        key: Key('exams_page_location_$keyId'),
                         prefix: location.prefix,
                         room: location.room,
                       ),
@@ -727,7 +757,7 @@ class _UpcomingExamCard extends StatelessWidget {
                       const SizedBox(width: 10),
                       Text(
                         seatLabel,
-                        key: Key('exams_page_seat_${event.id}'),
+                        key: Key('exams_page_seat_$keyId'),
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w300,
@@ -826,22 +856,24 @@ class _LocationLine extends StatelessWidget {
 
 class _PastExamRow extends StatelessWidget {
   const _PastExamRow({
-    required this.controller,
-    required this.event,
+    required this.item,
     required this.onTap,
     required this.onLongPress,
   });
 
-  final TimetableController controller;
-  final ScheduleEvent event;
+  final TimetableExamItem item;
   final VoidCallback onTap;
   final VoidCallback onLongPress;
 
   @override
   Widget build(BuildContext context) {
+    final controller = item.controller;
+    final event = item.event;
+    final keyId = item.keyId;
     final colors = TimetableTheme.colorsOf(context);
     final meta = controller.examDisplayMetaOf(event);
-    final locationOverridden = controller.isJwxtExamLocationOverridden(event);
+    final locationOverridden =
+        !item.isPartner && controller.isJwxtExamLocationOverridden(event);
     final seatLabel = formatExamSeatLabel(meta?.seatNumber ?? '');
     final loc = fullExamLocationString(
       event,
@@ -855,7 +887,7 @@ class _PastExamRow extends StatelessWidget {
     ];
 
     return InkWell(
-      key: Key('exams_page_row_${event.id}'),
+      key: Key('exams_page_row_$keyId'),
       onTap: onTap,
       onLongPress: onLongPress,
       child: Padding(
@@ -892,6 +924,18 @@ class _PastExamRow extends StatelessWidget {
                 ],
               ),
             ),
+            if (item.isPartner) ...[
+              const SizedBox(width: 8),
+              Text(
+                'TA的考试',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w300,
+                  height: 1.15,
+                  color: colors.hint,
+                ),
+              ),
+            ],
             const SizedBox(width: 8),
             Text(
               '已结束',
