@@ -44,6 +44,10 @@ class AppUpdatePlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHa
         activity = null
     }
 
+    override fun onReattachedToActivityForConfigChanges(binding: ActivityPluginBinding) {
+        activity = binding.activity
+    }
+
     override fun onDetachedFromActivity() {
         activity = null
     }
