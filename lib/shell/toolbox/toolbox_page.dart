@@ -13,9 +13,7 @@ import '../../mini_apps/registry.dart';
 import '../deferred_while_hidden.dart';
 import '../home/app_grid_item.dart';
 
-/// 工具箱：全部小程序的大图标宫格与查询卡片。
-///
-/// 首页改为日程后，查询类入口都收在这里；下拉刷新这些模块的卡片。
+/// 工具箱：全部工具的宫格目录与课表、考试等查询卡片。
 class ToolboxPage extends StatelessWidget {
   const ToolboxPage({super.key, this.registry});
 
@@ -45,56 +43,52 @@ class ToolboxPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
     final apps = registry ?? appRegistry;
-    final gridApps = apps.homeGridApps;
+    final tools = apps.homeGridApps;
     final homeCards = [
       for (final app in apps.apps)
         if (app.homeCard case final card?) (app: app, builder: card),
     ];
     return Scaffold(
       appBar: AppBar(title: const Text('工具箱')),
-      body: PullToRefresh(
-        onRefresh: () => _refreshAll(apps),
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: EdgeInsets.fromLTRB(
-            16,
-            8,
-            16,
-            16 + MediaQuery.paddingOf(context).bottom,
-          ),
-          children: [
-            if (gridApps.isNotEmpty) ...[
-              Container(
-                padding: const EdgeInsets.fromLTRB(6, 18, 6, 4),
-                decoration: BoxDecoration(
-                  color: palette.surface,
-                  borderRadius: BorderRadius.circular(20),
+      body: tools.isEmpty && homeCards.isEmpty
+          ? _EmptyToolbox(palette: palette)
+          : PullToRefresh(
+              onRefresh: () => _refreshAll(apps),
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: EdgeInsets.fromLTRB(
+                  16,
+                  20,
+                  16,
+                  16 + MediaQuery.paddingOf(context).bottom,
                 ),
-                child: LayoutBuilder(
-                  builder: (context, constraints) =>
-                      _buildGrid(context, gridApps, constraints.maxWidth),
-                ),
+                children: [
+                  if (tools.isNotEmpty)
+                    LayoutBuilder(
+                      builder: (context, constraints) =>
+                          _buildGrid(context, tools, constraints.maxWidth),
+                    ),
+                  if (homeCards.isNotEmpty) ...[
+                    if (tools.isNotEmpty) const SizedBox(height: 16),
+                    for (final (index, entry) in homeCards.indexed) ...[
+                      if (index > 0) const SizedBox(height: 12),
+                      // 卡片空闲后逐张构建，优先读本地缓存。
+                      DeferredWhileHidden(
+                        key: ValueKey('home-${entry.app.id}'),
+                        delay: Duration(milliseconds: 600 + index * 200),
+                        builder: entry.builder,
+                      ),
+                    ],
+                  ],
+                ],
               ),
-              if (homeCards.isNotEmpty) const SizedBox(height: 16),
-            ],
-            for (final (index, entry) in homeCards.indexed) ...[
-              if (index > 0) const SizedBox(height: 12),
-              // 与首页一致：卡片空闲后逐张构建，优先读本地缓存。
-              DeferredWhileHidden(
-                key: ValueKey('home-${entry.app.id}'),
-                delay: Duration(milliseconds: 600 + index * 200),
-                builder: entry.builder,
-              ),
-            ],
-          ],
-        ),
-      ),
+            ),
     );
   }
 
   Widget _buildGrid(
     BuildContext context,
-    List<AppManifest> gridApps,
+    List<AppManifest> tools,
     double maxWidth,
   ) {
     // 4 列为主；屏幕很窄或系统字号很大时自动减列，避免名称挤成一列字。
@@ -103,24 +97,27 @@ class ToolboxPage extends StatelessWidget {
     final columns = (maxWidth / minCell).floor().clamp(1, 4);
     final rowHeight =
         AppGridItem.tileSize + 8 + AppGridItem.labelHeight(context) + 2;
-    final rowCount = (gridApps.length + columns - 1) ~/ columns;
+    final rowCount = (tools.length + columns - 1) ~/ columns;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         for (var row = 0; row < rowCount; row++) ...[
-          if (row > 0) const SizedBox(height: 12),
+          if (row > 0) const SizedBox(height: 10),
           SizedBox(
             height: rowHeight,
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 for (var col = 0; col < columns; col++)
-                  if (row * columns + col < gridApps.length)
+                  if (row * columns + col < tools.length)
                     Expanded(
                       child: AppGridItem(
-                        app: gridApps[row * columns + col],
+                        key: Key(
+                          'toolbox_item_${tools[row * columns + col].id}',
+                        ),
+                        app: tools[row * columns + col],
                         onTap: () =>
-                            _openApp(context, gridApps[row * columns + col]),
+                            _openApp(context, tools[row * columns + col]),
                       ),
                     )
                   else
@@ -130,6 +127,33 @@ class ToolboxPage extends StatelessWidget {
           ),
         ],
       ],
+    );
+  }
+}
+
+class _EmptyToolbox extends StatelessWidget {
+  const _EmptyToolbox({required this.palette});
+
+  final AppPalette palette;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.widgets_outlined, size: 40, color: palette.hint),
+          const SizedBox(height: 12),
+          Text(
+            '暂无可用工具',
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
+              color: palette.titleText,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

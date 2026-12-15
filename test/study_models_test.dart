@@ -520,7 +520,7 @@ void main() {
 
   group('门户绑定变化分发', () {
     for (final bound in [true, false]) {
-      test('${bound ? '绑定' : '解绑'}默认刷新工具箱卡片，同一回调不重复', () async {
+      test('${bound ? '绑定' : '解绑'}默认刷新工具箱卡片与学习卡片，同一回调不重复', () async {
         final refreshed = <String>[];
         Future<void> sharedRefresh() async => refreshed.add('shared');
         final registry = AppRegistry([
@@ -529,7 +529,7 @@ void main() {
             label: '两类卡片',
             color: Colors.blue,
             entry: _entry,
-            homeCard: (_) => const Text('首页卡片'),
+            homeCard: (_) => const Text('工具箱卡片'),
             onHomeRefresh: () async => refreshed.add('home'),
             studyCard: StudyCardContribution(
               builder: (_) => const Text('学习卡片'),
@@ -542,7 +542,7 @@ void main() {
             label: '共享刷新',
             color: Colors.blue,
             entry: _entry,
-            homeCard: (_) => const Text('首页卡片'),
+            homeCard: (_) => const Text('工具箱卡片'),
             onHomeRefresh: sharedRefresh,
             studyCard: StudyCardContribution(
               builder: (_) => const Text('学习卡片'),
@@ -569,7 +569,7 @@ void main() {
             label: '显式处理',
             color: Colors.blue,
             entry: _entry,
-            homeCard: (_) => const Text('首页卡片'),
+            homeCard: (_) => const Text('工具箱卡片'),
             onHomeRefresh: unexpectedRefresh,
             studyCard: StudyCardContribution(
               builder: (_) => const Text('学习卡片'),
@@ -600,7 +600,7 @@ void main() {
           label: '仅入口',
           color: Colors.blue,
           entry: _entry,
-          onHomeRefresh: () async => fail('没有首页卡片不应调用其刷新'),
+          onHomeRefresh: () async => fail('没有工具箱卡片不应调用其刷新'),
         ),
       ]);
 

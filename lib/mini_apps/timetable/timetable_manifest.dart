@@ -24,7 +24,7 @@ Widget _entry(BuildContext context) => const TimetablePage();
 
 Widget _homeCard(BuildContext context) => const TimetableHomeCard();
 
-/// 首页下拉只重读本地磁盘并刷新 UI；不拉教务、不依赖门户。
+/// 工具箱下拉只重读本地磁盘并刷新 UI；不拉教务、不依赖门户。
 /// 远程全量同步只在周课表页顶栏（[TimetableController.manualSync]）。
 Future<void> _homeRefresh() async {
   await TimetableController.instance.refreshLocal();

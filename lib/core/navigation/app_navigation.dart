@@ -142,7 +142,7 @@ class AppNavigationController extends ChangeNotifier {
   bool get canHandleBack =>
       _rootObserver.hasRouteAboveRoot || _backBranch != null;
 
-  /// 分支是否实际可见，用于首页公告等编排。
+  /// 分支是否实际可见，用于路由与分支状态编排。
   bool isVisible(int index) => _visible.contains(index);
 
   void _setVisible(List<int> next) {

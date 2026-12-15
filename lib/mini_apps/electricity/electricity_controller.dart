@@ -8,9 +8,9 @@ import 'electricity_api.dart';
 import 'electricity_models.dart';
 import 'electricity_store.dart';
 
-/// 电费的全局状态：首页卡片和详情页共用一份，刷新、换宿舍两边同步更新。
+/// 电费的全局状态：电费详情页内各区域与换宿舍流程共用一份，刷新、换宿舍同步更新。
 ///
-/// 生命周期：首页卡片首次挂载时 [ensureStarted]（读缓存 → 自动拉一次），
+/// 生命周期：公告页进入时 [ensureStarted]（读缓存 → 自动拉一次），
 /// 之后在用户手动刷新、换宿舍或绑定门户后再请求。
 class ElectricityController extends ChangeNotifier {
   ElectricityController._({

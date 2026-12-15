@@ -183,7 +183,7 @@ class _StatusHeader extends StatelessWidget {
         icon: Icons.home_outlined,
         color: palette.hint,
         title: '未绑定宿舍',
-        subtitle: '选择区域、楼栋和房间后，首页会常驻显示剩余电量。',
+        subtitle: '选择区域、楼栋和房间后，这里会显示剩余电量。',
       );
     }
 
