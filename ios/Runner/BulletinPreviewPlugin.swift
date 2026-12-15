@@ -780,7 +780,7 @@ private final class WorkbookStreamParser: NSObject, XMLParserDelegate {
     itemName: String,
     budget: WorkbookXmlBudget,
     cancelled: @escaping () -> Bool,
-    onStartTag: @escaping ((String, [String: String], Int) -> Void)?,
+    onStartTag: ((String, [String: String], Int) -> Void)?,
     onItem: @escaping (OfficeElement) throws -> Bool
   ) {
     self.rootName = rootName
@@ -1000,12 +1000,12 @@ private enum BulletinOfficeReader {
   private static let maxImageBytes = 2 * 1024 * 1024
   private static let maxTotalImageBytes = 6 * 1024 * 1024
 
-  private struct Relationship {
+  fileprivate struct Relationship {
     let type: String
     let path: String
   }
 
-  private struct OfficePart {
+  fileprivate struct OfficePart {
     let path: String
     let mime: String
   }
@@ -1679,7 +1679,7 @@ private enum BulletinOfficeReader {
       itemName: String,
       budget: WorkbookXmlBudget,
       cancelled: @escaping () -> Bool,
-      onStartTag: @escaping ((String, [String: String], Int) -> Void)?,
+      onStartTag: ((String, [String: String], Int) -> Void)?,
       readItem: @escaping (OfficeElement) throws -> Bool
     ) throws {
       guard let entry = zip.entry(named: path) else {
