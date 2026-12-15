@@ -1,4 +1,17 @@
+import '../../core/academic/course_credits.dart';
 import '../../core/credit_format.dart';
+
+/// 培养计划课程对照成绩后的学分获得状态。
+enum AcademicPlanCourseCreditStatus {
+  /// 成绩中已有及格记录，已获得该课程学分。
+  earned,
+
+  /// 成绩数据可用，但尚无及格记录（未修读、未通过或尚未出分）。
+  notEarned,
+
+  /// 成绩数据不可用，无法判断。
+  unknown,
+}
 
 /// 培养计划里的一门课程（对应 `kzkccx` 的一行）。
 class AcademicPlanCourse {
@@ -51,6 +64,31 @@ class AcademicPlanCourse {
 
   /// 备注（`BZ`）。
   final String note;
+
+  /// 对照已获学分课程判断本课程的获得状态。
+  ///
+  /// [earnedCourses] 为 null 表示成绩数据不可用；空列表表示成绩可用但尚无
+  /// 及格课程。优先按课程号匹配，课程号任一方缺失时再按课程名匹配。
+  AcademicPlanCourseCreditStatus creditStatus(
+    Iterable<EarnedCourse>? earnedCourses,
+  ) {
+    if (earnedCourses == null) return AcademicPlanCourseCreditStatus.unknown;
+    final ownCode = _normalizeCourseCode(code);
+    final ownName = _normalizeCourseName(name);
+    for (final earned in earnedCourses) {
+      final earnedCode = _normalizeCourseCode(earned.code);
+      if (ownCode.isNotEmpty && earnedCode.isNotEmpty) {
+        if (ownCode == earnedCode) {
+          return AcademicPlanCourseCreditStatus.earned;
+        }
+        continue;
+      }
+      if (ownName.isNotEmpty && ownName == _normalizeCourseName(earned.name)) {
+        return AcademicPlanCourseCreditStatus.earned;
+      }
+    }
+    return AcademicPlanCourseCreditStatus.notEarned;
+  }
 
   String get creditText =>
       credit == null ? '--' : '${formatCreditValue(credit!)} 学分';
@@ -344,3 +382,9 @@ class _TermBucket {
   final String display;
   final List<AcademicPlanCourse> courses = [];
 }
+
+String _normalizeCourseCode(String value) =>
+    value.replaceAll(RegExp(r'\s+'), '').toUpperCase();
+
+String _normalizeCourseName(String value) =>
+    value.replaceAll(RegExp(r'\s+'), '').toLowerCase();

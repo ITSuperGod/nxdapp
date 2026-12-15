@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/academic/course_credits.dart';
 import '../../core/colors.dart';
 import '../../core/navigation/app_navigation.dart';
 import '../../core/time_format.dart';
@@ -57,6 +58,7 @@ class _AcademicPlanPageState extends State<AcademicPlanPage> {
                       child: _TermBlock(
                         term: plan.terms[i],
                         initiallyExpanded: false,
+                        earnedCourses: c.earnedCourses,
                       ),
                     ),
                   ],
@@ -224,7 +226,7 @@ class _StatusHeader extends StatelessWidget {
                   ],
                   const SizedBox(height: 8),
                   Text(
-                    '方案与课程来自教务个人培养计划，以教务系统最终审核为准',
+                    '方案与课程来自教务个人培养计划，课程状态依据成绩查询中的及格记录，以教务系统最终审核为准',
                     style: TextStyle(
                       fontSize: 11,
                       color: palette.hint,
@@ -270,10 +272,15 @@ class _SummaryStat extends StatelessWidget {
 
 /// 一个学期的课程列表，默认折叠。
 class _TermBlock extends StatefulWidget {
-  const _TermBlock({required this.term, required this.initiallyExpanded});
+  const _TermBlock({
+    required this.term,
+    required this.initiallyExpanded,
+    required this.earnedCourses,
+  });
 
   final AcademicPlanTerm term;
   final bool initiallyExpanded;
+  final List<EarnedCourse>? earnedCourses;
 
   @override
   State<_TermBlock> createState() => _TermBlockState();
@@ -327,7 +334,7 @@ class _TermBlockState extends State<_TermBlock> {
         if (_expanded)
           for (final course in term.courses) ...[
             Divider(height: 1, indent: 16, color: palette.rowDivider),
-            _CourseRow(course: course),
+            _CourseRow(course: course, earnedCourses: widget.earnedCourses),
           ],
       ],
     );
@@ -335,13 +342,23 @@ class _TermBlockState extends State<_TermBlock> {
 }
 
 class _CourseRow extends StatelessWidget {
-  const _CourseRow({required this.course});
+  const _CourseRow({required this.course, required this.earnedCourses});
 
   final AcademicPlanCourse course;
+  final List<EarnedCourse>? earnedCourses;
 
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
+    final status = course.creditStatus(earnedCourses);
+    final courseColor = status == AcademicPlanCourseCreditStatus.earned
+        ? palette.success
+        : status == AcademicPlanCourseCreditStatus.notEarned
+        ? palette.danger
+        : palette.titleText;
+    final creditColor = status == AcademicPlanCourseCreditStatus.unknown
+        ? palette.labelText
+        : courseColor;
     final meta = [
       course.nature.isEmpty ? course.category : course.nature,
       if (course.groupName.isNotEmpty) course.groupName,
@@ -361,10 +378,7 @@ class _CourseRow extends StatelessWidget {
                     Flexible(
                       child: Text(
                         course.name.isEmpty ? '未命名课程' : course.name,
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: palette.titleText,
-                        ),
+                        style: TextStyle(fontSize: 13, color: courseColor),
                       ),
                     ),
                     if (course.isMajor) ...[
@@ -408,13 +422,27 @@ class _CourseRow extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 10),
-          Text(
-            course.creditText,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: palette.labelText,
-            ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(
+                course.creditText,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: creditColor,
+                ),
+              ),
+              if (status != AcademicPlanCourseCreditStatus.unknown) ...[
+                const SizedBox(height: 2),
+                Text(
+                  status == AcademicPlanCourseCreditStatus.earned
+                      ? '已获学分'
+                      : '未获学分',
+                  style: TextStyle(fontSize: 11, color: courseColor),
+                ),
+              ],
+            ],
           ),
         ],
       ),

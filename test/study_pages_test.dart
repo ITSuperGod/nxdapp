@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:xingli/core/academic/course_credits.dart';
 import 'package:xingli/core/app_manifest.dart';
 import 'package:xingli/core/app_registry.dart';
 import 'package:xingli/core/app_select.dart';
@@ -837,6 +838,96 @@ void main() {
       await tester.pumpAndSettle();
       expect(fetches, 3);
       expect(find.textContaining('以教务系统最终审核为准'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('培养计划页：课程按已获学分显示状态，成绩不可用时保持中性', (tester) async {
+      useTallSurface(tester);
+      final plan = AcademicPlan.fromApi(
+        personal: const {'PYFADM': 'PLAN-1', 'PYFAMC': '2025级合成专业本科培养方案'},
+        detail: null,
+        courses: const [
+          {
+            'KCM': '合成课程A',
+            'KCH': 'A',
+            'XF': '2',
+            'XNXQ': '2025-2026-1',
+            'XNXQ_DISPLAY': '2025-2026-1',
+            'XDXQ': '1',
+            'PX': '1',
+          },
+          {
+            'KCM': '合成课程B',
+            'KCH': 'B',
+            'XF': '2',
+            'XNXQ': '2025-2026-1',
+            'XNXQ_DISPLAY': '2025-2026-1',
+            'XDXQ': '1',
+            'PX': '2',
+          },
+        ],
+        fetchedAt: DateTime.now(),
+      );
+      final refreshes = <bool>[];
+      final controller = AcademicPlanController.forTesting(
+        readCache: () async => plan,
+        saveCache: (_) async {},
+        fetch: () async => plan,
+        bindingCheck: () async => true,
+        loadEarnedCourses: (refresh) async {
+          refreshes.add(refresh);
+          return [
+            const EarnedCourse(code: 'A', name: '合成课程A'),
+            if (refresh) const EarnedCourse(code: 'B', name: '合成课程B'),
+          ];
+        },
+      );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: appLightTheme(),
+          home: AcademicPlanPage(controller: controller),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('2025-2026-1'));
+      await tester.pumpAndSettle();
+      expect(find.text('合成课程A'), findsOneWidget);
+      expect(find.text('合成课程B'), findsOneWidget);
+      expect(find.text('已获学分'), findsOneWidget);
+      expect(find.text('未获学分'), findsOneWidget);
+      expect(refreshes, [false]);
+
+      await tester.tap(find.byTooltip('刷新培养计划'));
+      await tester.pumpAndSettle();
+      expect(refreshes, [false, true]);
+      expect(find.text('已获学分'), findsNWidgets(2));
+      expect(find.text('未获学分'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+
+      final unknown = AcademicPlanController.forTesting(
+        readCache: () async => plan,
+        saveCache: (_) async {},
+        fetch: () async => plan,
+        bindingCheck: () async => true,
+        loadEarnedCourses: (_) async => null,
+      );
+      addTearDown(unknown.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: appLightTheme(),
+          home: AcademicPlanPage(controller: unknown),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('2025-2026-1'));
+      await tester.pumpAndSettle();
+      expect(find.text('合成课程A'), findsOneWidget);
+      expect(find.text('合成课程B'), findsOneWidget);
+      expect(find.text('已获学分'), findsNothing);
+      expect(find.text('未获学分'), findsNothing);
       expect(tester.takeException(), isNull);
     });
 

@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:xingli/core/academic/course_credits.dart';
 import 'package:xingli/core/app_manifest.dart';
 import 'package:xingli/core/app_registry.dart';
 import 'package:xingli/core/auth/campus_transport.dart';
@@ -15,6 +16,7 @@ import 'package:xingli/mini_apps/academic/academic_controller.dart';
 import 'package:xingli/mini_apps/academic/academic_models.dart';
 import 'package:xingli/mini_apps/academic/academic_rank_history.dart';
 import 'package:xingli/mini_apps/academic_plan/academic_plan_api.dart';
+import 'package:xingli/mini_apps/academic_plan/academic_plan_controller.dart';
 import 'package:xingli/mini_apps/academic_plan/academic_plan_models.dart';
 import 'package:xingli/mini_apps/campus_card/campus_card_api.dart';
 import 'package:xingli/mini_apps/campus_card/campus_card_models.dart';
@@ -24,6 +26,8 @@ import 'package:xingli/mini_apps/free_classroom/free_classroom_models.dart';
 import 'package:xingli/mini_apps/labor_score/labor_score_api.dart';
 import 'package:xingli/mini_apps/labor_score/labor_score_models.dart';
 import 'package:xingli/mini_apps/registry.dart';
+import 'package:xingli/mini_apps/score/score_controller.dart';
+import 'package:xingli/mini_apps/score/score_course_credit_source.dart';
 import 'package:xingli/mini_apps/score/score_models.dart'
     hide formatCreditValue;
 
@@ -1382,6 +1386,259 @@ void main() {
           ),
         ),
       );
+    });
+
+    test('培养计划课程按课程号优先匹配已获学分，缺号时回退课程名并可区分未知状态', () {
+      AcademicPlanCourse course({required String name, required String code}) =>
+          AcademicPlanCourse.fromApi({
+            'KCM': name,
+            'KCH': code,
+            'XNXQ': '2025-2026-1',
+            'XNXQ_DISPLAY': '2025-2026-1',
+          });
+
+      final coded = course(name: '合成课程A', code: 'CS1001');
+      expect(coded.creditStatus(null), AcademicPlanCourseCreditStatus.unknown);
+      expect(
+        coded.creditStatus(const []),
+        AcademicPlanCourseCreditStatus.notEarned,
+      );
+      expect(
+        coded.creditStatus(const [
+          EarnedCourse(code: ' cs 1001 ', name: '成绩表里的别名'),
+        ]),
+        AcademicPlanCourseCreditStatus.earned,
+      );
+      // 课程号都存在但不同，不用同名课程误判为已获学分。
+      expect(
+        coded.creditStatus(const [EarnedCourse(code: 'CS9999', name: '合成课程A')]),
+        AcademicPlanCourseCreditStatus.notEarned,
+      );
+
+      final noCode = course(name: '合成 课程B', code: '');
+      expect(
+        noCode.creditStatus(const [
+          EarnedCourse(code: 'CS2002', name: '合成课程B'),
+        ]),
+        AcademicPlanCourseCreditStatus.earned,
+      );
+      final scoreWithoutCode = course(name: '合成课程C', code: 'CS3003');
+      expect(
+        scoreWithoutCode.creditStatus(const [
+          EarnedCourse(code: '', name: '合成课程C'),
+        ]),
+        AcademicPlanCourseCreditStatus.earned,
+      );
+    });
+
+    test('ScoreCourseCreditSource 只返回及格课程，成绩不可用时返回 null', () async {
+      final initial = ScoreReport(
+        records: [
+          ScoreRecord.fromRow({
+            'KCM': '合成课程A',
+            'KCH': 'CS1001',
+            'ZCJ': '88',
+            'XF': '3',
+          }),
+          ScoreRecord.fromRow({
+            'KCM': '合成课程B',
+            'KCH': 'CS1002',
+            'ZCJ': '45',
+            'XF': '2',
+          }),
+        ],
+        fetchedAt: DateTime.now(),
+      );
+      var fetches = 0;
+      final score = ScoreController.forTesting(
+        readCache: () async => initial,
+        saveCache: (_) async {},
+        fetch: () async {
+          fetches++;
+          return ScoreReport(
+            records: [
+              ScoreRecord.fromRow({
+                'KCM': '合成课程B',
+                'KCH': 'CS1002',
+                'ZCJ': '76',
+                'XF': '2',
+              }),
+            ],
+            fetchedAt: DateTime.now(),
+          );
+        },
+        bindingCheck: () async => true,
+      );
+      addTearDown(score.dispose);
+      final source = ScoreCourseCreditSource(score);
+
+      final cached = await source.loadEarnedCourses();
+      expect(fetches, 0);
+      expect(cached?.map((course) => course.code), ['CS1001']);
+      expect(cached?.single.name, '合成课程A');
+
+      final refreshed = await source.loadEarnedCourses(refresh: true);
+      expect(fetches, 1);
+      expect(refreshed?.map((course) => course.code), ['CS1002']);
+
+      final unavailable = ScoreController.forTesting(
+        readCache: () async => null,
+        saveCache: (_) async {},
+        fetch: () async => throw StateError('成绩接口暂不可用'),
+        bindingCheck: () async => true,
+      );
+      addTearDown(unavailable.dispose);
+      expect(
+        await ScoreCourseCreditSource(unavailable).loadEarnedCourses(),
+        isNull,
+      );
+      final unbound = ScoreController.forTesting(
+        readCache: () async => initial,
+        saveCache: (_) async {},
+        fetch: () async => initial,
+        bindingCheck: () async => false,
+      );
+      addTearDown(unbound.dispose);
+      expect(
+        await ScoreCourseCreditSource(unbound).loadEarnedCourses(),
+        isNull,
+      );
+    });
+
+    test('AcademicPlanController 加载并刷新已获学分状态，绑定变化后清空旧状态', () async {
+      final plan = AcademicPlan.fromApi(
+        personal: const {'PYFADM': 'PLAN-1', 'PYFAMC': '合成培养方案'},
+        detail: null,
+        courses: const [
+          {
+            'KCM': '合成课程A',
+            'KCH': 'A',
+            'XF': '2',
+            'XNXQ': '2025-2026-1',
+            'XNXQ_DISPLAY': '2025-2026-1',
+          },
+        ],
+        fetchedAt: DateTime.now(),
+      );
+      final refreshes = <bool>[];
+      final controller = AcademicPlanController.forTesting(
+        readCache: () async => plan,
+        saveCache: (_) async {},
+        fetch: () async => plan,
+        bindingCheck: () async => true,
+        loadEarnedCourses: (refresh) async {
+          refreshes.add(refresh);
+          return const [EarnedCourse(code: 'A', name: '合成课程A')];
+        },
+      );
+      addTearDown(controller.dispose);
+
+      await controller.ensureStarted();
+      expect(refreshes, [false]);
+      expect(controller.earnedCourses?.single.code, 'A');
+
+      await controller.refresh();
+      expect(refreshes, [false, true]);
+      expect(controller.earnedCourses?.single.code, 'A');
+
+      await controller.onPortalBindingChanged(false);
+      expect(controller.earnedCourses, isNull);
+    });
+
+    test('AcademicPlanController 成绩源返回 null 或异常时清空状态，不保留旧状态', () async {
+      final plan = AcademicPlan.fromApi(
+        personal: const {'PYFADM': 'PLAN-1', 'PYFAMC': '合成培养方案'},
+        detail: null,
+        courses: const [
+          {
+            'KCM': '合成课程A',
+            'KCH': 'A',
+            'XF': '2',
+            'XNXQ': '2025-2026-1',
+            'XNXQ_DISPLAY': '2025-2026-1',
+          },
+        ],
+        fetchedAt: DateTime.now(),
+      );
+      var mode = 'earned';
+      final calls = <bool>[];
+      final controller = AcademicPlanController.forTesting(
+        readCache: () async => plan,
+        saveCache: (_) async {},
+        fetch: () async => plan,
+        bindingCheck: () async => true,
+        loadEarnedCourses: (refresh) async {
+          calls.add(refresh);
+          if (mode == 'throw') {
+            throw StateError('synthetic credits unavailable');
+          }
+          if (mode == 'null') return null;
+          return const [EarnedCourse(code: 'A', name: '合成课程A')];
+        },
+      );
+      addTearDown(controller.dispose);
+
+      await controller.ensureStarted();
+      expect(controller.earnedCourses?.single.code, 'A');
+
+      mode = 'null';
+      await controller.refresh();
+      expect(controller.earnedCourses, isNull);
+
+      mode = 'earned';
+      await controller.refresh();
+      expect(controller.earnedCourses?.single.code, 'A');
+
+      mode = 'throw';
+      await controller.refresh();
+      expect(controller.earnedCourses, isNull);
+      expect(controller.plan, same(plan));
+      expect(calls, [false, true, true, true]);
+    });
+
+    test('AcademicPlanController 缓存的学分加载未完成时手动刷新，会等待并补一次强制刷新', () async {
+      final plan = AcademicPlan.fromApi(
+        personal: const {'PYFADM': 'PLAN-1', 'PYFAMC': '合成培养方案'},
+        detail: null,
+        courses: const [
+          {
+            'KCM': '合成课程A',
+            'KCH': 'A',
+            'XF': '2',
+            'XNXQ': '2025-2026-1',
+            'XNXQ_DISPLAY': '2025-2026-1',
+          },
+        ],
+        fetchedAt: DateTime.now(),
+      );
+      final first = Completer<List<EarnedCourse>?>();
+      final started = Completer<void>();
+      final calls = <bool>[];
+      final controller = AcademicPlanController.forTesting(
+        readCache: () async => plan,
+        saveCache: (_) async {},
+        fetch: () async => plan,
+        bindingCheck: () async => true,
+        loadEarnedCourses: (refresh) {
+          calls.add(refresh);
+          if (!refresh) {
+            started.complete();
+            return first.future;
+          }
+          return Future.value(const [EarnedCourse(code: 'B', name: '合成课程B')]);
+        },
+      );
+      addTearDown(controller.dispose);
+
+      final starting = controller.ensureStarted();
+      await started.future;
+      final refreshing = controller.refresh();
+      await Future<void>.delayed(Duration.zero);
+      expect(calls, [false]);
+      first.complete(const [EarnedCourse(code: 'A', name: '合成课程A')]);
+      await Future.wait([starting, refreshing]);
+      expect(calls, [false, true]);
+      expect(controller.earnedCourses?.single.code, 'B');
     });
   });
 

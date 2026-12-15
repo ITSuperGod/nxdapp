@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
+import 'core/academic/course_credits.dart';
 import 'core/app_info.dart';
 import 'core/app_snack_bar.dart';
 import 'core/auth/portal_captcha.dart';
@@ -27,6 +28,7 @@ import 'core/ui/portal_captcha_dialog.dart';
 import 'core/ui/portal_sms_dialog.dart';
 import 'core/ui/system_bars.dart';
 import 'core/update/update_controller.dart';
+import 'mini_apps/score/score_course_credit_source.dart';
 import 'mini_apps/student_info/student_info_academic_source.dart';
 import 'mini_apps/timetable/timetable_calendar_source.dart';
 import 'mini_apps/timetable/timetable_change_alert.dart';
@@ -136,6 +138,8 @@ class _XingliAppState extends State<XingliApp> with WidgetsBindingObserver {
     // 首页日程通过同一方式读取课程与考试，不复制课表的存储与展开逻辑。
     CalendarSchool.source ??= TimetableCalendarSource();
     StudentAcademics.source ??= StudentInfoAcademicSource.instance;
+    // 培养计划通过成绩查询判断课程是否已获学分，不直接依赖成绩小程序。
+    CourseCredits.source ??= const ScoreCourseCreditSource();
     // 会话过期重登时 CAS 仍要图形验证码，统一由壳层弹窗询问用户。
     PortalCaptchaGate.instance.handler = _captchaHandler;
     // 学校要求多因子二次认证时，同样由壳层收集一次性验证码。
