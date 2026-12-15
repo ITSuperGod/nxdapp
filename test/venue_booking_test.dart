@@ -353,7 +353,7 @@ class _MemoryStorage implements Storage {
 }
 
 class _MeetingHarness {
-  _MeetingHarness(this.respond) {
+  _MeetingHarness(this.respond, {this.landingStatus = 200}) {
     dio.httpClientAdapter = _Adapter(this);
     final transport = CampusTransport.authenticated(
       dio: dio,
@@ -372,6 +372,7 @@ class _MeetingHarness {
   }
 
   final ResponseBody Function(RequestOptions options) respond;
+  final int landingStatus;
   final cookies = PortalCookieStore(storage: _MemoryStorage());
   final dio = Dio();
   late final SessionExecutor executor;
@@ -382,8 +383,10 @@ class _MeetingHarness {
     final landingPath = '${Uri.parse(PortalServices.meeting).path}mock-landing';
     if (options.method == 'GET' && options.uri.path == landingPath) {
       return ResponseBody.fromString(
-        '<html><body>场馆预约</body></html>',
-        200,
+        landingStatus >= 400
+            ? '<html><head><title>403 Forbidden</title></head><body>403 Forbidden</body></html>'
+            : '<html><body>场馆预约</body></html>',
+        landingStatus,
         headers: {
           Headers.contentTypeHeader: ['text/html'],
         },
@@ -932,6 +935,70 @@ void main() {
         isFalse,
       );
       expect(spec.isSubsystemExpired(response(500)), isFalse);
+    });
+
+    test('落地页返回 403 时改用只读接口确认 meeting 会话', () async {
+      final harness = _MeetingHarness((options) {
+        expect(options.uri.path, '/api/v2/appBookGeneral/event/list');
+        final pager = _requestBody(options)['pager'] as Map;
+        if (pager['pageSize'] == 1) {
+          return _jsonResponse({'status': 0, 'data': <Object>[]});
+        }
+        return _jsonResponse({
+          'status': 0,
+          'data': [
+            {
+              'id': 'venue-1',
+              'name': '体育馆二楼羽毛球预约',
+              'type': {'code': 1, 'bookWay': 2},
+            },
+          ],
+        });
+      }, landingStatus: 403);
+      VenueBookingApi.debugExecutor = harness.executor;
+
+      final venues = await VenueBookingApi.listVenues();
+      expect(venues.single.id, 'venue-1');
+      expect(harness.logins, 1);
+      expect(harness.requests, hasLength(2));
+      final probe = harness.requests.first;
+      expect(probe.method, 'POST');
+      expect(
+        probe.uri.toString(),
+        'http://${CampusHosts.meeting}/api/v2/appBookGeneral/event/list',
+      );
+      expect(_requestBody(probe), {
+        'pager': {'pageNum': 1, 'pageSize': 1},
+      });
+      expect(probe.headers['Referer'], PortalServices.meeting);
+      expect(probe.headers['Origin'], 'http://${CampusHosts.meeting}');
+    });
+
+    test('落地页返回 403 且只读接口跳转登录时判定登录失败', () async {
+      final harness = _MeetingHarness(
+        (options) => ResponseBody.fromString(
+          '',
+          302,
+          headers: {
+            'location': ['http://${CampusHosts.authserver}/authserver/login'],
+          },
+        ),
+        landingStatus: 403,
+      );
+      VenueBookingApi.debugExecutor = harness.executor;
+
+      await expectLater(
+        VenueBookingApi.listVenues(),
+        throwsA(
+          isA<PortalLoginError>().having(
+            (error) => error.code,
+            'code',
+            'service_returned_to_login',
+          ),
+        ),
+      );
+      expect(harness.requests, hasLength(1));
+      expect(harness.logins, 1);
     });
 
     test('场馆列表走 meeting 会话并过滤班车与会议室事件', () async {

@@ -373,10 +373,14 @@ class InnovationSpec extends ServiceAuthSpec<void> {
 
 /// 场馆预约（会议室平台）的 HTTP 会话。
 ///
-/// 只提供 HTTP 入口，CAS 落地到 `/user/` 后由 Cookie 维持登录态；接口返回
-/// JSON，未登录时整页会被重定向回统一认证登录页。
+/// 只提供 HTTP 入口，CAS 落地后由 Cookie 维持登录态；平台的 `/user/` 落地页
+/// 在会话有效时也可能返回 403，因此落地页未通过时改用只读业务接口复核。
 class MeetingSpec extends ServiceAuthSpec<void> {
   const MeetingSpec();
+
+  static final _probeUri = Uri.parse(
+    'http://${CampusHosts.meeting}/api/v2/appBookGeneral/event/list',
+  );
 
   @override
   String get id => 'meeting';
@@ -389,7 +393,62 @@ class MeetingSpec extends ServiceAuthSpec<void> {
 
   @override
   Future<void> establish(CampusTransport transport, Uri casLandingUri) async {
-    _validateLanding(await transport.get(casLandingUri));
+    final landing = await transport.get(casLandingUri);
+    if (!isGlobalAuthExpired(landing) && (landing.statusCode ?? 0) < 400) {
+      return;
+    }
+    // 落地请求已消费 CAS 票据并写入会话 Cookie；用只读接口确认登录态，
+    // 未登录时接口会重定向回统一认证登录页。
+    final probe = await transport.post(
+      _probeUri,
+      data: {
+        'pager': {'pageNum': 1, 'pageSize': 1},
+      },
+      headers: {
+        'Accept': 'application/json, text/plain, */*',
+        'Referer': PortalServices.meeting,
+        'Origin': 'http://${CampusHosts.meeting}',
+      },
+      contentType: Headers.jsonContentType,
+      followRedirects: false,
+    );
+    final status = probe.statusCode ?? 0;
+    if (CampusTransport.isRedirect(status) || isGlobalAuthExpired(probe)) {
+      throw PortalLoginError(
+        '业务登录未完成，请稍后再试',
+        code: 'service_returned_to_login',
+        stage: 'service.establish',
+        context: {'status_code': probe.statusCode},
+      );
+    }
+    if (status < 200 || status >= 300) {
+      throw PortalLoginError(
+        '业务登录未完成，请稍后再试',
+        code: 'service_status_rejected',
+        stage: 'service.establish',
+        context: {'status_code': probe.statusCode},
+      );
+    }
+    Map<String, dynamic>? body;
+    final raw = probe.data;
+    if (raw is String) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) body = Map<String, dynamic>.from(decoded);
+      } on FormatException {
+        body = null;
+      }
+    } else if (raw is Map) {
+      body = Map<String, dynamic>.from(raw);
+    }
+    if (body == null || '${body['status']}' != '0') {
+      throw DiagnosticException(
+        '场馆预约服务响应格式异常，请稍后重试',
+        code: 'response_schema_mismatch',
+        stage: 'service.establish',
+        context: {'status_code': probe.statusCode},
+      );
+    }
   }
 
   @override
