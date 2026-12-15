@@ -30,13 +30,14 @@ const String kMusicEndpoint = 'https://rili.itbaike.cn/music.php';
 /// （含课程名、考试与待办）发给服务端合成语音，服务端再转发给微软语音服务。
 const String kTtsEndpoint = 'https://rili.itbaike.cn/tts.php';
 
-/// GitHub 最新 Release 查询（第三方，非学校系统）。
+/// GitHub 公开 Release 列表查询（第三方，非学校系统）。
 ///
-/// 应用内更新只读这个公开仓库的版本号、更新说明与安装包大小/地址；不携带
-/// 门户凭据、Cookie、学号或任何个人数据。安装包下载走多个镜像，见
-/// `lib/core/update/update_source.dart`。
+/// 应用内更新读取这个公开仓库的 Release 列表，挑选比当前版本新的最高可用
+/// 版本（可跳过多个中间版本）并汇总更新说明；只访问版本号、更新说明与安装包
+/// 大小/地址，不携带门户凭据、Cookie、学号、应用版本或任何个人数据。安装包
+/// 下载走多个镜像，见 `lib/core/update/update_source.dart`。
 const String kAppReleaseEndpoint =
-    'https://api.github.com/repos/ITSuperGod/nxdapp/releases/latest';
+    'https://api.github.com/repos/ITSuperGod/nxdapp/releases?per_page=100';
 
 // 第三方服务要求的 Bearer 令牌；hex 编码只为避免仓库出现明文密钥，
 // 拿到源码或 APK 的人都能还原，按公开值对待。

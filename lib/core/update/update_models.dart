@@ -47,7 +47,7 @@ class AppRelease {
   /// 去掉前缀 `v` 的版本号。
   String get version => normalizeAppVersion(tag);
 
-  /// 解析 GitHub `releases/latest` 返回的 JSON；结构不对时返回 null。
+  /// 解析 GitHub Release 条目（列表元素或单个 Release）的 JSON；结构不对时返回 null。
   ///
   /// [preferIpa] 为 true 时挑选 iOS 未签名 IPA，否则保持默认的安卓 APK 选择。
   static AppRelease? tryParse(Object? raw, {bool preferIpa = false}) {
@@ -122,6 +122,101 @@ class AppRelease {
     }
     return candidates.first;
   }
+}
+
+/// 从 Release 列表中选出的更新结果。
+class AppUpdateSelection {
+  const AppUpdateSelection({this.release, this.newerWithoutAssetTag});
+
+  /// 比当前版本新、且带当前平台可用安装包的最高版本；没有时为 null。
+  final AppRelease? release;
+
+  /// 确实存在更新的版本、但都没有当前平台安装包时的最高版本号 tag。
+  ///
+  /// [release] 为 null 时才有值，用于给用户明确提示「最新版本缺少安装包」，
+  /// 而不是误报已是最新。
+  final String? newerWithoutAssetTag;
+
+  bool get hasUpdate => release != null;
+}
+
+/// 从 GitHub Release 列表里挑选可直接升级到的最新可用版本。
+///
+/// 支持跳过任意多个中间版本：只看比 [currentVersion] 新的正式版本，按版本号
+/// 从高到低找第一个带当前平台安装包的版本；中间版本（含更新但缺安装包的版本）
+/// 不会阻塞升级。同时把 [currentVersion] 到所选版本之间所有版本的更新说明按
+/// 版本从新到旧汇总；只有一个版本有说明时保留原文，不额外加版本标题。
+///
+/// 草稿、预发布（`prerelease`）和结构不完整的条目会被忽略。
+AppUpdateSelection selectAppUpdate(
+  Object? rawReleases, {
+  required String currentVersion,
+  bool preferIpa = false,
+}) {
+  if (rawReleases is! List) return const AppUpdateSelection();
+  final releases = <AppRelease>[];
+  for (final item in rawReleases) {
+    if (item is! Map) continue;
+    if (item['draft'] == true || item['prerelease'] == true) continue;
+    final release = AppRelease.tryParse(item, preferIpa: preferIpa);
+    if (release != null) releases.add(release);
+  }
+  if (releases.isEmpty) return const AppUpdateSelection();
+  releases.sort((a, b) {
+    final order = compareAppVersions(b.version, a.version);
+    if (order != 0) return order;
+    final left = a.publishedAt;
+    final right = b.publishedAt;
+    if (left != null && right != null) return right.compareTo(left);
+    return 0;
+  });
+  final newer = <AppRelease>[
+    for (final release in releases)
+      if (isNewerVersion(release.version, currentVersion)) release,
+  ];
+  if (newer.isEmpty) return const AppUpdateSelection();
+  AppRelease? chosen;
+  for (final release in newer) {
+    if (release.asset != null) {
+      chosen = release;
+      break;
+    }
+  }
+  if (chosen == null) {
+    return AppUpdateSelection(newerWithoutAssetTag: newer.first.tag);
+  }
+  final withNotes = <AppRelease>[
+    for (final release in newer)
+      if (compareAppVersions(release.version, chosen.version) <= 0 &&
+          release.notes.trim().isNotEmpty)
+        release,
+  ];
+  final onlyChosenHasNotes =
+      withNotes.length == 1 &&
+      compareAppVersions(withNotes.single.version, chosen.version) == 0;
+  final notes = onlyChosenHasNotes
+      ? withNotes.single.notes.trim()
+      : withNotes
+            .map(
+              (release) =>
+                  '${_displayReleaseTag(release.tag)}\n${release.notes.trim()}',
+            )
+            .join('\n\n');
+  return AppUpdateSelection(
+    release: AppRelease(
+      tag: chosen.tag,
+      name: chosen.name,
+      notes: notes,
+      publishedAt: chosen.publishedAt,
+      asset: chosen.asset,
+    ),
+  );
+}
+
+String _displayReleaseTag(String tag) {
+  final trimmed = tag.trim();
+  if (trimmed.startsWith('v') || trimmed.startsWith('V')) return trimmed;
+  return 'v$trimmed';
 }
 
 /// 去掉 `v` 前缀与 `+构建号`，便于与 `PackageInfo.version` 比较。

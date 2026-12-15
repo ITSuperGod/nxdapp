@@ -13,11 +13,16 @@ const _apkUrl =
 Map<String, Object?> _releaseJson({
   String tag = 'v0.3.8',
   String? assetName = 'xingli-v0.3.8-android-arm64.apk',
+  String body = '  修复若干问题\n新增内容  ',
+  bool draft = false,
+  bool prerelease = false,
   int size = 24 * 1024 * 1024,
 }) => {
   'tag_name': tag,
   'name': '星历 $tag',
-  'body': '  修复若干问题\n新增内容  ',
+  'body': body,
+  'draft': draft,
+  'prerelease': prerelease,
   'published_at': '2026-12-14T08:00:00Z',
   'assets': [
     if (assetName != null)
@@ -26,15 +31,20 @@ Map<String, Object?> _releaseJson({
 };
 
 class _FakeApi extends AppUpdateApi {
-  AppRelease? release;
+  AppUpdateSelection selection = const AppUpdateSelection();
   AppUpdateException? error;
   int fetchCount = 0;
+  String? requestedVersion;
 
   @override
-  Future<AppRelease?> fetchLatest({CancelToken? cancelToken}) async {
+  Future<AppUpdateSelection> fetchUpdate(
+    String currentVersion, {
+    CancelToken? cancelToken,
+  }) async {
     fetchCount++;
+    requestedVersion = currentVersion;
     if (error case final failure?) throw failure;
-    return release;
+    return selection;
   }
 }
 
@@ -153,6 +163,103 @@ void main() {
     });
   });
 
+  group('Release 列表选址', () {
+    test('跳过中间版本直接选中最高可用版本并汇总更新说明', () {
+      final selection = selectAppUpdate([
+        _releaseJson(tag: 'v0.3.8', body: '八'),
+        _releaseJson(tag: 'v0.3.10', body: '十'),
+        _releaseJson(tag: 'v0.3.9', body: '九'),
+        _releaseJson(tag: 'v0.3.7', body: '七'),
+      ], currentVersion: '0.3.7');
+      final release = selection.release;
+      expect(release, isNotNull);
+      expect(release!.version, '0.3.10');
+      expect(selection.newerWithoutAssetTag, isNull);
+      expect(release.notes, 'v0.3.10\n十\n\nv0.3.9\n九\n\nv0.3.8\n八');
+      expect(release.notes, isNot(contains('v0.3.7')));
+    });
+
+    test('最新版本缺少安装包时跳过它并继续选择较低的新版本', () {
+      final selection = selectAppUpdate([
+        _releaseJson(tag: 'v0.4.0', assetName: null, body: '四'),
+        _releaseJson(tag: 'v0.3.9', body: '九'),
+      ], currentVersion: '0.3.8');
+      expect(selection.release?.version, '0.3.9');
+      expect(selection.release?.notes, '九');
+      expect(selection.newerWithoutAssetTag, isNull);
+    });
+
+    test('所有新版本都缺安装包时返回缺少安装包的最高版本号', () {
+      final selection = selectAppUpdate([
+        _releaseJson(tag: 'v0.4.0', assetName: null),
+        _releaseJson(tag: 'v0.3.9', assetName: null),
+      ], currentVersion: '0.3.8');
+      expect(selection.release, isNull);
+      expect(selection.hasUpdate, isFalse);
+      expect(selection.newerWithoutAssetTag, 'v0.4.0');
+    });
+
+    test('过滤草稿、预发布以及与当前相同或更旧的版本', () {
+      final onlyIgnored = selectAppUpdate([
+        _releaseJson(tag: 'v0.5.0', draft: true),
+        _releaseJson(tag: 'v0.4.9', prerelease: true),
+        _releaseJson(tag: 'v0.3.7'),
+        _releaseJson(tag: 'v0.3.6'),
+      ], currentVersion: '0.3.7');
+      expect(onlyIgnored.release, isNull);
+      expect(onlyIgnored.newerWithoutAssetTag, isNull);
+
+      final older = selectAppUpdate([
+        _releaseJson(tag: 'v0.3.6'),
+      ], currentVersion: '0.3.7');
+      expect(older.hasUpdate, isFalse);
+    });
+
+    test('iOS 按未签名 IPA 选址并跳过只有安卓包的版本', () {
+      const ipaUrl =
+          'https://github.com/ITSuperGod/nxdapp/releases/download/v0.3.9/'
+          'xingli-v0.3.9-ios-unsigned.ipa';
+      final selection = selectAppUpdate(
+        [
+          _releaseJson(tag: 'v0.4.0'),
+          {
+            ..._releaseJson(tag: 'v0.3.9', body: '九'),
+            'assets': [
+              {
+                'name': 'xingli-v0.3.9-ios-unsigned.ipa',
+                'size': 3,
+                'browser_download_url': ipaUrl,
+              },
+            ],
+          },
+        ],
+        currentVersion: '0.3.8',
+        preferIpa: true,
+      );
+      expect(selection.release?.version, '0.3.9');
+      expect(selection.release?.asset?.name, 'xingli-v0.3.9-ios-unsigned.ipa');
+      expect(selection.release?.asset?.downloadUrl, ipaUrl);
+    });
+
+    test('只有目标版本有说明时保留原文，不额外添加版本标题', () {
+      final selection = selectAppUpdate([
+        _releaseJson(tag: 'v0.3.9', body: '  修复若干问题\n新增内容  '),
+        _releaseJson(tag: 'v0.3.8', body: '   '),
+      ], currentVersion: '0.3.7');
+      expect(selection.release?.version, '0.3.9');
+      expect(selection.release?.notes, '修复若干问题\n新增内容');
+    });
+
+    test('只有中间版本有说明时按版本标题汇总', () {
+      final selection = selectAppUpdate([
+        _releaseJson(tag: 'v0.3.9', body: '   '),
+        _releaseJson(tag: 'v0.3.8', body: '  八  '),
+      ], currentVersion: '0.3.7');
+      expect(selection.release?.version, '0.3.9');
+      expect(selection.release?.notes, 'v0.3.8\n八');
+    });
+  });
+
   group('镜像地址', () {
     test('GitHub 安装包生成镜像链并以直链收尾', () {
       final sources = buildUpdateSources(_apkUrl);
@@ -193,8 +300,13 @@ void main() {
   });
 
   group('更新检查', () {
-    test('发现更高版本时进入可更新状态并记录检查时间', () async {
-      final api = _FakeApi()..release = AppRelease.tryParse(_releaseJson());
+    test('落后多个版本时直接发现最高可用版本并记录检查时间', () async {
+      final api = _FakeApi()
+        ..selection = selectAppUpdate([
+          _releaseJson(tag: 'v0.3.8', body: '八'),
+          _releaseJson(tag: 'v0.3.10', body: '十'),
+          _releaseJson(tag: 'v0.3.9', body: '九'),
+        ], currentVersion: '0.3.7');
       final store = AppUpdateStore(file: () async => null);
       final controller = _controller(api, store: store);
       addTearDown(controller.dispose);
@@ -202,13 +314,19 @@ void main() {
       await controller.checkForUpdates();
 
       expect(controller.value.phase, AppUpdatePhase.available);
-      expect(controller.value.release?.version, '0.3.8');
+      expect(controller.value.release?.version, '0.3.10');
+      expect(controller.value.release?.notes, contains('v0.3.9'));
+      expect(controller.value.release?.notes, contains('v0.3.8'));
+      expect(controller.value.currentVersion, '0.3.7');
+      expect(api.requestedVersion, '0.3.7');
       expect(store.lastCheckedAt, isNotNull);
     });
 
     test('同版本或没有发布版本时都算已是最新', () async {
       final api = _FakeApi()
-        ..release = AppRelease.tryParse(_releaseJson(tag: 'v0.3.7'));
+        ..selection = selectAppUpdate([
+          _releaseJson(tag: 'v0.3.7'),
+        ], currentVersion: '0.3.7');
       final controller = _controller(api);
       addTearDown(controller.dispose);
       await controller.checkForUpdates();
@@ -219,6 +337,23 @@ void main() {
       addTearDown(other.dispose);
       await other.checkForUpdates();
       expect(other.value.phase, AppUpdatePhase.upToDate);
+    });
+
+    test('有更新版本但都缺少安装包时提示缺包而不是已是最新', () async {
+      final api = _FakeApi()
+        ..selection = selectAppUpdate([
+          _releaseJson(tag: 'v0.4.0', assetName: null),
+          _releaseJson(tag: 'v0.3.9', assetName: null),
+        ], currentVersion: '0.3.8');
+      final controller = _controller(api, current: '0.3.8');
+      addTearDown(controller.dispose);
+
+      await controller.checkForUpdates();
+
+      expect(controller.value.phase, AppUpdatePhase.failed);
+      expect(controller.value.phase, isNot(AppUpdatePhase.upToDate));
+      expect(controller.value.error, contains('v0.4.0'));
+      expect(controller.value.error, contains('安装包'));
     });
 
     test('网络失败给出可展示的原因', () async {
@@ -234,7 +369,10 @@ void main() {
     });
 
     test('读不到当前版本时不误报可更新', () async {
-      final api = _FakeApi()..release = AppRelease.tryParse(_releaseJson());
+      final api = _FakeApi()
+        ..selection = selectAppUpdate([
+          _releaseJson(),
+        ], currentVersion: '0.3.7');
       final controller = _controller(api, current: null);
       addTearDown(controller.dispose);
 
@@ -242,11 +380,15 @@ void main() {
 
       expect(controller.value.phase, AppUpdatePhase.failed);
       expect(controller.value.error, contains('当前版本号'));
+      expect(api.fetchCount, 0);
     });
 
     test('每天最多自动检查一次', () async {
       final now = DateTime(2026, 12, 14, 9);
-      final api = _FakeApi()..release = AppRelease.tryParse(_releaseJson());
+      final api = _FakeApi()
+        ..selection = selectAppUpdate([
+          _releaseJson(),
+        ], currentVersion: '0.3.7');
       final store = AppUpdateStore(file: () async => null)
         ..lastCheckedAt = now.subtract(const Duration(hours: 23));
       final controller = _controller(api, store: store, now: () => now);

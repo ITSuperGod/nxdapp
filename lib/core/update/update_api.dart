@@ -31,7 +31,7 @@ String describeUpdateNetworkError(DioException error) => switch (error.type) {
   _ => '检查更新失败，请稍后重试',
 };
 
-/// 读取 GitHub 最新 Release 并下载安装包（安卓 APK 或 iOS 未签名 IPA）。
+/// 读取 GitHub Release 列表并下载安装包（安卓 APK 或 iOS 未签名 IPA）。
 ///
 /// 查询只带公开的 `Accept` 头，不携带门户 Cookie、学号或任何个人数据。
 /// 下载按 [buildUpdateSources] 的镜像顺序逐个尝试，任何一份都必须通过
@@ -54,8 +54,15 @@ class AppUpdateApi {
     headers: const {'User-Agent': 'Xingli-Update'},
   );
 
-  /// 读取最新 Release；仓库还没有发布版本时返回 null。
-  Future<AppRelease?> fetchLatest({CancelToken? cancelToken}) async {
+  /// 读取公开 Release 列表，挑出比 [currentVersion] 新的最高可用版本。
+  ///
+  /// 仓库还没有发布版本时返回空结果；没有任何新版本时也返回空结果；有更新版本
+  /// 但都缺少当前平台安装包时通过 [AppUpdateSelection.newerWithoutAssetTag]
+  /// 告知最高版本号，由界面提示用户手动下载。
+  Future<AppUpdateSelection> fetchUpdate(
+    String currentVersion, {
+    CancelToken? cancelToken,
+  }) async {
     try {
       final response = await _dio.get<Object?>(
         kAppReleaseEndpoint,
@@ -65,23 +72,25 @@ class AppUpdateApi {
           headers: const {'Accept': 'application/vnd.github+json'},
         ),
       );
-      final release = AppRelease.tryParse(
+      final selection = selectAppUpdate(
         response.data,
+        currentVersion: currentVersion,
         preferIpa: Platform.isIOS,
       );
       _log.info(
-        'release.fetched',
+        'releases.fetched',
         fields: {
           'status_code': response.statusCode,
-          'tag': release?.tag,
-          'has_asset': release?.asset != null,
+          'tag': selection.release?.tag,
+          'has_asset': selection.release?.asset != null,
+          'newer_without_asset': selection.newerWithoutAssetTag,
         },
       );
-      return release;
+      return selection;
     } on DioException catch (error, stackTrace) {
       if (error.response?.statusCode == 404) {
         _log.info('release.none');
-        return null;
+        return const AppUpdateSelection();
       }
       _log.warning('release.failed', error: error, stackTrace: stackTrace);
       throw AppUpdateException(describeUpdateNetworkError(error));

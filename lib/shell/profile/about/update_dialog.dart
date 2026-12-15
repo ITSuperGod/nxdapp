@@ -191,6 +191,16 @@ class _AppUpdateDialogContentState extends State<_AppUpdateDialogContent> {
                 style: TextStyle(color: palette.hint, fontSize: 12),
               ),
             ],
+            if (state.currentVersion case final current?
+                when current.isNotEmpty &&
+                    release != null &&
+                    isNewerVersion(release.version, current)) ...[
+              const SizedBox(height: 2),
+              Text(
+                '当前 v$current → v${release.version}，可直接升级，无需逐个安装中间版本',
+                style: TextStyle(color: palette.hint, fontSize: 12),
+              ),
+            ],
             const SizedBox(height: 12),
             ConstrainedBox(
               constraints: const BoxConstraints(maxHeight: 220),
@@ -210,7 +220,13 @@ class _AppUpdateDialogContentState extends State<_AppUpdateDialogContent> {
             if (isIOS) ...[
               const SizedBox(height: 8),
               Text(
-                'iOS 版本以未签名 IPA 提供，打开后请分享到「全能签」签名安装。',
+                'iOS 版本以未签名 IPA 提供，请在「全能签」中覆盖安装，无需先卸载应用。',
+                style: TextStyle(color: palette.hint, fontSize: 12),
+              ),
+            ] else ...[
+              const SizedBox(height: 8),
+              Text(
+                '将覆盖安装并保留现有数据与登录状态，无需卸载应用。',
                 style: TextStyle(color: palette.hint, fontSize: 12),
               ),
             ],
@@ -260,7 +276,7 @@ class _AppUpdateDialogContentState extends State<_AppUpdateDialogContent> {
                       downloading
                           ? '下载中'
                           : ready
-                          ? (isIOS ? '打开安装包' : '安装')
+                          ? (isIOS ? '打开安装包' : '安装更新')
                           : '下载更新',
                     ),
                   ),

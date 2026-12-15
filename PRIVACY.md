@@ -83,7 +83,7 @@
 
 ### 应用内更新
 应用启动时（每天最多一次）和你在「我的 → 关于 → 检查更新」时，会向 GitHub 的公开接口
-`https://api.github.com/repos/ITSuperGod/nxdapp/releases/latest` 查询最新版本号、更新说明与安装包信息。
+`https://api.github.com/repos/ITSuperGod/nxdapp/releases?per_page=100` 查询公开 Release 列表中的版本号、更新说明与安装包信息，用于跳过中间版本直接选择最新可用版本并汇总更新说明。
 请求不携带学号、门户密码、Cookie、应用版本或设备标识；GitHub 会按自身规则记录连接来源 IP。
 发现新版本后，安装包从 GitHub 或其公开镜像（`gh-proxy.com`、`ghproxy.net`、`bgithub.xyz`、
 `github.ur1.fun`、`gitclone.com`、清华 TUNA 镜像）下载；这些镜像只转发公开的安装包文件，

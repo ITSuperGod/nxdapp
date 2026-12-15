@@ -28,6 +28,7 @@ class AppUpdateState {
     this.progress = 0,
     this.error,
     this.apkPath,
+    this.currentVersion,
   });
 
   final AppUpdatePhase phase;
@@ -42,6 +43,9 @@ class AppUpdateState {
   /// 下载完成的安装包路径。
   final String? apkPath;
 
+  /// 最近一次检查时读取到的当前安装版本，用于提示跨版本直接升级。
+  final String? currentVersion;
+
   bool get hasUpdate =>
       phase == AppUpdatePhase.available ||
       phase == AppUpdatePhase.downloading ||
@@ -53,14 +57,17 @@ class AppUpdateState {
     double? progress,
     String? error,
     String? apkPath,
+    String? currentVersion,
     bool clearError = false,
     bool clearApk = false,
+    bool clearRelease = false,
   }) => AppUpdateState(
     phase: phase ?? this.phase,
-    release: release ?? this.release,
+    release: clearRelease ? null : (release ?? this.release),
     progress: progress ?? this.progress,
     error: clearError ? null : (error ?? this.error),
     apkPath: clearApk ? null : (apkPath ?? this.apkPath),
+    currentVersion: currentVersion ?? this.currentVersion,
   );
 }
 
@@ -117,41 +124,45 @@ class AppUpdateController extends ValueNotifier<AppUpdateState> {
       progress: 0,
       clearError: true,
       clearApk: true,
+      clearRelease: true,
     );
     try {
       final current = await _currentVersion();
-      final release = await _api.fetchLatest();
       if (current == null || current.trim().isEmpty) {
         throw const AppUpdateException('无法读取当前版本号，请到 GitHub Releases 手动下载');
       }
+      // 查询公开 Release 列表，直接选出比当前版本新的最高可用版本；
+      // 跳过中间版本，不要求逐个安装。
+      final selection = await _api.fetchUpdate(current);
       // 能正常拿到响应就算完成了一次检查，避免每次冷启动都重试。
       await _store.recordCheck(_now());
-      if (release == null) {
-        value = value.copyWith(phase: AppUpdatePhase.upToDate);
-        return;
-      }
-      if (!isNewerVersion(release.version, current)) {
+      if (selection.release == null) {
+        if (selection.newerWithoutAssetTag case final tag?) {
+          value = value.copyWith(
+            phase: AppUpdatePhase.failed,
+            currentVersion: current,
+            error: _isIOS
+                ? '最新版本 $tag 没有 iOS 安装包（未签名 IPA），请到 GitHub Releases 手动下载'
+                : '最新版本 $tag 没有安卓安装包，请到 GitHub Releases 手动下载',
+          );
+          return;
+        }
         value = value.copyWith(
           phase: AppUpdatePhase.upToDate,
-          release: release,
+          currentVersion: current,
         );
         return;
       }
-      if (release.asset == null) {
-        value = value.copyWith(
-          phase: AppUpdatePhase.failed,
-          release: release,
-          error: _isIOS
-              ? '最新版本没有 iOS 安装包（未签名 IPA），请到 GitHub Releases 手动下载'
-              : '最新版本没有安卓安装包，请到 GitHub Releases 手动下载',
-        );
-        return;
-      }
+      final release = selection.release!;
       _log.info(
         'update.available',
         fields: {'current': current, 'latest': release.version},
       );
-      value = value.copyWith(phase: AppUpdatePhase.available, release: release);
+      value = value.copyWith(
+        phase: AppUpdatePhase.available,
+        currentVersion: current,
+        release: release,
+      );
     } on AppUpdateException catch (error, stackTrace) {
       _log.warning('update.check_failed', error: error, stackTrace: stackTrace);
       value = value.copyWith(
