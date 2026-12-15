@@ -421,6 +421,16 @@ jobs:
               exit 1
             }
           done
+          for symbol in nuist_vpn_call_async nuist_vpn_set_event_callback nuist_vpn_alloc nuist_vpn_free nuist_vpn_call; do
+            grep -aqF "$symbol" "$APP/Runner" || {
+              echo "::error::iOS Runner 缺少 Rust 原生符号 $symbol"
+              exit 1
+            }
+          done
+          plutil -p "$APP/Info.plist" | grep -qF "CFBundleAlternateIcons" || {
+            echo "::error::iOS 备用图标未写入 Info.plist"
+            exit 1
+          }
           rm -rf build/ios/unsigned-ipa
           mkdir -p build/ios/unsigned-ipa/Payload
           cp -R "$APP" build/ios/unsigned-ipa/Payload/Runner.app
