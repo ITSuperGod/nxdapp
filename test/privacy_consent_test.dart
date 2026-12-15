@@ -232,7 +232,7 @@ void main() {
       expect(find.textContaining('正文内容', findRichText: true), findsOneWidget);
     });
 
-    testWidgets('关于页显示隐私政策与开源许可入口', (tester) async {
+    testWidgets('关于页显示隐私政策、开源许可与二开原仓库', (tester) async {
       await tester.pumpWidget(
         MaterialApp(theme: appLightTheme(), home: const AboutPage()),
       );
@@ -241,6 +241,12 @@ void main() {
       expect(find.byKey(const Key('about_licenses')), findsOneWidget);
       expect(find.text('隐私政策'), findsOneWidget);
       expect(find.text('开源许可'), findsOneWidget);
+      expect(find.text('基于多火社区开源项目 NUIST++ 二次开发'), findsOneWidget);
+      expect(
+        find.text('https://github.com/DuoHuo/nuist-sta-app'),
+        findsOneWidget,
+      );
+      expect(find.text('二开自该仓库'), findsNothing);
     });
     testWidgets('设置页撤回同意：10 秒倒计时后才能撤回，之后可重新同意', (tester) async {
       PrivacyConsent.instance.value = PrivacyDecision.accepted;

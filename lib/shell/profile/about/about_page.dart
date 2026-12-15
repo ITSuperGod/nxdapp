@@ -11,6 +11,9 @@ import '../../../core/navigation/app_navigation.dart';
 import '../../../core/update/update_controller.dart';
 import 'update_dialog.dart';
 
+/// 本次二次开发所基于的原开源项目仓库。
+const String _upstreamRepoUrl = 'https://github.com/DuoHuo/nuist-sta-app';
+
 /// 版本号展示格式：`v1.2.3 (45)`。
 String formatAppVersion(String version, String buildNumber) =>
     buildNumber.isEmpty ? 'v$version' : 'v$version ($buildNumber)';
@@ -163,9 +166,17 @@ class _AboutPageState extends State<AboutPage> {
           ),
           const SizedBox(height: 8),
           Text(
-            '二开自该仓库',
+            '基于多火社区开源项目 NUIST++ 二次开发',
+            key: const Key('about_upstream_credit'),
             textAlign: TextAlign.center,
             style: TextStyle(color: palette.hint, fontSize: 12),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            _upstreamRepoUrl,
+            key: const Key('about_upstream_repo'),
+            textAlign: TextAlign.center,
+            style: TextStyle(color: palette.accent, fontSize: 12),
           ),
           const SizedBox(height: 24),
           Material(
