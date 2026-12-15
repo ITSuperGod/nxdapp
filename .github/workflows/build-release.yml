@@ -434,8 +434,9 @@ jobs:
           done
           stat -f "Runner binary size: %z bytes" "$APP/Runner"
           plutil -p "$APP/Info.plist" | grep -E 'CFBundleAlternateIcons|AppIconAlt|AppIconMascot' | head -20 || true
+          nm -gU "$APP/Runner" > build/ios/runner-symbols.txt
           for symbol in nuist_vpn_call_async nuist_vpn_set_event_callback nuist_vpn_alloc nuist_vpn_free nuist_vpn_call nuist_vpn_result_free; do
-            if nm -gU "$APP/Runner" | LC_ALL=C grep -q " _$symbol\$"; then
+            if LC_ALL=C grep -q " _$symbol\$" build/ios/runner-symbols.txt; then
               echo "found Rust symbol $symbol"
             else
               echo "::error::iOS Runner 缺少 Rust 原生符号 $symbol"
