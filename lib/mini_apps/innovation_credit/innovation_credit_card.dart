@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/navigation/app_navigation.dart';
 import '../../core/colors.dart';
+import '../../core/ui/study_card.dart';
 import 'innovation_credit_controller.dart';
 import 'innovation_credit_models.dart';
 
@@ -46,7 +47,6 @@ class _InnovationCreditCardState extends State<InnovationCreditCard> {
 
   @override
   Widget build(BuildContext context) {
-    final palette = AppPalette.of(context);
     return ListenableBuilder(
       listenable: _controller,
       builder: (context, _) {
@@ -56,13 +56,13 @@ class _InnovationCreditCardState extends State<InnovationCreditCard> {
 
         final Widget body;
         if (!c.portalBound) {
-          body = _Placeholder(
+          body = StudyCardPlaceholder(
             text: '请先绑定统一门户',
             action: '去绑定',
             onTap: () => AppNavigation.push(context, '/portal-bind'),
           );
         } else if (credit == null) {
-          body = _Placeholder(
+          body = StudyCardPlaceholder(
             text: c.loading ? '正在获取双创学分…' : (error ?? '暂无数据'),
             action: c.loading ? null : '重试',
             onTap: c.refresh,
@@ -72,44 +72,20 @@ class _InnovationCreditCardState extends State<InnovationCreditCard> {
           body = _CreditBody(credit: credit);
         }
 
-        return InkWell(
+        return StudyCardShell(
           onTap: credit == null
               ? null
               : () => AppNavigation.push(context, '/apps/innovation-credit'),
-          borderRadius: BorderRadius.circular(12),
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(16, 12, 8, 14),
-            decoration: BoxDecoration(
-              color: palette.surface,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    const Icon(
-                      Icons.lightbulb_outline,
-                      size: 18,
-                      color: kInnovationColor,
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      '双创学分',
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        color: palette.titleText,
-                      ),
-                    ),
-                    const Spacer(),
-                    // 学习页不再显示刷新时间与刷新按钮（作者意见：全部删去）。
-                    const SizedBox(height: 32),
-                  ],
-                ),
-                Padding(padding: const EdgeInsets.only(right: 8), child: body),
-              ],
-            ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const StudyCardHeader(
+                icon: Icons.lightbulb_outline,
+                color: kInnovationColor,
+                title: '双创学分',
+              ),
+              Padding(padding: const EdgeInsets.only(right: 8), child: body),
+            ],
           ),
         );
       },
@@ -157,7 +133,7 @@ class _CreditBody extends StatelessWidget {
               ),
             ),
             if (credit.grade.isNotEmpty) ...[
-              _Tag(
+              StudyCardTag(
                 text: gradeLabel(credit),
                 color: gradeColor(credit.gradeKind, palette),
               ),
@@ -201,19 +177,10 @@ class _CreditBody extends StatelessWidget {
                 ],
               ),
             ),
-        const SizedBox(height: 10),
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                items.length > _maxItems
-                    ? '共 ${items.length} 项 · 查看全部'
-                    : '查看明细',
-                style: TextStyle(fontSize: 12, color: palette.labelText),
-              ),
-            ),
-            Icon(Icons.chevron_right, color: palette.chevron),
-          ],
+        StudyCardActionRow(
+          label: items.length > _maxItems
+              ? '共 ${items.length} 项 · 查看全部'
+              : '查看明细',
         ),
       ],
     );
@@ -246,78 +213,5 @@ Color statusColor(InnovationStatusKind kind, AppPalette palette) =>
       InnovationStatusKind.pending => palette.warning,
       InnovationStatusKind.rejected => palette.danger,
     };
-
-class _Tag extends StatelessWidget {
-  const _Tag({required this.text, required this.color});
-
-  final String text;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: Text(
-        text,
-        style: TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w600,
-          color: color,
-        ),
-      ),
-    );
-  }
-}
-
-class _Placeholder extends StatelessWidget {
-  const _Placeholder({
-    required this.text,
-    required this.onTap,
-    this.action,
-    this.isError = false,
-  });
-
-  final String text;
-  final String? action;
-  final VoidCallback onTap;
-  final bool isError;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = AppPalette.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(top: 12),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              text,
-              style: TextStyle(
-                fontSize: 14,
-                color: isError
-                    ? Theme.of(context).colorScheme.error
-                    : palette.hint,
-              ),
-            ),
-          ),
-          if (action != null)
-            TextButton(
-              onPressed: onTap,
-              style: TextButton.styleFrom(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                minimumSize: Size.zero,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              ),
-              child: Text(action!),
-            ),
-        ],
-      ),
-    );
-  }
-}
 
 /// 刷新图标按钮，加载中原位换成小转圈，占位尺寸不变。

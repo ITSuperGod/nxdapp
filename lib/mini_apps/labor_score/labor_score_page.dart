@@ -10,14 +10,17 @@ import 'labor_score_models.dart';
 /// 劳动积分详情页：状态头（官方核算总分 / 确认 / 归档）→ 积分构成 →
 /// 各分项页面的实时统计（与核算结果对照）。
 class LaborScorePage extends StatefulWidget {
-  const LaborScorePage({super.key});
+  const LaborScorePage({super.key, this.controller});
+
+  /// 可注入独立状态；默认使用全局实例。
+  final LaborScoreController? controller;
 
   @override
   State<LaborScorePage> createState() => _LaborScorePageState();
 }
 
 class _LaborScorePageState extends State<LaborScorePage> {
-  final _controller = LaborScoreController.instance;
+  late final _controller = widget.controller ?? LaborScoreController.instance;
 
   @override
   void initState() {
@@ -50,6 +53,20 @@ class _LaborScorePageState extends State<LaborScorePage> {
                 _Breakdown(result: score.official),
                 const SizedBox(height: 12),
                 _LiveStats(score: score),
+                const SizedBox(height: 12),
+                _ActivitySection(
+                  title: '生活劳动明细',
+                  items: score.lifeActivities,
+                  emptyText: '暂无生活劳动活动记录',
+                ),
+                const SizedBox(height: 12),
+                _ActivitySection(
+                  title: '服务劳动明细',
+                  items: score.serviceActivities,
+                  emptyText: '暂无服务劳动活动记录',
+                ),
+                const SizedBox(height: 12),
+                _ChangeLogSection(items: score.changeLog),
               ],
             ],
           );
@@ -246,6 +263,161 @@ class _LiveStats extends StatelessWidget {
           _KeyValue(label: '专业劳动 · 累计', value: major.total),
         ],
       ],
+    );
+  }
+}
+
+/// 生活 / 服务劳动的活动明细；[items] 为 null 表示本次未取到或已降级。
+class _ActivitySection extends StatelessWidget {
+  const _ActivitySection({
+    required this.title,
+    required this.items,
+    required this.emptyText,
+  });
+
+  final String title;
+  final List<LaborActivity>? items;
+  final String emptyText;
+
+  @override
+  Widget build(BuildContext context) {
+    final list = items;
+    return _Section(
+      title: title,
+      children: list == null
+          ? const [_Hint('活动明细暂时无法获取，请稍后刷新')]
+          : list.isEmpty
+          ? [_Hint(emptyText)]
+          : [for (final item in list) _ActivityRow(item: item)],
+    );
+  }
+}
+
+class _ActivityRow extends StatelessWidget {
+  const _ActivityRow({required this.item});
+
+  final LaborActivity item;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    final meta = [
+      item.category,
+      item.time,
+      item.college,
+    ].where((text) => text.isNotEmpty).join(' · ');
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  item.name.isEmpty ? '未命名活动' : item.name,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: palette.titleText,
+                  ),
+                ),
+                if (meta.isNotEmpty) ...[
+                  const SizedBox(height: 3),
+                  Text(
+                    meta,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: palette.hint,
+                      height: 1.4,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          Text(
+            item.score.isEmpty ? '--' : '+${item.score}',
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              color: palette.success,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 积分变动记录；[items] 为 null 表示本次未取到或已降级。
+class _ChangeLogSection extends StatelessWidget {
+  const _ChangeLogSection({required this.items});
+
+  final List<LaborChangeLog>? items;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    final list = items;
+    return _Section(
+      title: '积分变动记录',
+      children: list == null
+          ? const [_Hint('积分变动记录暂时无法获取，请稍后刷新')]
+          : list.isEmpty
+          ? const [_Hint('暂无积分变动记录')]
+          : [
+              for (final item in list)
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 11,
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              item.name.isEmpty ? '积分变动' : item.name,
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: palette.titleText,
+                              ),
+                            ),
+                            if (item.time.isNotEmpty) ...[
+                              const SizedBox(height: 3),
+                              Text(
+                                item.time,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: palette.hint,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Text(
+                        '${item.before.isEmpty ? '--' : item.before}'
+                        ' → '
+                        '${item.after.isEmpty ? '--' : item.after}',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: palette.accent,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
     );
   }
 }

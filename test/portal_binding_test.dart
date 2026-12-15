@@ -7,6 +7,10 @@ import 'package:xingli/core/auth/portal_exceptions.dart';
 import 'package:xingli/core/refresh/silent_refresh.dart';
 import 'package:xingli/mini_apps/academic/academic_controller.dart';
 import 'package:xingli/mini_apps/academic/academic_models.dart';
+import 'package:xingli/mini_apps/academic_plan/academic_plan_controller.dart';
+import 'package:xingli/mini_apps/academic_plan/academic_plan_models.dart';
+import 'package:xingli/mini_apps/credit_categories/credit_categories_controller.dart';
+import 'package:xingli/mini_apps/credit_categories/credit_categories_models.dart';
 import 'package:xingli/mini_apps/electricity/electricity_controller.dart';
 import 'package:xingli/mini_apps/electricity/electricity_models.dart';
 import 'package:xingli/mini_apps/innovation_credit/innovation_credit_controller.dart';
@@ -573,6 +577,73 @@ void main() {
         bindingChanged: controller.onPortalBindingChanged,
         debugReset: controller.debugReset,
         data: () => controller.score,
+        bound: () => controller.portalBound,
+        loading: () => controller.loading,
+        error: () => controller.error,
+      );
+    },
+  );
+  _registerStudyCases<CreditCategoriesOverview>(
+    'credit_categories',
+    (at) => CreditCategoriesOverview(
+      planId: 'PLAN-1',
+      planName: '合成培养方案',
+      root: null,
+      calculatedTime: '',
+      outOfProgramCredits: null,
+      fetchedAt: at,
+    ),
+    (dependencies) {
+      final controller = CreditCategoriesController.forTesting(
+        readCache: dependencies.readCache,
+        saveCache: dependencies.saveCache,
+        fetch: dependencies.fetch,
+        bindingCheck: dependencies.bindingCheck,
+      );
+      return _StudyController(
+        notifier: controller,
+        ensureCacheLoaded: controller.ensureCacheLoaded,
+        ensureStarted: controller.ensureStarted,
+        refresh: controller.refresh,
+        bindingChanged: controller.onPortalBindingChanged,
+        debugReset: controller.debugReset,
+        data: () => controller.overview,
+        bound: () => controller.portalBound,
+        loading: () => controller.loading,
+        error: () => controller.error,
+      );
+    },
+  );
+  _registerStudyCases<AcademicPlan>(
+    'academic_plan',
+    (at) => AcademicPlan(
+      planId: 'PLAN-1',
+      name: '合成培养方案',
+      major: '',
+      grade: '',
+      educationType: '',
+      department: '',
+      durationYears: null,
+      minCredits: null,
+      completedCredits: null,
+      terms: const [],
+      fetchedAt: at,
+    ),
+    (dependencies) {
+      final controller = AcademicPlanController.forTesting(
+        readCache: dependencies.readCache,
+        saveCache: dependencies.saveCache,
+        fetch: dependencies.fetch,
+        bindingCheck: dependencies.bindingCheck,
+      );
+      return _StudyController(
+        notifier: controller,
+        ensureCacheLoaded: controller.ensureCacheLoaded,
+        ensureStarted: controller.ensureStarted,
+        refresh: controller.refresh,
+        bindingChanged: controller.onPortalBindingChanged,
+        debugReset: controller.debugReset,
+        data: () => controller.plan,
         bound: () => controller.portalBound,
         loading: () => controller.loading,
         error: () => controller.error,

@@ -16,11 +16,79 @@
 /// - 空表时 `<tbody>` 只有一行 `<th colspan>暂无数据</th>`，没有 `<td>`，跳过即可。
 library;
 
+/// 解析后的表格单元格：可见文本、隐藏 `td-data` 与单元格内链接。
+class HtmlTableCell {
+  const HtmlTableCell({
+    required this.text,
+    required this.data,
+    required this.hrefs,
+  });
+
+  /// 去标签、解实体、折叠空白后的可见文本。
+  final String text;
+
+  /// 隐藏 `<td-data data-name=… data-value=…>` 提供的字段。
+  final Map<String, String> data;
+
+  /// 单元格内 `<a href=…>` 的原始地址（已解实体，未做相对路径解析）。
+  final List<String> hrefs;
+}
+
+/// 一行表格：按表头索引的文本、按列对齐的完整单元格。
+class HtmlTableRow {
+  const HtmlTableRow({required this.values, required this.cells});
+
+  /// 表头非空列的表头文本 → 单元格可见文本。
+  final Map<String, String> values;
+
+  /// 与表头下标对齐的全部单元格（包含空表头与隐藏列）。
+  final List<HtmlTableCell> cells;
+}
+
+/// 带表头与完整单元格信息的表格。
+class HtmlTable {
+  const HtmlTable({required this.headers, required this.rows});
+
+  final List<String> headers;
+  final List<HtmlTableRow> rows;
+
+  /// 所有行、所有单元格中的隐藏数据，按出现顺序返回第一个非空值。
+  String? firstData(String name) {
+    for (final row in rows) {
+      for (final cell in row.cells) {
+        final value = cell.data[name]?.trim();
+        if (value != null && value.isNotEmpty) return value;
+      }
+    }
+    return null;
+  }
+
+  /// 所有行、所有单元格中的链接，返回第一个匹配 [pattern] 的原始地址。
+  String? firstHrefMatching(Pattern pattern) {
+    for (final row in rows) {
+      for (final cell in row.cells) {
+        for (final href in cell.hrefs) {
+          if (href.contains(pattern)) return href;
+        }
+      }
+    }
+    return null;
+  }
+}
+
 /// 解析 id 为 [tableId] 的表格，返回每行「表头文本 → 单元格文本」。
 ///
 /// 找不到该表格返回 null（调用方据此判断是否被弹回了登录页）；表格存在但
 /// 没有数据行返回空列表。单元格文本已去标签、解实体、折叠空白。
 List<Map<String, String>>? parseHtmlTable(String html, String tableId) {
+  final table = parseHtmlTableDetailed(html, tableId);
+  return table?.rows.map((row) => row.values).toList();
+}
+
+/// 解析 id 为 [tableId] 的表格，保留隐藏 `td-data` 与单元格链接。
+///
+/// 找不到表格返回 null；空表返回没有数据行的 [HtmlTable]。
+HtmlTable? parseHtmlTableDetailed(String html, String tableId) {
   final table = _sliceTable(html, tableId);
   if (table == null) return null;
 
@@ -29,24 +97,51 @@ List<Map<String, String>>? parseHtmlTable(String html, String tableId) {
       cleanHtmlText(m.group(1)!),
   ];
   final body = _section(table, 'tbody') ?? table;
-  final rows = <Map<String, String>>[];
+  final rows = <HtmlTableRow>[];
   for (final tr in _rowPattern.allMatches(body)) {
     final cells = [
       for (final m in _cells('td').allMatches(tr.group(1)!))
-        cleanHtmlText(m.group(1)!),
+        _parseCell(m.group(1)!),
     ];
     if (cells.isEmpty) continue;
-    rows.add({
-      for (var i = 0; i < cells.length && i < headers.length; i++)
-        if (headers[i].isNotEmpty) headers[i]: cells[i],
-    });
+    rows.add(
+      HtmlTableRow(
+        values: {
+          for (var i = 0; i < cells.length && i < headers.length; i++)
+            if (headers[i].isNotEmpty) headers[i]: cells[i].text,
+        },
+        cells: cells,
+      ),
+    );
   }
-  return rows;
+  return HtmlTable(headers: headers, rows: rows);
+}
+
+HtmlTableCell _parseCell(String raw) {
+  final data = <String, String>{};
+  for (final tag in _tdDataTag.allMatches(raw)) {
+    final attrs = tag.group(1) ?? '';
+    final name = _attrValue(attrs, 'data-name')?.trim() ?? '';
+    if (name.isEmpty) continue;
+    data[name] = decodeHtmlEntities(_attrValue(attrs, 'data-value') ?? '')
+        .trim();
+  }
+  final hrefs = <String>[];
+  for (final tag in _anchorTag.allMatches(raw)) {
+    final href = _attrValue(tag.group(1) ?? '', 'href')?.trim() ?? '';
+    if (href.isNotEmpty) hrefs.add(decodeHtmlEntities(href));
+  }
+  return HtmlTableCell(text: cleanHtmlText(raw), data: data, hrefs: hrefs);
 }
 
 /// 去标签、解常见实体、把连续空白折叠成一个空格。
-String cleanHtmlText(String fragment) => fragment
-    .replaceAll(_anyTag, ' ')
+String cleanHtmlText(String fragment) =>
+    decodeHtmlEntities(fragment.replaceAll(_anyTag, ' '))
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+
+/// 解码页面常见的 HTML 实体（数值实体与常用命名实体）。
+String decodeHtmlEntities(String text) => text
     .replaceAllMapped(
       RegExp(r'&#x([0-9a-fA-F]+);'),
       (m) => String.fromCharCode(int.parse(m.group(1)!, radix: 16)),
@@ -59,9 +154,7 @@ String cleanHtmlText(String fragment) => fragment
     .replaceAll('&quot;', '"')
     .replaceAll('&lt;', '<')
     .replaceAll('&gt;', '>')
-    .replaceAll('&amp;', '&')
-    .replaceAll(RegExp(r'\s+'), ' ')
-    .trim();
+    .replaceAll('&amp;', '&');
 
 // ==================== 内部实现 ====================
 
@@ -71,6 +164,22 @@ String cleanHtmlText(String fragment) => fragment
 const _attrs = '''(?:(?:[^>"']|"[^"<]*"|'[^'<]*')*|[^>]*)''';
 
 final _anyTag = RegExp('<[^\\s>]*$_attrs>', dotAll: true);
+
+final _tdDataTag = RegExp('<td-data\\s($_attrs)>', dotAll: true);
+
+final _anchorTag = RegExp('<a\\s($_attrs)>', dotAll: true);
+
+/// 从标签属性片段中取一个属性值，兼容单引号、双引号与无引号写法。
+String? _attrValue(String attrs, String name) {
+  final pattern = RegExp(
+    '(?:^|\\s)${RegExp.escape(name)}\\s*=\\s*'
+    '(?:"([^"]*)"|\'([^\']*)\'|([^\\s>]+))',
+    caseSensitive: false,
+  );
+  final match = pattern.firstMatch(attrs);
+  if (match == null) return null;
+  return match.group(1) ?? match.group(2) ?? match.group(3);
+}
 
 final _rowPattern = RegExp('<tr(?:\\s$_attrs)?>(.*?)</tr>', dotAll: true);
 

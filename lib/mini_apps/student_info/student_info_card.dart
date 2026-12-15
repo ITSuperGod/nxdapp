@@ -5,8 +5,12 @@ import 'package:flutter/material.dart';
 import '../../core/navigation/app_navigation.dart';
 import '../../core/colors.dart';
 import '../../core/time_format.dart';
+import '../../core/ui/study_card.dart';
 import 'student_info_controller.dart';
 import 'student_info_models.dart';
+
+/// 学生信息卡片的强调色，与学习页其他模块保持同一蓝色基调。
+const kStudentInfoAccent = Color(0xFF0082EF);
 
 /// 学习页顶部的「本学期」卡：当前学期、周次与学期进度。回答的是「现在是
 /// 什么时候的数据」，所以放在整页最上面。
@@ -51,67 +55,51 @@ class _StudentInfoCardState extends State<StudentInfoCard> {
 
   @override
   Widget build(BuildContext context) {
-    final palette = AppPalette.of(context);
     return ListenableBuilder(
       listenable: _controller,
       builder: (context, _) {
         final c = _controller;
         final info = c.info;
         final error = c.error;
-        final identity = StudentInfoCard.showIdentity && info != null;
 
         final Widget body;
         if (!c.portalBound) {
-          body = _Placeholder(
+          body = StudyCardPlaceholder(
             text: '请先绑定统一门户',
             action: '去绑定',
             onTap: () => AppNavigation.push(context, '/portal-bind'),
           );
         } else if (info == null) {
-          body = _Placeholder(
+          body = StudyCardPlaceholder(
             text: c.loading ? '正在获取校历…' : (error ?? '暂无数据'),
             action: c.loading ? null : '重试',
             onTap: c.refresh,
             isError: !c.loading && error != null,
           );
         } else {
-          body = _SemesterSection(semester: info.semester, divided: identity);
+          body = _SemesterSection(
+            semester: info.semester,
+            divided: StudentInfoCard.showIdentity,
+          );
         }
 
-        return Container(
-          padding: const EdgeInsets.fromLTRB(16, 12, 8, 14),
-          decoration: BoxDecoration(
-            color: palette.surface,
-            borderRadius: BorderRadius.circular(12),
-          ),
+        return StudyCardShell(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  if (StudentInfoCard.showIdentity && info != null)
-                    Expanded(child: _Identity(user: info.user))
-                  else ...[
-                    Icon(
-                      Icons.calendar_today_outlined,
-                      size: 18,
-                      color: palette.accent,
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      '本学期',
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        color: palette.titleText,
-                      ),
-                    ),
-                    const Spacer(),
+              if (StudentInfoCard.showIdentity && info != null)
+                Row(
+                  children: [
+                    Expanded(child: _Identity(user: info.user)),
+                    const SizedBox(height: 32),
                   ],
-                  // 学习页不再显示刷新时间与刷新按钮（作者意见：全部删去）。
-                  const SizedBox(height: 32),
-                ],
-              ),
+                )
+              else
+                const StudyCardHeader(
+                  icon: Icons.calendar_today_outlined,
+                  color: kStudentInfoAccent,
+                  title: '本学期',
+                ),
               Padding(padding: const EdgeInsets.only(right: 8), child: body),
             ],
           ),
@@ -248,7 +236,7 @@ class _SemesterSection extends StatelessWidget {
                   color: palette.titleText,
                 ),
               ),
-              _Chip(text: phase, color: phaseColor),
+              StudyCardTag(text: phase, color: phaseColor),
               if (s.maxWeeks > 0)
                 Text(
                   '共 ${s.maxWeeks} 周',
@@ -286,79 +274,6 @@ class _SemesterSection extends StatelessWidget {
           ),
         ],
       ],
-    );
-  }
-}
-
-class _Chip extends StatelessWidget {
-  const _Chip({required this.text, required this.color});
-
-  final String text;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: Text(
-        text,
-        style: TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w600,
-          color: color,
-        ),
-      ),
-    );
-  }
-}
-
-class _Placeholder extends StatelessWidget {
-  const _Placeholder({
-    required this.text,
-    required this.onTap,
-    this.action,
-    this.isError = false,
-  });
-
-  final String text;
-  final String? action;
-  final VoidCallback onTap;
-  final bool isError;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = AppPalette.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(top: 12),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              text,
-              style: TextStyle(
-                fontSize: 14,
-                color: isError
-                    ? Theme.of(context).colorScheme.error
-                    : palette.hint,
-              ),
-            ),
-          ),
-          if (action != null)
-            TextButton(
-              onPressed: onTap,
-              style: TextButton.styleFrom(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                minimumSize: Size.zero,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              ),
-              child: Text(action!),
-            ),
-        ],
-      ),
     );
   }
 }

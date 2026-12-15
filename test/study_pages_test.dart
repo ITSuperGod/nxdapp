@@ -1,6 +1,8 @@
+import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:xingli/core/app_manifest.dart';
 import 'package:xingli/core/app_registry.dart';
 import 'package:xingli/core/app_select.dart';
@@ -9,7 +11,14 @@ import 'package:xingli/core/navigation/app_navigation.dart';
 import 'package:xingli/core/theme.dart';
 import 'package:xingli/mini_apps/academic/academic_controller.dart';
 import 'package:xingli/mini_apps/academic/academic_models.dart';
+import 'package:xingli/mini_apps/academic/academic_rank_history.dart';
 import 'package:xingli/mini_apps/academic/academic_summary_card.dart';
+import 'package:xingli/mini_apps/academic_plan/academic_plan_controller.dart';
+import 'package:xingli/mini_apps/academic_plan/academic_plan_models.dart';
+import 'package:xingli/mini_apps/academic_plan/academic_plan_page.dart';
+import 'package:xingli/mini_apps/credit_categories/credit_categories_controller.dart';
+import 'package:xingli/mini_apps/credit_categories/credit_categories_models.dart';
+import 'package:xingli/mini_apps/credit_categories/credit_categories_page.dart';
 import 'package:xingli/mini_apps/free_classroom/free_classroom_controller.dart';
 import 'package:xingli/mini_apps/free_classroom/free_classroom_models.dart';
 import 'package:xingli/mini_apps/free_classroom/free_classroom_page.dart';
@@ -21,6 +30,7 @@ import 'package:xingli/mini_apps/innovation_credit/innovation_credit_page.dart';
 import 'package:xingli/mini_apps/labor_score/labor_score_card.dart';
 import 'package:xingli/mini_apps/labor_score/labor_score_controller.dart';
 import 'package:xingli/mini_apps/labor_score/labor_score_models.dart';
+import 'package:xingli/mini_apps/labor_score/labor_score_page.dart';
 import 'package:xingli/mini_apps/score/score_card.dart';
 import 'package:xingli/mini_apps/score/score_controller.dart';
 import 'package:xingli/mini_apps/score/score_models.dart';
@@ -582,6 +592,538 @@ void main() {
       expect(find.text('文德N201'), findsNothing);
     });
   });
+
+  group('学习页新增页面与专业排名趋势', () {
+    void useTallSurface(WidgetTester tester) {
+      tester.view.physicalSize = const Size(500, 1800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+    }
+
+    testWidgets('学分分类页：未绑定引导，失败重试后可查看分类并展开收起与刷新', (tester) async {
+      useTallSurface(tester);
+      final unbound = CreditCategoriesController.forTesting(
+        readCache: () async => null,
+        saveCache: (_) async {},
+        fetch: () async => throw StateError('未绑定不应发请求'),
+        bindingCheck: () async => false,
+      );
+      addTearDown(unbound.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: appLightTheme(),
+          home: CreditCategoriesPage(controller: unbound),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('未绑定统一门户'), findsOneWidget);
+      expect(unbound.overview, isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+
+      final overview = CreditCategoriesOverview.fromApi(
+        planInfo: const {'PYFADM': 'PLAN-1', 'PYFAMC': '2025级合成专业培养方案（普通班）'},
+        datas: const {
+          'calculatedTime': '2026-12-01',
+          'fanbx': {
+            'id': 'root',
+            'name': '毕业要求',
+            'creditsRequired': 160,
+            'creditsEarned': 50,
+            'children': [
+              {
+                'id': 'c1',
+                'name': '通识教育',
+                'creditsRequired': 40,
+                'creditsEarned': 45,
+                'children': [
+                  {
+                    'id': 'c1-1',
+                    'name': '思政课程',
+                    'creditsRequired': 16,
+                    'creditsEarned': 16,
+                    'checkCourseVOS': [
+                      {
+                        'courseName': '合成课程A',
+                        'credit': 3,
+                        'passed': true,
+                        'courseNature': '必修',
+                        'schoolYearTerms': ['2025-2026-1'],
+                      },
+                    ],
+                  },
+                ],
+              },
+              {
+                'id': 'c2',
+                'name': '专业教育',
+                'creditsRequired': 60,
+                'creditsEarned': 20,
+              },
+            ],
+          },
+        },
+        fetchedAt: DateTime.now(),
+      );
+      var fetches = 0;
+      var failFirst = true;
+      final controller = CreditCategoriesController.forTesting(
+        readCache: () async => null,
+        saveCache: (_) async {},
+        fetch: () async {
+          fetches++;
+          if (failFirst) {
+            failFirst = false;
+            throw const PortalCredentialError('登录凭据已失效');
+          }
+          return overview;
+        },
+        bindingCheck: () async => true,
+      );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: appLightTheme(),
+          home: CreditCategoriesPage(controller: controller),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(fetches, 1);
+      expect(find.text('登录凭据已失效'), findsOneWidget);
+
+      await tester.tap(find.text('重试'));
+      await tester.pumpAndSettle();
+      expect(fetches, 2);
+      expect(find.text('2025级合成专业培养方案（普通班）'), findsOneWidget);
+      expect(find.text('毕业要求 160 学分'), findsOneWidget);
+      expect(find.text('50 学分已获'), findsOneWidget);
+      expect(find.textContaining('还差 110 学分'), findsOneWidget);
+      expect(find.text('思政课程'), findsNothing);
+      expect(find.text('合成课程A'), findsNothing);
+
+      await tester.tap(find.text('通识教育'));
+      await tester.pumpAndSettle();
+      expect(find.text('思政课程'), findsOneWidget);
+      expect(find.text('合成课程A'), findsNothing);
+
+      await tester.tap(find.text('思政课程'));
+      await tester.pumpAndSettle();
+      expect(find.text('合成课程A'), findsOneWidget);
+      expect(find.text('3 学分'), findsOneWidget);
+      expect(find.textContaining('已通过'), findsOneWidget);
+
+      await tester.tap(find.text('思政课程'));
+      await tester.pumpAndSettle();
+      expect(find.text('合成课程A'), findsNothing);
+
+      await tester.tap(find.byTooltip('刷新学分分类'));
+      await tester.pumpAndSettle();
+      expect(fetches, 3);
+      expect(find.textContaining('仅供参考，以毕业审查结果为准'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('培养计划页：未绑定引导，失败重试后展示完整方案与学期摘要，学期默认折叠并可展开收起与刷新', (tester) async {
+      useTallSurface(tester);
+      final unbound = AcademicPlanController.forTesting(
+        readCache: () async => null,
+        saveCache: (_) async {},
+        fetch: () async => throw StateError('未绑定不应发请求'),
+        bindingCheck: () async => false,
+      );
+      addTearDown(unbound.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: appLightTheme(),
+          home: AcademicPlanPage(controller: unbound),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('未绑定统一门户'), findsOneWidget);
+      expect(unbound.plan, isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+
+      final plan = AcademicPlan.fromApi(
+        personal: const {
+          'PYFADM': 'PLAN-1',
+          'PYFAMC': '2025级合成专业本科培养方案（普通班）',
+          'ZYDM_DISPLAY': '合成专业',
+          'XZNJ_DISPLAY': '2025',
+          'XDLXDM_DISPLAY': '普通本科',
+          'YXDM_DISPLAY': '合成学院',
+          'ZSYQXF': 165,
+          'YWCXF': 30.5,
+        },
+        detail: const {'XZNX': 4, 'DWDM_DISPLAY': '合成学院'},
+        courses: const [
+          {
+            'KCM': '合成课程A',
+            'XF': '3.5',
+            'XNXQ': '2025-2026-1',
+            'XNXQ_DISPLAY': '2025-2026-1',
+            'XDXQ': '1',
+            'PX': '1',
+            'KCXZDM_DISPLAY': '必修',
+            'KZM': '专业必修',
+            'SFZGKC': '是',
+          },
+          {
+            'KCM': '合成课程B',
+            'XF': '2',
+            'XNXQ': '2025-2026-2',
+            'XNXQ_DISPLAY': '2025-2026-2',
+            'XDXQ': '2',
+            'PX': '2',
+            'KCXZDM_DISPLAY': '选修',
+          },
+        ],
+        fetchedAt: DateTime.now(),
+      );
+      var fetches = 0;
+      var failFirst = true;
+      final controller = AcademicPlanController.forTesting(
+        readCache: () async => null,
+        saveCache: (_) async {},
+        fetch: () async {
+          fetches++;
+          if (failFirst) {
+            failFirst = false;
+            throw const PortalCredentialError('登录凭据已失效');
+          }
+          return plan;
+        },
+        bindingCheck: () async => true,
+      );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: appLightTheme(),
+          home: AcademicPlanPage(controller: controller),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(fetches, 1);
+      expect(find.text('登录凭据已失效'), findsOneWidget);
+
+      await tester.tap(find.text('重试'));
+      await tester.pumpAndSettle();
+      expect(fetches, 2);
+      expect(find.text('2025级合成专业本科培养方案（普通班）'), findsOneWidget);
+      expect(find.text('合成专业 · 2025 · 普通本科'), findsOneWidget);
+      expect(find.text('165 学分'), findsOneWidget);
+      expect(find.text('30.50 学分'), findsOneWidget);
+      expect(find.text('2 门 · 2 个学期'), findsOneWidget);
+      expect(find.text('2025-2026-1'), findsOneWidget);
+      expect(find.text('1 门课程 · 3.50 学分'), findsOneWidget);
+      expect(find.text('合成课程A'), findsNothing);
+
+      await tester.tap(find.text('2025-2026-1'));
+      await tester.pumpAndSettle();
+      expect(find.text('合成课程A'), findsOneWidget);
+      expect(find.text('3.50 学分'), findsOneWidget);
+      expect(find.text('必修 · 专业必修'), findsOneWidget);
+      expect(find.text('主干'), findsOneWidget);
+      expect(find.text('合成课程B'), findsNothing);
+
+      await tester.tap(find.text('2025-2026-1'));
+      await tester.pumpAndSettle();
+      expect(find.text('合成课程A'), findsNothing);
+
+      await tester.tap(find.byTooltip('刷新培养计划'));
+      await tester.pumpAndSettle();
+      expect(fetches, 3);
+      expect(find.textContaining('以教务系统最终审核为准'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('劳动积分页展示活动明细与积分变动记录，降级时提示刷新', (tester) async {
+      useTallSurface(tester);
+      final fetchedAt = DateTime.now();
+      final base = _laborScore('96', '2026-11-20', fetchedAt);
+      final withDetails = LaborScore(
+        official: base.official,
+        liveLife: '7',
+        liveService: '4',
+        liveMajor: null,
+        fetchedAt: fetchedAt,
+        lifeActivities: const [
+          LaborActivity(
+            name: '合成生活活动',
+            category: '生活劳动',
+            score: '2',
+            time: '2026-11-20',
+            college: '合成学院',
+          ),
+        ],
+        serviceActivities: const [],
+        changeLog: const [
+          LaborChangeLog(
+            name: '生活劳动',
+            before: '4',
+            after: '6',
+            time: '2026-11-20 10:00',
+          ),
+        ],
+      );
+      final controller = LaborScoreController.forTesting(
+        readCache: () async => withDetails,
+        saveCache: (_) async {},
+        fetch: () async => withDetails,
+        bindingCheck: () async => true,
+      );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: appLightTheme(),
+          home: LaborScorePage(controller: controller),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('生活劳动明细'), findsOneWidget);
+      expect(find.text('合成生活活动'), findsOneWidget);
+      expect(find.text('+2'), findsOneWidget);
+      expect(find.text('服务劳动明细'), findsOneWidget);
+      expect(find.text('暂无服务劳动活动记录'), findsOneWidget);
+      expect(find.text('积分变动记录'), findsOneWidget);
+      expect(find.text('4 → 6'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+
+      final degraded = LaborScore(
+        official: base.official,
+        liveLife: null,
+        liveService: null,
+        liveMajor: null,
+        fetchedAt: fetchedAt,
+      );
+      final degradedController = LaborScoreController.forTesting(
+        readCache: () async => degraded,
+        saveCache: (_) async {},
+        fetch: () async => degraded,
+        bindingCheck: () async => true,
+      );
+      addTearDown(degradedController.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: appLightTheme(),
+          home: LaborScorePage(controller: degradedController),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('活动明细暂时无法获取，请稍后刷新'), findsNWidgets(2));
+      expect(find.text('积分变动记录暂时无法获取，请稍后刷新'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('排名趋势：无记录、单点不画折线，更新按钮触发刷新并记录快照', (tester) async {
+      useTallSurface(tester);
+      var fetches = 0;
+      final saved = <AcademicRankHistoryData>[];
+      final cached = _academicSummary('3.950', DateTime.now());
+      final controller = AcademicController.forTesting(
+        readCache: () async => cached,
+        saveCache: (_) async {},
+        fetch: () async {
+          fetches++;
+          return cached;
+        },
+        bindingCheck: () async => true,
+        readRankHistory: () async => null,
+        saveRankHistory: (data) async => saved.add(data),
+      );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(_academicSummaryHost(controller));
+      await tester.pumpAndSettle();
+      expect(fetches, 0);
+      expect(find.text('专业排名趋势'), findsOneWidget);
+      expect(find.byType(LineChart), findsNothing);
+      expect(find.text('暂无排名记录，每次更新学业概览后自动记录当天排名'), findsOneWidget);
+      expect(find.text('专业排名 10 / 120 · 班级排名 5 / 30'), findsOneWidget);
+
+      await tester.tap(find.byIcon(Icons.refresh));
+      await tester.pumpAndSettle();
+      expect(fetches, 1);
+      expect(saved, hasLength(1));
+      expect(controller.rankSnapshots, hasLength(1));
+      expect(find.byType(LineChart), findsNothing);
+      expect(find.textContaining('继续更新收集到至少两天的记录后显示趋势折线'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('排名趋势：仅有非数字排名记录时提示并保持不画折线', (tester) async {
+      useTallSurface(tester);
+      final cached = _academicSummary('3.950', DateTime.now());
+      final controller = AcademicController.forTesting(
+        readCache: () async => cached,
+        saveCache: (_) async {},
+        fetch: () async => cached,
+        bindingCheck: () async => true,
+        readRankHistory: () async => AcademicRankHistoryData(
+          byStudent: {
+            '202512340001': [_rankSnapshot('2026-12-01', '暂无')],
+          },
+        ),
+        saveRankHistory: (_) async {},
+      );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(_academicSummaryHost(controller));
+      await tester.pumpAndSettle();
+      expect(find.byType(LineChart), findsNothing);
+      expect(find.text('已有记录里的专业排名不是有效名次，暂不绘制趋势'), findsOneWidget);
+    });
+
+    testWidgets('排名趋势：至少两个有效点绘制折线并显示上升，开关隐藏恢复并持久化', (tester) async {
+      useTallSurface(tester);
+      final cached = _academicSummary('3.950', DateTime.now());
+      final saved = <AcademicRankHistoryData>[];
+      final controller = AcademicController.forTesting(
+        readCache: () async => cached,
+        saveCache: (_) async {},
+        fetch: () async => cached,
+        bindingCheck: () async => true,
+        readRankHistory: () async => AcademicRankHistoryData(
+          byStudent: {
+            '202512340001': [
+              _rankSnapshot('2026-11-30', '12 / 120'),
+              _rankSnapshot('2026-12-01', '10 / 120'),
+            ],
+          },
+        ),
+        saveRankHistory: (data) async => saved.add(data),
+      );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(_academicSummaryHost(controller));
+      await tester.pumpAndSettle();
+      expect(find.byType(LineChart), findsOneWidget);
+      expect(find.text('较上次上升 2 名'), findsOneWidget);
+      expect(find.text('专业排名 10 / 120 · 班级排名 5 / 30'), findsOneWidget);
+
+      await tester.tap(find.byType(Switch));
+      await tester.pumpAndSettle();
+      expect(controller.showRankTrend, isFalse);
+      expect(saved, hasLength(1));
+      expect(saved.single.showTrend, isFalse);
+      expect(find.byType(LineChart), findsNothing);
+      expect(find.text('专业排名趋势'), findsOneWidget);
+      expect(find.textContaining('班级排名 5 / 30'), findsNothing);
+
+      await tester.tap(find.byType(Switch));
+      await tester.pumpAndSettle();
+      expect(controller.showRankTrend, isTrue);
+      expect(saved, hasLength(2));
+      expect(saved.last.showTrend, isTrue);
+      expect(find.byType(LineChart), findsOneWidget);
+    });
+
+    testWidgets('排名趋势：名次下降与持平显示对应变化文案', (tester) async {
+      useTallSurface(tester);
+      final cached = _academicSummary('3.950', DateTime.now());
+      for (final (ranks, text) in [
+        (['10 / 120', '12 / 120'], '较上次下降 2 名'),
+        (['10 / 120', '10 / 120'], '与上次持平'),
+      ]) {
+        final controller = AcademicController.forTesting(
+          readCache: () async => cached,
+          saveCache: (_) async {},
+          fetch: () async => cached,
+          bindingCheck: () async => true,
+          readRankHistory: () async => AcademicRankHistoryData(
+            byStudent: {
+              '202512340001': [
+                _rankSnapshot('2026-11-30', ranks[0]),
+                _rankSnapshot('2026-12-01', ranks[1]),
+              ],
+            },
+          ),
+          saveRankHistory: (_) async {},
+        );
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        await tester.pumpWidget(_academicSummaryHost(controller));
+        await tester.pumpAndSettle();
+        expect(find.text(text), findsOneWidget, reason: text);
+        expect(find.byType(LineChart), findsOneWidget);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        controller.dispose();
+      }
+    });
+
+    testWidgets('学业卡片快捷入口进入学分分类与培养计划页面', (tester) async {
+      useTallSurface(tester);
+      final summary = _academicSummary('3.950', DateTime.now());
+      final controller = AcademicController.forTesting(
+        readCache: () async => summary,
+        saveCache: (_) async {},
+        fetch: () async => summary,
+        bindingCheck: () async => true,
+      );
+      final credit = CreditCategoriesController.forTesting(
+        readCache: () async => null,
+        saveCache: (_) async {},
+        fetch: () async => throw StateError('未绑定不应发请求'),
+        bindingCheck: () async => false,
+      );
+      final plan = AcademicPlanController.forTesting(
+        readCache: () async => null,
+        saveCache: (_) async {},
+        fetch: () async => throw StateError('未绑定不应发请求'),
+        bindingCheck: () async => false,
+      );
+      addTearDown(() {
+        controller.dispose();
+        credit.dispose();
+        plan.dispose();
+      });
+      final router = GoRouter(
+        initialLocation: '/',
+        routes: [
+          GoRoute(
+            path: '/',
+            builder: (_, _) => Scaffold(
+              body: SingleChildScrollView(
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: AcademicSummaryCard(controller: controller),
+                ),
+              ),
+            ),
+          ),
+          GoRoute(
+            path: '/apps/:appId',
+            builder: (_, state) {
+              final id = state.pathParameters['appId'];
+              return id == 'credit-categories'
+                  ? CreditCategoriesPage(controller: credit)
+                  : id == 'academic-plan'
+                  ? AcademicPlanPage(controller: plan)
+                  : const Scaffold(body: Text('未知入口'));
+            },
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        MaterialApp.router(theme: appLightTheme(), routerConfig: router),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('学分分类'), findsOneWidget);
+      expect(find.text('培养计划'), findsOneWidget);
+
+      await tester.tap(find.text('学分分类'));
+      await tester.pumpAndSettle();
+      expect(find.byType(CreditCategoriesPage), findsOneWidget);
+      expect(find.text('未绑定统一门户'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('培养计划'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AcademicPlanPage), findsOneWidget);
+      expect(find.text('未绑定统一门户'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  });
 }
 
 ScoreController _scoreController(
@@ -1017,4 +1559,24 @@ LaborScore _laborScore(String total, String updatedAt, DateTime fetchedAt) =>
       liveService: null,
       liveMajor: null,
       fetchedAt: fetchedAt,
+    );
+
+Widget _academicSummaryHost(AcademicController controller) => MaterialApp(
+  theme: appLightTheme(),
+  home: Scaffold(
+    body: SingleChildScrollView(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: AcademicSummaryCard(controller: controller),
+      ),
+    ),
+  ),
+);
+
+AcademicRankSnapshot _rankSnapshot(String date, String majorRank) =>
+    AcademicRankSnapshot(
+      date: date,
+      majorRank: majorRank,
+      classRank: '5 / 30',
+      fetchedAt: DateTime.parse('${date}T09:00:00'),
     );

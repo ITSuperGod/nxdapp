@@ -1,7 +1,9 @@
 import '../core/app_registry.dart';
 import 'academic/academic_manifest.dart';
+import 'academic_plan/academic_plan_manifest.dart';
 import 'bulletin/bulletin_manifest.dart';
 import 'chaoxing_work/chaoxing_work_manifest.dart';
+import 'credit_categories/credit_categories_manifest.dart';
 import 'electricity/electricity_manifest.dart';
 import 'free_classroom/free_classroom_manifest.dart';
 import 'innovation_credit/innovation_credit_manifest.dart';
@@ -29,6 +31,8 @@ final appRegistry = AppRegistry([
   examScheduleManifest,
   studentInfoManifest,
   academicManifest,
+  creditCategoriesManifest,
+  academicPlanManifest,
   scoreManifest,
   innovationCreditManifest,
   laborScoreManifest,

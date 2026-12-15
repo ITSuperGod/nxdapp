@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../core/navigation/app_navigation.dart';
 import '../../core/colors.dart';
 import '../../core/layout/adaptive_card_grid.dart';
+import '../../core/ui/study_card.dart';
 import 'labor_score_controller.dart';
 import 'labor_score_models.dart';
 
@@ -46,7 +47,6 @@ class _LaborScoreCardState extends State<LaborScoreCard> {
 
   @override
   Widget build(BuildContext context) {
-    final palette = AppPalette.of(context);
     return ListenableBuilder(
       listenable: _controller,
       builder: (context, _) {
@@ -56,13 +56,13 @@ class _LaborScoreCardState extends State<LaborScoreCard> {
 
         final Widget body;
         if (!c.portalBound) {
-          body = _Placeholder(
+          body = StudyCardPlaceholder(
             text: '请先绑定统一门户',
             action: '去绑定',
             onTap: () => AppNavigation.push(context, '/portal-bind'),
           );
         } else if (score == null) {
-          body = _Placeholder(
+          body = StudyCardPlaceholder(
             text: c.loading ? '正在获取劳动积分…' : (error ?? '暂无数据'),
             action: c.loading ? null : '重试',
             onTap: c.refresh,
@@ -72,44 +72,20 @@ class _LaborScoreCardState extends State<LaborScoreCard> {
           body = _ScoreBody(score: score);
         }
 
-        return InkWell(
+        return StudyCardShell(
           onTap: score == null
               ? null
               : () => AppNavigation.push(context, '/apps/labor-score'),
-          borderRadius: BorderRadius.circular(12),
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(16, 12, 8, 14),
-            decoration: BoxDecoration(
-              color: palette.surface,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    const Icon(
-                      Icons.volunteer_activism_outlined,
-                      size: 18,
-                      color: kLaborColor,
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      '劳动积分',
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        color: palette.titleText,
-                      ),
-                    ),
-                    const Spacer(),
-                    // 学习页不再显示刷新时间与刷新按钮（作者意见：全部删去）。
-                    const SizedBox(height: 32),
-                  ],
-                ),
-                Padding(padding: const EdgeInsets.only(right: 8), child: body),
-              ],
-            ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const StudyCardHeader(
+                icon: Icons.volunteer_activism_outlined,
+                color: kLaborColor,
+                title: '劳动积分',
+              ),
+              Padding(padding: const EdgeInsets.only(right: 8), child: body),
+            ],
           ),
         );
       },
@@ -162,7 +138,9 @@ class _ScoreBody extends StatelessWidget {
               ),
               // 「未确认」是常态（确认由学生在平台上手动点），标出来只会让人
               // 以为哪里出了问题，所以只在已确认时给个标签。
-              if (r.isConfirmed) ...[_Tag(text: '已确认', color: palette.success)],
+              if (r.isConfirmed) ...[
+                StudyCardTag(text: '已确认', color: palette.success),
+              ],
               if (r.updatedAt.isNotEmpty) ...[
                 Text(
                   '核算于 ${r.updatedShort}',
@@ -185,17 +163,7 @@ class _ScoreBody extends StatelessWidget {
             ],
           ),
         ],
-        const SizedBox(height: 10),
-        Row(
-          children: [
-            Text(
-              '查看明细',
-              style: TextStyle(fontSize: 12, color: palette.labelText),
-            ),
-            const Spacer(),
-            Icon(Icons.chevron_right, color: palette.chevron),
-          ],
-        ),
+        const StudyCardActionRow(label: '查看明细'),
       ],
     );
   }
@@ -225,79 +193,6 @@ class _Stat extends StatelessWidget {
         const SizedBox(height: 3),
         Text(label, style: TextStyle(fontSize: 11, color: palette.labelText)),
       ],
-    );
-  }
-}
-
-class _Tag extends StatelessWidget {
-  const _Tag({required this.text, required this.color});
-
-  final String text;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: Text(
-        text,
-        style: TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w600,
-          color: color,
-        ),
-      ),
-    );
-  }
-}
-
-class _Placeholder extends StatelessWidget {
-  const _Placeholder({
-    required this.text,
-    required this.onTap,
-    this.action,
-    this.isError = false,
-  });
-
-  final String text;
-  final String? action;
-  final VoidCallback onTap;
-  final bool isError;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = AppPalette.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(top: 12),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              text,
-              style: TextStyle(
-                fontSize: 14,
-                color: isError
-                    ? Theme.of(context).colorScheme.error
-                    : palette.hint,
-              ),
-            ),
-          ),
-          if (action != null)
-            TextButton(
-              onPressed: onTap,
-              style: TextButton.styleFrom(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                minimumSize: Size.zero,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              ),
-              child: Text(action!),
-            ),
-        ],
-      ),
     );
   }
 }

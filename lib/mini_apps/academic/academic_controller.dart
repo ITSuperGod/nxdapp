@@ -6,6 +6,8 @@ import '../../core/refresh/silent_refresh.dart';
 import '../../core/time_format.dart';
 import 'academic_api.dart';
 import 'academic_models.dart';
+import 'academic_rank_history.dart';
+import 'academic_rank_store.dart';
 import 'academic_store.dart';
 
 /// 学业概览的全局状态：学习页卡片订阅它。
@@ -18,16 +20,28 @@ class AcademicController extends ChangeNotifier {
     : _readCache = AcademicStore.read,
       _saveCache = AcademicStore.save,
       _fetch = AcademicApi.fetchSummary,
-      _bindingCheck = _hasPortalBinding;
+      _bindingCheck = _hasPortalBinding,
+      _readRankHistory = AcademicRankStore.read,
+      _saveRankHistory = AcademicRankStore.save;
 
   /// 测试使用独立实例，避免请求学校接口或修改真实缓存。
+  ///
+  /// 排名历史读写在测试中可选：不传时使用空历史与忽略写入，避免测试触碰
+  /// 真实文件；需要验证快照行为时再注入。
   @visibleForTesting
   AcademicController.forTesting({
     required this._readCache,
     required this._saveCache,
     required this._fetch,
     required this._bindingCheck,
-  });
+    Future<AcademicRankHistoryData?> Function()? readRankHistory,
+    Future<void> Function(AcademicRankHistoryData)? saveRankHistory,
+  }) : _readRankHistory = readRankHistory ?? _readNoRankHistory,
+       _saveRankHistory = saveRankHistory ?? _saveNoRankHistory;
+
+  static Future<AcademicRankHistoryData?> _readNoRankHistory() async => null;
+
+  static Future<void> _saveNoRankHistory(AcademicRankHistoryData data) async {}
 
   static Future<bool> _hasPortalBinding() async =>
       await PortalCredentialStore.read() != null;
@@ -36,6 +50,8 @@ class AcademicController extends ChangeNotifier {
   final Future<void> Function(AcademicSummary) _saveCache;
   final Future<AcademicSummary> Function() _fetch;
   final Future<bool> Function() _bindingCheck;
+  final Future<AcademicRankHistoryData?> Function() _readRankHistory;
+  final Future<void> Function(AcademicRankHistoryData) _saveRankHistory;
 
   static final AcademicController instance = AcademicController._();
 
@@ -49,9 +65,26 @@ class AcademicController extends ChangeNotifier {
   Future<void>? _starting;
   Future<void>? _refreshing;
   int _bindingGeneration = 0;
+  AcademicRankHistoryData _rankHistory = const AcademicRankHistoryData();
 
   AcademicSummary? get summary => _summary;
   bool get loading => _loading;
+
+  /// 排名折线图是否显示（本地持久化，默认显示）。
+  bool get showRankTrend => _rankHistory.showTrend;
+
+  /// 当前登录学号的本地排名历史（按日期升序）。
+  List<AcademicRankSnapshot> get rankSnapshots =>
+      _rankHistory.snapshotsFor(_summary?.studentId ?? '');
+
+  /// 切换排名折线图显示开关并持久化。
+  Future<void> setShowRankTrend(bool value) async {
+    if (_rankHistory.showTrend == value) return;
+    final next = _rankHistory.withShowTrend(value);
+    _rankHistory = next;
+    notifyListeners();
+    await _saveRankHistory(next);
+  }
 
   /// 最近一次刷新失败的原因，成功后清空。
   String? get error => _error;
@@ -86,12 +119,15 @@ class AcademicController extends ChangeNotifier {
     _started = false;
     _starting = null;
     _refreshing = null;
+    _rankHistory = const AcademicRankHistoryData();
   }
 
   Future<void> _readInitialCache(int generation) async {
     final cached = await _readCache();
+    final rankHistory = await _readRankHistory();
     if (generation != _bindingGeneration) return;
     _summary = cached;
+    if (rankHistory != null) _rankHistory = rankHistory;
     notifyListeners();
   }
 
@@ -199,6 +235,18 @@ class AcademicController extends ChangeNotifier {
             SilentRefresh.skipCurrent();
             return;
           }
+          final nextHistory = _rankHistory.withSnapshot(
+            summary.studentId,
+            AcademicRankSnapshot.fromSummary(summary),
+          );
+          if (summary.studentId.trim().isNotEmpty) {
+            await _saveRankHistory(nextHistory);
+            if (generation != _bindingGeneration) {
+              SilentRefresh.skipCurrent();
+              return;
+            }
+          }
+          _rankHistory = nextHistory;
           _summary = summary;
         },
         userInitiated: userInitiated,

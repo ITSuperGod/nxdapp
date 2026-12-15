@@ -150,6 +150,119 @@ class LaborMajorLive {
   };
 }
 
+/// 生活 / 服务劳动明细里的一条活动记录。
+///
+/// 只保留活动本身的信息；页面上的学号、姓名等个人字段不进入模型和缓存。
+class LaborActivity {
+  const LaborActivity({
+    required this.name,
+    required this.category,
+    required this.score,
+    required this.time,
+    required this.college,
+  });
+
+  /// 活动名称。
+  final String name;
+
+  /// 活动类别。
+  final String category;
+
+  /// 认定积分。
+  final String score;
+
+  /// 活动时间。
+  final String time;
+
+  /// 所属学院（页面单元格为空时可用隐藏字段兜底）。
+  final String college;
+
+  factory LaborActivity.fromRow(
+    Map<String, String> row, {
+    Map<String, String> hidden = const {},
+  }) {
+    String first(Iterable<String> values) {
+      for (final value in values) {
+        final trimmed = value.trim();
+        if (trimmed.isNotEmpty) return trimmed;
+      }
+      return '';
+    }
+
+    return LaborActivity(
+      name: first([row['活动名称'] ?? '', hidden['ActivityName'] ?? '']),
+      category: first([
+        row['活动类别'] ?? '',
+        hidden['ActivityCategory'] ?? '',
+        hidden['ActivityLevelText'] ?? '',
+        hidden['ActivityLevel'] ?? '',
+      ]),
+      score: first([row['认定积分'] ?? '']),
+      time: first([row['活动时间'] ?? '']),
+      college: first([row['所属学院'] ?? '', hidden['XueYuanName'] ?? '']),
+    );
+  }
+
+  factory LaborActivity.fromJson(Map<String, dynamic> json) => LaborActivity(
+    name: (json['name'] ?? '').toString(),
+    category: (json['category'] ?? '').toString(),
+    score: (json['score'] ?? '').toString(),
+    time: (json['time'] ?? '').toString(),
+    college: (json['college'] ?? '').toString(),
+  );
+
+  Map<String, dynamic> toJson() => {
+    'name': name,
+    'category': category,
+    'score': score,
+    'time': time,
+    'college': college,
+  };
+}
+
+/// 积分变动记录里的一条记录。
+class LaborChangeLog {
+  const LaborChangeLog({
+    required this.name,
+    required this.before,
+    required this.after,
+    required this.time,
+  });
+
+  /// 积分名称。
+  final String name;
+
+  /// 更新前。
+  final String before;
+
+  /// 更新后。
+  final String after;
+
+  /// 更新时间。
+  final String time;
+
+  factory LaborChangeLog.fromRow(Map<String, String> row) => LaborChangeLog(
+    name: (row['积分名称'] ?? '').trim(),
+    before: (row['更新前'] ?? '').trim(),
+    after: (row['更新后'] ?? '').trim(),
+    time: (row['更新时间'] ?? '').trim(),
+  );
+
+  factory LaborChangeLog.fromJson(Map<String, dynamic> json) => LaborChangeLog(
+    name: (json['name'] ?? '').toString(),
+    before: (json['before'] ?? '').toString(),
+    after: (json['after'] ?? '').toString(),
+    time: (json['time'] ?? '').toString(),
+  );
+
+  Map<String, dynamic> toJson() => {
+    'name': name,
+    'before': before,
+    'after': after,
+    'time': time,
+  };
+}
+
 /// 劳动积分：官方核算结果 + 三个分项页面的实时统计。
 ///
 /// 核算结果是按批次生成的快照（有「更新日期」），实时统计是各分项页面当下的
@@ -162,6 +275,9 @@ class LaborScore {
     required this.liveService,
     required this.liveMajor,
     required this.fetchedAt,
+    this.lifeActivities,
+    this.serviceActivities,
+    this.changeLog,
   });
 
   /// 官方核算；平台还没为本人生成过结果时为 null。
@@ -176,6 +292,15 @@ class LaborScore {
   /// 专业劳动实时汇总；页面「暂无数据」时为 null。
   final LaborMajorLive? liveMajor;
 
+  /// 生活劳动活动明细；null 表示明细页未取到或本次降级，空列表表示确无记录。
+  final List<LaborActivity>? lifeActivities;
+
+  /// 服务劳动活动明细；null 表示明细页未取到或本次降级，空列表表示确无记录。
+  final List<LaborActivity>? serviceActivities;
+
+  /// 积分变动记录；null 表示未取到或本次降级。
+  final List<LaborChangeLog>? changeLog;
+
   final DateTime fetchedAt;
 
   factory LaborScore.fromRows({
@@ -184,6 +309,9 @@ class LaborScore {
     required List<Map<String, String>>? service,
     required List<Map<String, String>>? major,
     required DateTime fetchedAt,
+    List<LaborActivity>? lifeActivities,
+    List<LaborActivity>? serviceActivities,
+    List<LaborChangeLog>? changeLog,
   }) {
     String? total(List<Map<String, String>>? rows) =>
         rows == null || rows.isEmpty ? null : rows.first['总积分']?.trim();
@@ -195,6 +323,9 @@ class LaborScore {
           ? null
           : LaborMajorLive.fromRow(major.first),
       fetchedAt: fetchedAt,
+      lifeActivities: lifeActivities,
+      serviceActivities: serviceActivities,
+      changeLog: changeLog,
     );
   }
 
@@ -204,6 +335,14 @@ class LaborScore {
   }) {
     final official = json['official'];
     final major = json['liveMajor'];
+    List<T>? list<T>(Object? raw, T Function(Map<String, dynamic>) parse) {
+      if (raw is! List) return null;
+      return [
+        for (final item in raw)
+          if (item is Map) parse(Map<String, dynamic>.from(item)),
+      ];
+    }
+
     return LaborScore(
       official: official is Map<String, dynamic>
           ? LaborResult.fromJson(official)
@@ -214,6 +353,12 @@ class LaborScore {
           ? LaborMajorLive.fromJson(major)
           : null,
       fetchedAt: fetchedAt,
+      lifeActivities: list(json['lifeActivities'], LaborActivity.fromJson),
+      serviceActivities: list(
+        json['serviceActivities'],
+        LaborActivity.fromJson,
+      ),
+      changeLog: list(json['changeLog'], LaborChangeLog.fromJson),
     );
   }
 
@@ -222,6 +367,11 @@ class LaborScore {
     'liveLife': liveLife,
     'liveService': liveService,
     'liveMajor': liveMajor?.toJson(),
+    'lifeActivities': lifeActivities?.map((item) => item.toJson()).toList(),
+    'serviceActivities': serviceActivities
+        ?.map((item) => item.toJson())
+        .toList(),
+    'changeLog': changeLog?.map((item) => item.toJson()).toList(),
     'fetchedAt': fetchedAt.toIso8601String(),
   };
 }

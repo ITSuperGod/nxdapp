@@ -5,11 +5,14 @@ import 'package:flutter/material.dart';
 import '../../core/navigation/app_navigation.dart';
 import '../../core/colors.dart';
 import '../../core/layout/adaptive_card_grid.dart';
+import '../../core/ui/study_card.dart';
 import 'academic_controller.dart';
 import 'academic_models.dart';
+import 'academic_rank_card.dart';
 
-/// 学习页的「学业概览」卡片：顶部标题 + 更新时间 + 刷新，中间三个主要指标
-/// （平均绩点 / GPA / 平均分），然后是学分进度条，底部四个次要指标。
+/// 学习页的「学业概览」卡片：顶部标题，中间三个主要指标
+/// （平均绩点 / GPA / 平均分），然后是学分进度条、四项次要指标，
+/// 下方接「专业排名趋势」区块与「学分分类 / 培养计划」快捷入口。
 ///
 /// 未绑定门户 / 从未拉到数据时只显示一行提示，不撑出空表格。
 class AcademicSummaryCard extends StatefulWidget {
@@ -43,23 +46,23 @@ class _AcademicSummaryCardState extends State<AcademicSummaryCard> {
 
   @override
   Widget build(BuildContext context) {
-    final palette = AppPalette.of(context);
     return ListenableBuilder(
       listenable: _controller,
       builder: (context, _) {
+        final palette = AppPalette.of(context);
         final c = _controller;
         final summary = c.summary;
         final error = c.error;
 
         final Widget body;
         if (!c.portalBound) {
-          body = _Placeholder(
+          body = StudyCardPlaceholder(
             text: '请先绑定统一门户',
             action: '去绑定',
             onTap: () => AppNavigation.push(context, '/portal-bind'),
           );
         } else if (summary == null) {
-          body = _Placeholder(
+          body = StudyCardPlaceholder(
             text: c.loading ? '正在获取学业数据…' : (error ?? '暂无数据'),
             action: c.loading ? null : '重试',
             onTap: c.refresh,
@@ -69,37 +72,101 @@ class _AcademicSummaryCardState extends State<AcademicSummaryCard> {
           body = AcademicSummaryBody(summary: summary);
         }
 
-        return Container(
-          padding: const EdgeInsets.fromLTRB(16, 12, 8, 16),
-          decoration: BoxDecoration(
-            color: palette.surface,
-            borderRadius: BorderRadius.circular(12),
-          ),
+        return StudyCardShell(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  Icon(Icons.school, size: 18, color: palette.accent),
-                  const SizedBox(width: 4),
-                  Text(
-                    '学业概览',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: palette.titleText,
-                    ),
-                  ),
-                  const Spacer(),
-                  // 学习页不再显示刷新时间与刷新按钮（作者意见：全部删去）。
-                  const SizedBox(height: 32),
-                ],
+              const StudyCardHeader(
+                icon: Icons.school_outlined,
+                color: kAcademicAccent,
+                title: '学业概览',
               ),
               Padding(padding: const EdgeInsets.only(right: 8), child: body),
+              if (c.portalBound) ...[
+                const SizedBox(height: 14),
+                Divider(
+                  height: 1,
+                  color: palette.divider.withValues(alpha: 0.6),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _QuickEntry(
+                        icon: Icons.donut_large_outlined,
+                        label: '学分分类',
+                        onTap: () => AppNavigation.push(
+                          context,
+                          '/apps/credit-categories',
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _QuickEntry(
+                        icon: Icons.menu_book_outlined,
+                        label: '培养计划',
+                        onTap: () =>
+                            AppNavigation.push(context, '/apps/academic-plan'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+              if (c.portalBound && summary != null)
+                AcademicRankTrendCard(controller: c),
             ],
           ),
         );
       },
+    );
+  }
+}
+
+/// 学业模块的强调色（图标与快捷入口）。
+const kAcademicAccent = Color(0xFF0082EF);
+
+class _QuickEntry extends StatelessWidget {
+  const _QuickEntry({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    return Material(
+      color: palette.accent.withValues(alpha: palette.isDark ? 0.16 : 0.08),
+      borderRadius: BorderRadius.circular(10),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+          child: Row(
+            children: [
+              Icon(icon, size: 17, color: palette.accent),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: palette.titleText,
+                  ),
+                ),
+              ),
+              Icon(Icons.chevron_right, size: 18, color: palette.chevron),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -122,7 +189,7 @@ class AcademicSummaryBody extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SizedBox(height: 8),
+        const SizedBox(height: 12),
         AdaptiveCardGrid(
           maxColumns: 3,
           minItemWidth: MediaQuery.textScalerOf(context).scale(70),
@@ -140,7 +207,11 @@ class AcademicSummaryBody extends StatelessWidget {
           children: [
             Text(
               '学分进度',
-              style: TextStyle(fontSize: 12, color: palette.labelText),
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: palette.labelText,
+              ),
             ),
             Text(
               '已获 ${_orDash(s.earnedCredits)} / 应修 ${_orDash(s.requiredCredits)}'
@@ -151,17 +222,17 @@ class AcademicSummaryBody extends StatelessWidget {
         ),
         const SizedBox(height: 6),
         ClipRRect(
-          borderRadius: BorderRadius.circular(3),
+          borderRadius: BorderRadius.circular(4),
           child: LinearProgressIndicator(
             value: progress,
-            minHeight: 6,
+            minHeight: 7,
             backgroundColor: palette.rowDivider,
             color: palette.accent,
           ),
         ),
         const SizedBox(height: 14),
         Divider(height: 1, color: palette.rowDivider),
-        const SizedBox(height: 10),
+        const SizedBox(height: 12),
         AdaptiveCardGrid(
           maxColumns: 2,
           minItemWidth: MediaQuery.textScalerOf(context).scale(110),
@@ -179,7 +250,7 @@ class AcademicSummaryBody extends StatelessWidget {
   static String _orDash(String v) => v.isEmpty ? '--' : v;
 }
 
-/// 大号主要指标：数值在上，标签在下。
+/// 大号主要指标：带浅底的小块，数值在上，标签在下。
 class _Metric extends StatelessWidget {
   const _Metric({required this.label, required this.value});
 
@@ -189,21 +260,30 @@ class _Metric extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          value.isEmpty ? '--' : value,
-          style: TextStyle(
-            fontSize: 26,
-            fontWeight: FontWeight.w700,
-            color: palette.titleText,
-            height: 1.1,
-          ),
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+      decoration: BoxDecoration(
+        color: palette.rowDivider.withValues(
+          alpha: palette.isDark ? 0.55 : 0.7,
         ),
-        const SizedBox(height: 2),
-        Text(label, style: TextStyle(fontSize: 12, color: palette.labelText)),
-      ],
+        borderRadius: BorderRadius.circular(11),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            value.isEmpty ? '--' : value,
+            style: TextStyle(
+              fontSize: 23,
+              fontWeight: FontWeight.w700,
+              color: palette.titleText,
+              height: 1.1,
+            ),
+          ),
+          const SizedBox(height: 3),
+          Text(label, style: TextStyle(fontSize: 11, color: palette.labelText)),
+        ],
+      ),
     );
   }
 }
@@ -235,52 +315,3 @@ class _Stat extends StatelessWidget {
     );
   }
 }
-
-class _Placeholder extends StatelessWidget {
-  const _Placeholder({
-    required this.text,
-    required this.onTap,
-    this.action,
-    this.isError = false,
-  });
-
-  final String text;
-  final String? action;
-  final VoidCallback onTap;
-  final bool isError;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = AppPalette.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(top: 12),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              text,
-              style: TextStyle(
-                fontSize: 14,
-                color: isError
-                    ? Theme.of(context).colorScheme.error
-                    : palette.hint,
-              ),
-            ),
-          ),
-          if (action != null)
-            TextButton(
-              onPressed: onTap,
-              style: TextButton.styleFrom(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                minimumSize: Size.zero,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              ),
-              child: Text(action!),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-/// 刷新图标按钮，加载中原位换成小转圈，占位尺寸不变。

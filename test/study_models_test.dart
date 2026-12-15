@@ -1,13 +1,29 @@
 import 'dart:async';
+import 'dart:convert';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:xingli/core/app_manifest.dart';
 import 'package:xingli/core/app_registry.dart';
+import 'package:xingli/core/auth/campus_transport.dart';
+import 'package:xingli/core/auth/service_auth_spec.dart';
+import 'package:xingli/core/auth/session_executor.dart';
+import 'package:xingli/core/credit_format.dart';
+import 'package:xingli/core/logging/diagnostic_error.dart';
+import 'package:xingli/mini_apps/academic/academic_controller.dart';
 import 'package:xingli/mini_apps/academic/academic_models.dart';
+import 'package:xingli/mini_apps/academic/academic_rank_history.dart';
+import 'package:xingli/mini_apps/academic_plan/academic_plan_api.dart';
+import 'package:xingli/mini_apps/academic_plan/academic_plan_models.dart';
+import 'package:xingli/mini_apps/credit_categories/credit_categories_api.dart';
+import 'package:xingli/mini_apps/credit_categories/credit_categories_models.dart';
 import 'package:xingli/mini_apps/free_classroom/free_classroom_models.dart';
+import 'package:xingli/mini_apps/labor_score/labor_score_api.dart';
+import 'package:xingli/mini_apps/labor_score/labor_score_models.dart';
 import 'package:xingli/mini_apps/registry.dart';
-import 'package:xingli/mini_apps/score/score_models.dart';
+import 'package:xingli/mini_apps/score/score_models.dart'
+    hide formatCreditValue;
 
 AcademicSummary _parseAcademic(Map<String, dynamic> json) =>
     AcademicSummary.fromJson(json, fetchedAt: DateTime(2025, 9, 1));
@@ -490,7 +506,13 @@ void main() {
       expect(appRegistry.homeGridApps, hasLength(10));
       expect(appRegistry.byId.containsKey('student-info'), isFalse);
       expect(appRegistry.byId.containsKey('academic'), isFalse);
-      for (final id in ['scores', 'innovation-credit', 'labor-score']) {
+      for (final id in [
+        'scores',
+        'innovation-credit',
+        'labor-score',
+        'credit-categories',
+        'academic-plan',
+      ]) {
         expect(appRegistry.byId[id]?.hasEntry, isTrue);
       }
     });
@@ -668,4 +690,1151 @@ void main() {
       });
     }
   });
+
+  group('学分格式与学分分类模型', () {
+    test('formatCreditValue 截断两位不四舍五入，parseCreditValue 兼容数字与字符串', () {
+      expect(formatCreditValue(2), '2');
+      expect(formatCreditValue(2.5), '2.50');
+      expect(formatCreditValue(1.999), '1.99');
+      expect(formatCreditValue(0.005), '0.00');
+      expect(formatCreditValue(12.345), '12.34');
+      expect(parseCreditValue(3), 3.0);
+      expect(parseCreditValue(' 1.5 '), 1.5);
+      expect(parseCreditValue(''), isNull);
+      expect(parseCreditValue('abc'), isNull);
+      expect(parseCreditValue(double.nan), isNull);
+      expect(parseCreditValue(double.infinity), isNull);
+    });
+
+    test('CreditCategoriesOverview 解析要求树：已获优先取 earned，缺失回落 taken，差距与达标正确', () {
+      final overview = CreditCategoriesOverview.fromApi(
+        planInfo: const {'PYFADM': 'PLAN-1', 'PYFAMC': '合成培养方案'},
+        datas: const {
+          'calculatedTime': '2026-12-01',
+          'outEducationalProgramCompletedCredits': 4,
+          'fanbx': {
+            'id': 'root',
+            'name': '毕业要求',
+            'creditsRequired': 160,
+            'creditsTaken': 80,
+            'creditsEarned': 76.5,
+            'children': [
+              {
+                'id': 'c1',
+                'name': '通识教育',
+                'creditsRequired': 40,
+                'creditsTaken': 30,
+                'children': [
+                  {
+                    'id': 'c1-1',
+                    'name': '思政课程',
+                    'creditsRequired': 16,
+                    'creditsEarned': 18,
+                    'checkCourseVOS': [
+                      {
+                        'courseName': '合成课程A',
+                        'credit': 3,
+                        'passed': true,
+                        'courseNature': '必修',
+                        'schoolYearTerms': ['2025-2026-1', '2025-2026-2'],
+                      },
+                      {
+                        'courseName': '合成课程B',
+                        'credit': '2.5',
+                        'passed': false,
+                        'courseNature': '选修',
+                        'schoolYearTerms': '2026-2027-1',
+                      },
+                    ],
+                  },
+                ],
+              },
+              {
+                'id': 'c2',
+                'name': '专业教育',
+                'creditsRequired': 60,
+                'creditsTaken': '20',
+                'creditsEarned': 12.5,
+                'data': [
+                  {
+                    'KCM': '合成课程C',
+                    'XF': 4,
+                    'SFJG': '是',
+                    'XKXNXQDM_DISPLAY': '2025-2026-1',
+                    'KCXZDM_DISPLAY': '必修',
+                  },
+                  {'KCM': '合成课程D', 'XF': 1, 'SFJG': '否'},
+                ],
+              },
+              {'id': 'c3', 'name': '无要求分类', 'creditsEarned': 2},
+            ],
+          },
+        },
+        fetchedAt: DateTime(2026, 12, 1),
+      );
+
+      expect(overview.planId, 'PLAN-1');
+      expect(overview.planName, '合成培养方案');
+      expect(overview.categories, hasLength(3));
+      expect(overview.requiredCredits, 160);
+      expect(overview.earnedCredits, 76.5);
+      expect(overview.gap, closeTo(83.5, 1e-9));
+      expect(overview.isMet, isFalse);
+      expect(overview.progress, closeTo(76.5 / 160, 1e-9));
+      expect(overview.outOfProgramCredits, 4);
+      expect(overview.calculatedTime, '2026-12-01');
+
+      final general = overview.categories[0];
+      expect(general.earnedCredits, 30);
+      expect(general.takenCredits, 30);
+      expect(general.gap, 10);
+      expect(general.gapText, '还差 10 学分');
+      expect(general.isMet, isFalse);
+      expect(general.hasDetails, isTrue);
+      final politics = general.children.single;
+      expect(politics.name, '思政课程');
+      expect(politics.isMet, isTrue);
+      expect(politics.gap, 0);
+      expect(politics.gapText, '已达标');
+      expect(politics.progress, 1);
+      expect(politics.courses, hasLength(2));
+      expect(politics.courses.first.name, '合成课程A');
+      expect(politics.courses.first.creditText, '3 学分');
+      expect(politics.courses.first.passed, isTrue);
+      expect(politics.courses.first.term, '2025-2026-1、2025-2026-2');
+      expect(politics.courses.last.passed, isFalse);
+      expect(politics.courses.last.term, '2026-2027-1');
+
+      final major = overview.categories[1];
+      expect(major.earnedCredits, 12.5);
+      expect(major.earnedText, '12.50');
+      expect(major.gapText, '还差 47.50 学分');
+      expect(major.takenCredits, 20);
+      expect(major.courses, hasLength(2));
+      expect(major.courses.first.term, '2025-2026-1');
+      expect(major.courses.first.passed, isTrue);
+      expect(major.courses.last.passed, isFalse);
+
+      final optional = overview.categories[2];
+      expect(optional.requiredCredits, isNull);
+      expect(optional.gap, 0);
+      expect(optional.isMet, isFalse);
+      expect(optional.progress, 0);
+      expect(optional.gapText, '要求待定');
+      expect(optional.hasDetails, isFalse);
+
+      final restored = CreditCategoriesOverview.fromJson(
+        overview.toJson(),
+        fetchedAt: overview.fetchedAt,
+      );
+      expect(restored.planId, overview.planId);
+      expect(restored.planName, overview.planName);
+      expect(restored.earnedCredits, overview.earnedCredits);
+      expect(restored.categories.map((c) => c.name), ['通识教育', '专业教育', '无要求分类']);
+      expect(restored.categories[0].children.single.courses.last.name, '合成课程B');
+    });
+
+    test('CreditCategoriesOverview 缺少 fanbx 时抛 FormatException，进度值始终有限', () {
+      expect(
+        () => CreditCategoriesOverview.fromApi(
+          planInfo: const {},
+          datas: const {},
+          fetchedAt: DateTime(2026),
+        ),
+        throwsFormatException,
+      );
+      final met = CreditCategory.fromApi(const {
+        'id': 'x',
+        'name': '合成分类',
+        'creditsRequired': 10,
+        'creditsEarned': 12,
+      }, name: '合成分类');
+      expect(met.isMet, isTrue);
+      expect(met.gap, 0);
+      expect(met.progress, 1);
+      final zero = CreditCategory.fromApi(const {
+        'id': 'y',
+        'name': '零要求',
+        'creditsRequired': 0,
+        'creditsEarned': 5,
+      }, name: '零要求');
+      expect(zero.isMet, isFalse);
+      expect(zero.gapText, '无硬性要求');
+      expect(zero.progress, 0);
+    });
+
+    test('CreditCategoriesApi 先取本人方案再按方案查询学分要求，缺失方案明确报错', () async {
+      final requests = <(String, Object?)>[];
+      addTearDown(() => CreditCategoriesApi.debugExecutor = null);
+      CreditCategoriesApi.debugExecutor = _FakeExecutor((options) {
+        requests.add((options.uri.path, options.data));
+        if (options.uri.path.endsWith('/queryXsjbxx.do')) {
+          return _jsonResponse(options, {
+            'code': '0',
+            'datas': {
+              'queryXsjbxx': {
+                'faArr': [
+                  {'PYFADM': 'PLAN-1', 'PYFAMC': '合成培养方案'},
+                ],
+              },
+            },
+          });
+        }
+        return _jsonResponse(options, {
+          'code': '0',
+          'datas': {
+            'fanbx': {
+              'id': 'root',
+              'name': '毕业要求',
+              'creditsRequired': 100,
+              'creditsEarned': 40,
+              'children': [
+                {
+                  'id': 'c1',
+                  'name': '通识',
+                  'creditsRequired': 50,
+                  'creditsEarned': 20,
+                },
+              ],
+            },
+          },
+        });
+      });
+
+      final overview = await CreditCategoriesApi.fetch();
+      expect(requests, hasLength(2));
+      expect(requests[0].$1, contains('/JWAPP'.toLowerCase()));
+      expect(requests[0].$1, endsWith('/queryXsjbxx.do'));
+      expect(requests[1].$1, endsWith('/queryXyzhbx.do'));
+      expect(requests[1].$2, 'PYFADM=PLAN-1&SCLX=04');
+      expect(overview.planName, '合成培养方案');
+      expect(overview.categories.single.name, '通识');
+      expect(overview.gap, 60);
+
+      CreditCategoriesApi.debugExecutor = _FakeExecutor(
+        (options) => _jsonResponse(options, {
+          'code': '0',
+          'datas': {
+            'queryXsjbxx': {
+              'faArr': [
+                {'PYFADM': '', 'PYFAMC': '无编号'},
+              ],
+            },
+          },
+        }),
+      );
+      await expectLater(
+        CreditCategoriesApi.fetch(),
+        throwsA(
+          isA<DiagnosticException>().having(
+            (error) => error.code,
+            'code',
+            'response_plan_missing',
+          ),
+        ),
+      );
+
+      CreditCategoriesApi.debugExecutor = _FakeExecutor(
+        (options) => _jsonResponse(options, {'code': '1', 'msg': '合成业务拒绝'}),
+      );
+      await expectLater(
+        CreditCategoriesApi.fetch(),
+        throwsA(
+          isA<DiagnosticException>().having(
+            (error) => error.code,
+            'code',
+            'service_rejected',
+          ),
+        ),
+      );
+
+      CreditCategoriesApi.debugExecutor = _FakeExecutor(
+        (options) => _jsonResponse(options, 'not-json'),
+      );
+      await expectLater(
+        CreditCategoriesApi.fetch(),
+        throwsA(
+          isA<DiagnosticException>().having(
+            (error) => error.code,
+            'code',
+            'response_invalid_json',
+          ),
+        ),
+      );
+
+      CreditCategoriesApi.debugExecutor = _FakeExecutor((options) {
+        if (options.uri.path.endsWith('/queryXsjbxx.do')) {
+          return _jsonResponse(options, {
+            'code': '0',
+            'datas': {
+              'queryXsjbxx': {
+                'faArr': [
+                  {'PYFADM': 'PLAN-1', 'PYFAMC': '合成培养方案'},
+                ],
+              },
+            },
+          });
+        }
+        return _jsonResponse(options, {
+          'code': '0',
+          'datas': {'calculatedTime': '2026-12-01'},
+        });
+      });
+      await expectLater(
+        CreditCategoriesApi.fetch(),
+        throwsA(
+          isA<DiagnosticException>().having(
+            (error) => error.code,
+            'code',
+            'response_schema_mismatch',
+          ),
+        ),
+      );
+    });
+  });
+
+  group('AcademicPlan 模型与接口', () {
+    test('按 XNXQ 分学期、学期与课程排序并汇总学分，保留完整方案信息且不存学号姓名', () {
+      final plan = AcademicPlan.fromApi(
+        personal: const {
+          'PYFADM': 'PLAN-1',
+          'PYFAMC': '2025级合成专业本科培养方案（普通班）',
+          'ZYDM_DISPLAY': '合成专业',
+          'XZNJ_DISPLAY': '2025',
+          'XDLXDM_DISPLAY': '普通本科',
+          'YXDM_DISPLAY': '合成学院',
+          'XZNX': '4',
+          'ZSYQXF': 165,
+          'YWCXF': 30.5,
+          'XH': '202512340001',
+          'XM': '测试学生',
+        },
+        detail: const {'PYFADM': 'PLAN-1', 'XZNX': 4, 'DWDM_DISPLAY': '合成学院'},
+        courses: const [
+          {
+            'KCM': '合成课程B',
+            'KCH': 'B',
+            'XF': '2.5',
+            'XNXQ': '2025-2026-2',
+            'XNXQ_DISPLAY': '2025-2026-2',
+            'XDXQ': '2',
+            'KZM': '专业必修',
+            'KCXZDM_DISPLAY': '必修',
+            'KCLBDM_DISPLAY': '专业基础',
+            'KKDWDM_DISPLAY': '合成学院',
+            'PX': '2',
+            'SFZGKC': '是',
+            'BZ': '合成备注',
+          },
+          {
+            'KCM': '合成课程A',
+            'KCH': 'A',
+            'XF': 3,
+            'XNXQ': '2025-2026-1',
+            'XNXQ_DISPLAY': '2025-2026-1',
+            'XDXQ': 1,
+            'PX': 1,
+          },
+          {
+            'KCM': '合成课程C',
+            'KCH': 'C',
+            'XF': '1.5',
+            'XNXQ': '2025-2026-1',
+            'XNXQ_DISPLAY': '2025-2026-1',
+            'XDXQ': 1,
+            'PX': 2,
+          },
+          {
+            'KCM': '未排课课程',
+            'KCH': 'D',
+            'XF': '',
+            'XNXQ': null,
+            'XNXQ_DISPLAY': null,
+          },
+        ],
+        fetchedAt: DateTime(2026, 12, 1),
+      );
+      expect(plan.name, '2025级合成专业本科培养方案（普通班）');
+      expect(plan.major, '合成专业');
+      expect(plan.grade, '2025');
+      expect(plan.educationType, '普通本科');
+      expect(plan.department, '合成学院');
+      expect(plan.durationYears, 4);
+      expect(plan.minCredits, 165);
+      expect(plan.completedCredits, 30.5);
+      expect(plan.minCreditsText, '165 学分');
+      expect(plan.completedCreditsText, '30.50 学分');
+      expect(plan.terms.map((t) => t.code), [
+        '2025-2026-1',
+        '2025-2026-2',
+        '未安排学期',
+      ]);
+      expect(plan.terms.first.courses.map((c) => c.name), ['合成课程A', '合成课程C']);
+      expect(plan.terms.first.count, 2);
+      expect(plan.terms.first.totalCredits, 4.5);
+      expect(plan.terms.first.creditsText, '4.50');
+      final second = plan.terms[1].courses.single;
+      expect(second.creditText, '2.50 学分');
+      expect(second.isMajor, isTrue);
+      expect(second.note, '合成备注');
+      expect(second.groupName, '专业必修');
+      expect(plan.courseCount, 4);
+      expect(plan.totalPlannedCredits, 7.0);
+      expect(plan.toJson().containsKey('XH'), isFalse);
+      expect(plan.toJson().containsKey('XM'), isFalse);
+
+      final restored = AcademicPlan.fromJson(
+        plan.toJson(),
+        fetchedAt: plan.fetchedAt,
+      );
+      expect(restored.planId, 'PLAN-1');
+      expect(restored.name, plan.name);
+      expect(
+        restored.terms.map((t) => t.display),
+        plan.terms.map((t) => t.display),
+      );
+      expect(restored.terms.first.courses.first.name, '合成课程A');
+    });
+
+    test('缺少 PYFADM 时抛 FormatException；课程学分缺失不参与合计', () {
+      expect(
+        () => AcademicPlan.fromApi(
+          personal: const {'PYFAMC': '无编号'},
+          detail: null,
+          courses: const [],
+          fetchedAt: DateTime(2026),
+        ),
+        throwsFormatException,
+      );
+      final empty = AcademicPlan.fromApi(
+        personal: const {'PYFADM': 'P', 'PYFAMC': '方案'},
+        detail: null,
+        courses: const [
+          {
+            'KCM': '无学分课程',
+            'XNXQ': '2025-2026-1',
+            'XNXQ_DISPLAY': '2025-2026-1',
+          },
+        ],
+        fetchedAt: DateTime(2026),
+      );
+      expect(empty.terms.single.totalCredits, 0);
+      expect(empty.terms.single.courses.single.creditText, '--');
+      expect(empty.minCreditsText, '--');
+    });
+
+    test('AcademicPlanApi 读取本人方案与计划课程，补充信息失败只降级', () async {
+      final requests = <(String, Object?)>[];
+      addTearDown(() => AcademicPlanApi.debugExecutor = null);
+      AcademicPlanApi.debugExecutor = _FakeExecutor((options) {
+        requests.add((options.uri.path, options.data));
+        if (options.uri.path.endsWith('/grpyfacx.do')) {
+          return _jsonResponse(options, {
+            'code': '0',
+            'datas': {
+              'grpyfacx': {
+                'rows': [
+                  {
+                    'PYFADM': 'PLAN-1',
+                    'PYFAMC': '合成专业培养方案',
+                    'ZYDM_DISPLAY': '合成专业',
+                    'XZNJ_DISPLAY': '2025',
+                    'XDLXDM_DISPLAY': '普通本科',
+                    'ZSYQXF': 160,
+                    'YWCXF': 20,
+                  },
+                ],
+              },
+            },
+          });
+        }
+        if (options.uri.path.endsWith('/qxpyfacx.do')) {
+          return _jsonResponse(options, {
+            'code': '0',
+            'datas': {
+              'qxpyfacx': {
+                'rows': [
+                  {'PYFADM': 'PLAN-1', 'PYFAMC': '合成专业培养方案', 'XZNX': 4},
+                ],
+              },
+            },
+          });
+        }
+        if (options.uri.path.endsWith('/kzcx.do')) {
+          return _jsonResponse(options, {
+            'code': '0',
+            'datas': {
+              'kzcx': {
+                'rows': [
+                  {'KZM': '专业必修'},
+                ],
+              },
+            },
+          });
+        }
+        if (options.uri.path.endsWith('/kzkccx.do')) {
+          return _jsonResponse(options, {
+            'code': '0',
+            'datas': {
+              'kzkccx': {
+                'rows': [
+                  {
+                    'KCM': '合成课程A',
+                    'KCH': 'A',
+                    'XF': '3.5',
+                    'XNXQ': '2025-2026-1',
+                    'XNXQ_DISPLAY': '2025-2026-1',
+                    'XDXQ': '1',
+                    'PX': '1',
+                    'KZM': '专业必修',
+                  },
+                ],
+              },
+            },
+          });
+        }
+        return _jsonResponse(options, {'code': '0', 'datas': {}});
+      });
+
+      final plan = await AcademicPlanApi.fetch();
+      expect(requests.map((r) => r.$1.split('/').last).toSet(), {
+        'grpyfacx.do',
+        'qxpyfacx.do',
+        'kzcx.do',
+        'kzkccx.do',
+      });
+      for (final body in requests.skip(1)) {
+        expect(body.$2, 'PYFADM=PLAN-1');
+      }
+      expect(plan.name, '合成专业培养方案');
+      expect(plan.major, '合成专业');
+      expect(plan.durationYears, 4);
+      expect(plan.terms.single.courses.single.name, '合成课程A');
+
+      // 方案详情与课组返回 503 / 缺数据列表：降级但计划课程仍正常返回。
+      AcademicPlanApi.debugExecutor = _FakeExecutor((options) {
+        if (options.uri.path.endsWith('/grpyfacx.do')) {
+          return _jsonResponse(options, {
+            'code': '0',
+            'datas': {
+              'grpyfacx': {
+                'rows': [
+                  {'PYFADM': 'PLAN-1', 'PYFAMC': '合成专业培养方案'},
+                ],
+              },
+            },
+          });
+        }
+        if (options.uri.path.endsWith('/qxpyfacx.do')) {
+          return Response<dynamic>(
+            requestOptions: options,
+            statusCode: 503,
+            data: '合成维护',
+          );
+        }
+        if (options.uri.path.endsWith('/kzcx.do')) {
+          return _jsonResponse(options, {'code': '0', 'datas': {}});
+        }
+        return _jsonResponse(options, {
+          'code': '0',
+          'datas': {
+            'kzkccx': {
+              'rows': [
+                {
+                  'KCM': '合成课程B',
+                  'XF': 2,
+                  'XNXQ': '2025-2026-2',
+                  'XNXQ_DISPLAY': '2025-2026-2',
+                },
+              ],
+            },
+          },
+        });
+      });
+      final degraded = await AcademicPlanApi.fetch();
+      expect(degraded.durationYears, isNull);
+      expect(degraded.terms.single.courses.single.name, '合成课程B');
+
+      // 本人没有绑定培养方案时明确报错。
+      AcademicPlanApi.debugExecutor = _FakeExecutor(
+        (options) => _jsonResponse(options, {
+          'code': '0',
+          'datas': {
+            'grpyfacx': {'rows': []},
+          },
+        }),
+      );
+      await expectLater(
+        AcademicPlanApi.fetch(),
+        throwsA(
+          isA<DiagnosticException>().having(
+            (error) => error.code,
+            'code',
+            'response_plan_missing',
+          ),
+        ),
+      );
+
+      // 计划课程缺少 rows 列表时整体失败，不把缺字段当作空学期。
+      AcademicPlanApi.debugExecutor = _FakeExecutor((options) {
+        if (options.uri.path.endsWith('/grpyfacx.do')) {
+          return _jsonResponse(options, {
+            'code': '0',
+            'datas': {
+              'grpyfacx': {
+                'rows': [
+                  {'PYFADM': 'PLAN-1', 'PYFAMC': '合成专业培养方案'},
+                ],
+              },
+            },
+          });
+        }
+        return _jsonResponse(options, {'code': '0', 'datas': {}});
+      });
+      await expectLater(
+        AcademicPlanApi.fetch(),
+        throwsA(
+          isA<DiagnosticException>().having(
+            (error) => error.code,
+            'code',
+            'response_rows_missing',
+          ),
+        ),
+      );
+
+      // 方案详情返回 4xx 不会被可选降级吞掉；无效 JSON 明确标记。
+      AcademicPlanApi.debugExecutor = _FakeExecutor((options) {
+        if (options.uri.path.endsWith('/grpyfacx.do')) {
+          return _jsonResponse(options, {
+            'code': '0',
+            'datas': {
+              'grpyfacx': {
+                'rows': [
+                  {'PYFADM': 'PLAN-1', 'PYFAMC': '合成专业培养方案'},
+                ],
+              },
+            },
+          });
+        }
+        if (options.uri.path.endsWith('/qxpyfacx.do')) {
+          return Response<dynamic>(
+            requestOptions: options,
+            statusCode: 400,
+            data: '合成请求错误',
+          );
+        }
+        if (options.uri.path.endsWith('/kzkccx.do')) {
+          return _jsonResponse(options, {
+            'code': '0',
+            'datas': {
+              'kzkccx': {
+                'rows': [
+                  {
+                    'KCM': '合成课程A',
+                    'XF': 2,
+                    'XNXQ': '2025-2026-1',
+                    'XNXQ_DISPLAY': '2025-2026-1',
+                  },
+                ],
+              },
+            },
+          });
+        }
+        return _jsonResponse(options, {'code': '0', 'datas': {}});
+      });
+      await expectLater(
+        AcademicPlanApi.fetch(),
+        throwsA(
+          isA<DiagnosticException>().having(
+            (error) => error.code,
+            'code',
+            'http_status_rejected',
+          ),
+        ),
+      );
+
+      AcademicPlanApi.debugExecutor = _FakeExecutor(
+        (options) => _jsonResponse(options, 'not-json'),
+      );
+      await expectLater(
+        AcademicPlanApi.fetch(),
+        throwsA(
+          isA<DiagnosticException>().having(
+            (error) => error.code,
+            'code',
+            'response_invalid_json',
+          ),
+        ),
+      );
+    });
+  });
+
+  group('专业排名本地快照', () {
+    test('parseRankValue 只接受单个正整数名次', () {
+      expect(parseRankValue('12'), 12);
+      expect(parseRankValue(' 12名 '), 12);
+      expect(parseRankValue('第 8 名'), 8);
+      expect(parseRankValue('10 / 120'), 10);
+      expect(parseRankValue('0'), isNull);
+      expect(parseRankValue('--'), isNull);
+      expect(parseRankValue('暂无'), isNull);
+      expect(parseRankValue('3.5'), isNull);
+      expect(parseRankValue(''), isNull);
+    });
+
+    test('同一学号同日只保留最新、跨日按日期升序、不同学号隔离、有上限', () {
+      AcademicRankSnapshot snap(String date, String major, String cls) =>
+          AcademicRankSnapshot(
+            date: date,
+            majorRank: major,
+            classRank: cls,
+            fetchedAt: DateTime.parse('${date}T10:00:00'),
+          );
+      var data = const AcademicRankHistoryData();
+      expect(data.showTrend, isTrue);
+      data = data.withSnapshot('202512340001', snap('2026-12-01', '10', '5'));
+      data = data.withSnapshot('202512340001', snap('2026-12-02', '9', '4'));
+      data = data.withSnapshot(
+        '202512340001',
+        snap('2026-12-01', '8 / 120', '3 / 30'),
+      );
+      expect(data.snapshotsFor('202512340001').map((s) => s.date), [
+        '2026-12-01',
+        '2026-12-02',
+      ]);
+      expect(data.snapshotsFor('202512340001').first.majorRank, '8 / 120');
+      expect(data.snapshotsFor('202512340001').first.majorRankValue, 8);
+      expect(data.snapshotsFor('202512340001').first.classRankValue, 3);
+
+      data = data.withSnapshot('202512340099', snap('2026-12-02', '20', '6'));
+      expect(data.snapshotsFor('202512340001'), hasLength(2));
+      expect(data.snapshotsFor('202512340099').single.majorRank, '20');
+      expect(data.snapshotsFor(''), isEmpty);
+
+      var limited = const AcademicRankHistoryData();
+      for (var i = 1; i <= 5; i++) {
+        final day = '2026-11-${i.toString().padLeft(2, '0')}';
+        limited = limited.withSnapshot(
+          '202512340001',
+          snap(day, '$i', '$i'),
+          limit: 3,
+        );
+      }
+      expect(limited.snapshotsFor('202512340001').map((s) => s.date), [
+        '2026-11-03',
+        '2026-11-04',
+        '2026-11-05',
+      ]);
+
+      var many = const AcademicRankHistoryData();
+      for (var i = 1; i <= maxAcademicRankStudents + 2; i++) {
+        many = many.withSnapshot(
+          '2025123400${i.toString().padLeft(2, '0')}',
+          snap('2026-12-01', '1', '1'),
+        );
+      }
+      expect(many.byStudent.length, maxAcademicRankStudents);
+      expect(many.byStudent.containsKey('202512340001'), isFalse);
+      expect(many.byStudent.containsKey('202512340007'), isTrue);
+    });
+
+    test('fromJson 容错损坏条目与旧格式，开关默认开启并往返持久化', () {
+      final data = AcademicRankHistoryData.fromJson(const {
+        'byStudent': {
+          '202512340001': [
+            {
+              'date': '2026-12-01',
+              'majorRank': '10',
+              'classRank': '5',
+              'fetchedAt': '2026-12-01T10:00:00',
+            },
+            {'date': 'bad'},
+            'not-a-map',
+            {
+              'date': '2026-11-30',
+              'majorRank': '12',
+              'classRank': '6',
+              'fetchedAt': '2026-11-30T10:00:00',
+            },
+          ],
+          '': [
+            {
+              'date': '2026-12-01',
+              'majorRank': '1',
+              'classRank': '1',
+              'fetchedAt': '2026-12-01T10:00:00',
+            },
+          ],
+        },
+      });
+      expect(data.showTrend, isTrue);
+      expect(data.snapshotsFor('202512340001').map((s) => s.date), [
+        '2026-11-30',
+        '2026-12-01',
+      ]);
+      expect(
+        AcademicRankHistoryData.fromJson(const {'showTrend': false}).showTrend,
+        isFalse,
+      );
+      expect(
+        AcademicRankHistoryData.fromJson(const {'showTrend': 'no'}).showTrend,
+        isTrue,
+      );
+
+      final off = data.withShowTrend(false);
+      expect(off.showTrend, isFalse);
+      final restored = AcademicRankHistoryData.fromJson(off.toJson());
+      expect(restored.showTrend, isFalse);
+      expect(restored.snapshotsFor('202512340001'), hasLength(2));
+
+      final summary = AcademicSummary.fromJson(const {
+        'XH': '202512340001',
+        'ZYPM': '9 / 120',
+        'BJPM': '4 / 30',
+      }, fetchedAt: DateTime(2026, 12, 2));
+      final snapshot = AcademicRankSnapshot.fromSummary(summary);
+      expect(snapshot.date, '2026-12-02');
+      expect(snapshot.majorRankValue, 9);
+      expect(snapshot.classRankValue, 4);
+    });
+
+    test('AcademicController 刷新成功后写入本地快照，开关持久化且 debugReset 复原', () async {
+      final saved = <AcademicRankHistoryData>[];
+      final cachedHistory = AcademicRankHistoryData(
+        byStudent: {
+          '202512340001': [
+            AcademicRankSnapshot(
+              date: '2026-12-04',
+              majorRank: '8 / 120',
+              classRank: '4 / 30',
+              fetchedAt: DateTime(2026, 12, 4, 9),
+            ),
+          ],
+        },
+      );
+      final fetched = AcademicSummary.fromJson(const {
+        'XH': '202512340001',
+        'GPA': '3.9',
+        'ZYPM': '6 / 120',
+        'BJPM': '3 / 30',
+      }, fetchedAt: DateTime(2026, 12, 5, 9));
+      final controller = AcademicController.forTesting(
+        readCache: () async => null,
+        saveCache: (_) async {},
+        fetch: () async => fetched,
+        bindingCheck: () async => true,
+        readRankHistory: () async => cachedHistory,
+        saveRankHistory: (data) async => saved.add(data),
+      );
+      addTearDown(controller.dispose);
+
+      await controller.ensureStarted();
+      expect(controller.summary, same(fetched));
+      expect(controller.rankSnapshots.map((s) => s.date), [
+        '2026-12-04',
+        '2026-12-05',
+      ]);
+      expect(controller.rankSnapshots.last.majorRankValue, 6);
+      expect(saved, hasLength(1));
+      expect(saved.last.showTrend, isTrue);
+
+      await controller.setShowRankTrend(false);
+      expect(controller.showRankTrend, isFalse);
+      expect(saved, hasLength(2));
+      expect(saved.last.showTrend, isFalse);
+      expect(saved.last.snapshotsFor('202512340001'), hasLength(2));
+
+      controller.debugReset();
+      expect(controller.showRankTrend, isTrue);
+      expect(controller.rankSnapshots, isEmpty);
+      expect(controller.summary, isNull);
+    });
+  });
+
+  group('劳动积分明细模型与接口', () {
+    test('LaborScore.fromRows 解析活动明细与变动记录并保留旧缓存兼容', () {
+      final fetchedAt = DateTime(2026, 12, 1);
+      final score = LaborScore.fromRows(
+        result: const [
+          {'总积分': '16', '生活劳动': '6'},
+        ],
+        life: const [
+          {'总积分': '7'},
+        ],
+        service: const [],
+        major: const [],
+        fetchedAt: fetchedAt,
+        lifeActivities: const [
+          LaborActivity(
+            name: '合成活动',
+            category: '生活劳动',
+            score: '2',
+            time: '2026-11-20',
+            college: '合成学院',
+          ),
+        ],
+        serviceActivities: const [],
+        changeLog: const [
+          LaborChangeLog(
+            name: '生活劳动',
+            before: '0',
+            after: '2',
+            time: '2026-11-20 10:00',
+          ),
+        ],
+      );
+      expect(score.liveLife, '7');
+      expect(score.liveService, isNull);
+      expect(score.liveMajor, isNull);
+      expect(score.serviceActivities, isEmpty);
+      expect(score.lifeActivities!.single.name, '合成活动');
+
+      final restored = LaborScore.fromJson(
+        score.toJson(),
+        fetchedAt: fetchedAt,
+      );
+      expect(restored.lifeActivities!.single.score, '2');
+      expect(restored.changeLog!.single.after, '2');
+      expect(restored.serviceActivities, isEmpty);
+
+      final legacy = Map<String, dynamic>.from(score.toJson())
+        ..remove('lifeActivities')
+        ..remove('serviceActivities')
+        ..remove('changeLog');
+      final old = LaborScore.fromJson(legacy, fetchedAt: fetchedAt);
+      expect(old.lifeActivities, isNull);
+      expect(old.serviceActivities, isNull);
+      expect(old.changeLog, isNull);
+      expect(old.official?.total, '16');
+    });
+
+    test('LaborActivity.fromRow 可见文本为空时用隐藏字段兜底，不保留学号姓名', () {
+      final activity = LaborActivity.fromRow(
+        const {
+          '活动名称': '',
+          '活动类别': '',
+          '认定积分': '3',
+          '活动时间': '2026-11-20',
+          '所属学院': '',
+        },
+        hidden: const {
+          'ActivityName': '合成活动',
+          'ActivityCategory': '志愿服务',
+          'XueYuanName': '合成学院',
+          'StudentName': '测试',
+          'StudentNumber': '202512340001',
+        },
+      );
+      expect(activity.name, '合成活动');
+      expect(activity.category, '志愿服务');
+      expect(activity.college, '合成学院');
+      expect(activity.toJson().values.join(), isNot(contains('202512340001')));
+      expect(activity.toJson().values.join(), isNot(contains('测试')));
+
+      final visible = LaborActivity.fromRow(
+        const {
+          '活动名称': '页面活动',
+          '活动类别': '生活劳动',
+          '认定积分': '1',
+          '活动时间': 't',
+          '所属学院': '学院',
+        },
+        hidden: const {'ActivityName': '隐藏活动'},
+      );
+      expect(visible.name, '页面活动');
+      final log = LaborChangeLog.fromRow(const {
+        '积分名称': '生活劳动',
+        '更新前': '1',
+        '更新后': '3',
+        '更新时间': '2026-11-20 10:00',
+        '姓名': '测试',
+        '学号': '202512340001',
+      });
+      expect(log.toJson(), {
+        'name': '生活劳动',
+        'before': '1',
+        'after': '3',
+        'time': '2026-11-20 10:00',
+      });
+    });
+
+    test('LaborScoreApi 沿页面链接抓取生活/服务明细与变动记录，缺失或 5xx 只降级该分项', () async {
+      late _FakeExecutor executor;
+      addTearDown(() => LaborScoreApi.debugExecutor = null);
+      String summaryHtml({
+        String logHref =
+            '/ResultManage/StudentResult/ChangeLogList?UserID=mock&x=1&amp;y=2',
+      }) =>
+          '<table id="ResultManage_StudentResult_Index_table"><thead><tr>'
+          '<th>生活劳动</th><th>服务劳动</th><th>专业劳动课程积分</th><th>竞赛积分</th><th>总积分</th><th>更新日期</th><th>操作</th>'
+          '</tr></thead><tbody><tr>'
+          '<td>6</td><td>4</td><td>2</td><td>2</td><td>14</td><td>2026-11-30</td>'
+          '<td><a href="$logHref">变动</a></td>'
+          '</tr></tbody></table>';
+      String jifenHtml(String pc, String studentId) =>
+          '<table id="c_app_page_index_StudentJiFen_table"><thead><tr><th>总积分</th><th>操作</th></tr></thead><tbody><tr>'
+          '<td>${pc == '生活' ? 6 : 4}</td>'
+          '<td><a href="JiFenDetail?StudentUserID=$studentId&amp;_pc=$pc">明细</a></td>'
+          '</tr></tbody></table>';
+      String detailHtml(List<String> names) =>
+          '<table id="Activity_StudentJiFen_JiFenDetail_table"><thead><tr>'
+          '<th>序号</th><th>活动名称</th><th>活动类别</th><th>认定积分</th><th>活动时间</th><th>所属学院</th><th>学号</th><th>姓名</th>'
+          '</tr></thead><tbody>${names.map((name) => '<tr><td>1</td><td>$name</td><td>生活劳动</td><td>2</td><td>2026-11-20</td><td>合成学院</td><td>202512340001</td><td>测试</td></tr>').join()}</tbody></table>';
+      const changeLogHtml =
+          '<table id="ResultManage_StudentResult_Index_table"><thead><tr>'
+          '<th>序号</th><th>积分名称</th><th>更新前</th><th>更新后</th><th>更新时间</th><th>姓名</th>'
+          '</tr></thead><tbody><tr><td>1</td><td>生活劳动</td><td>4</td><td>6</td><td>2026-11-20 10:00</td><td>测试</td></tr></tbody></table>';
+
+      final seen = <String>[];
+      executor = _FakeExecutor((options) {
+        final path = options.uri.path;
+        seen.add(options.uri.toString());
+        if (path == '/ResultManage/StudentResult') {
+          return _htmlResponse(options, summaryHtml());
+        }
+        if (path == '/Activity/StudentJiFen/Index') {
+          return _htmlResponse(
+            options,
+            jifenHtml(options.uri.queryParameters['pc'] ?? '', 'mock-user'),
+          );
+        }
+        if (path == '/Activity/StudentJiFen/JiFenDetail') {
+          final pc = options.uri.queryParameters['_pc'];
+          return _htmlResponse(
+            options,
+            detailHtml(pc == '生活' ? ['合成生活活动'] : []),
+          );
+        }
+        if (path == '/ResultManage/StudentResult/ChangeLogList') {
+          return _htmlResponse(options, changeLogHtml);
+        }
+        if (path == '/ResultManage/ZYLDScoreHZ/Index4DefaultGrades') {
+          return _htmlResponse(
+            options,
+            '<table id="ResultManage_ZYLDScoreHZ_Index_table"><thead><tr><th>专业劳动累计积分</th></tr></thead><tbody></tbody></table>',
+          );
+        }
+        return _htmlResponse(options, '<html></html>');
+      });
+      LaborScoreApi.debugExecutor = executor;
+
+      final score = await LaborScoreApi.fetch();
+      expect(score.official?.total, '14');
+      expect(score.liveLife, '6');
+      expect(score.liveService, '4');
+      expect(score.liveMajor, isNull);
+      expect(score.lifeActivities!.single.name, '合成生活活动');
+      expect(score.lifeActivities!.single.college, '合成学院');
+      expect(score.serviceActivities, isEmpty);
+      expect(score.changeLog!.single.name, '生活劳动');
+      expect(score.changeLog!.single.before, '4');
+      expect(
+        seen.any((url) => url.contains('ChangeLogList?UserID=mock&x=1&y=2')),
+        isTrue,
+      );
+      expect(
+        seen.any(
+          (url) => url.contains('JiFenDetail?StudentUserID=mock-user&_pc='),
+        ),
+        isTrue,
+      );
+      expect(seen.every((url) => url.startsWith('https://')), isTrue);
+
+      // 生活明细返回 503，其余分项保留，生活明细降级为 null。
+      LaborScoreApi.debugExecutor = _FakeExecutor((options) {
+        final path = options.uri.path;
+        if (path == '/ResultManage/StudentResult') {
+          return _htmlResponse(options, summaryHtml());
+        }
+        if (path == '/Activity/StudentJiFen/Index') {
+          final pc = options.uri.queryParameters['pc'] ?? '';
+          return _htmlResponse(options, jifenHtml(pc, 'mock-user'));
+        }
+        if (path == '/Activity/StudentJiFen/JiFenDetail') {
+          if (options.uri.queryParameters['_pc'] == '生活') {
+            return Response<dynamic>(
+              requestOptions: options,
+              statusCode: 503,
+              data: '合成维护',
+            );
+          }
+          return _htmlResponse(options, detailHtml(const []));
+        }
+        if (path == '/ResultManage/StudentResult/ChangeLogList') {
+          return _htmlResponse(options, changeLogHtml);
+        }
+        return _htmlResponse(
+          options,
+          '<table id="ResultManage_ZYLDScoreHZ_Index_table"><thead><tr><th>专业劳动累计积分</th></tr></thead><tbody></tbody></table>',
+        );
+      });
+      final degraded = await LaborScoreApi.fetch();
+      expect(degraded.official?.total, '14');
+      expect(degraded.lifeActivities, isNull);
+      expect(degraded.serviceActivities, isEmpty);
+      expect(degraded.changeLog, hasLength(1));
+
+      // 跨站链接不抓取，改动记录降级为 null；生活页没有明细链接也降级为 null。
+      final crossSiteSeen = <String>[];
+      LaborScoreApi.debugExecutor = _FakeExecutor((options) {
+        crossSiteSeen.add(options.uri.toString());
+        final path = options.uri.path;
+        if (path == '/ResultManage/StudentResult') {
+          return _htmlResponse(
+            options,
+            summaryHtml(
+              logHref: 'https://other.campus.invalid/ResultManage/StudentResult/ChangeLogList?UserID=mock',
+            ),
+          );
+        }
+        if (path == '/Activity/StudentJiFen/Index') {
+          return _htmlResponse(
+            options,
+            '<table id="c_app_page_index_StudentJiFen_table"><thead><tr><th>总积分</th></tr></thead><tbody><tr><td>4</td></tr></tbody></table>',
+          );
+        }
+        return _htmlResponse(
+          options,
+          '<table id="ResultManage_ZYLDScoreHZ_Index_table"><thead><tr><th>专业劳动累计积分</th></tr></thead><tbody></tbody></table>',
+        );
+      });
+      final noLinks = await LaborScoreApi.fetch();
+      expect(noLinks.lifeActivities, isNull);
+      expect(noLinks.serviceActivities, isNull);
+      expect(noLinks.changeLog, isNull);
+      expect(
+        crossSiteSeen.any((url) => url.contains('other.campus.invalid')),
+        isFalse,
+      );
+    });
+  });
+}
+
+Response<dynamic> _jsonResponse(RequestOptions options, Object body) =>
+    Response<dynamic>(
+      requestOptions: options,
+      statusCode: 200,
+      data: body is String ? body : _jsonEncode(body),
+    );
+
+Response<dynamic> _htmlResponse(RequestOptions options, String body) =>
+    Response<dynamic>(requestOptions: options, statusCode: 200, data: body);
+
+String _jsonEncode(Object value) {
+  // 避免在测试顶部额外引入 dart:convert 命名冲突。
+  return const JsonEncoder().convert(value);
+}
+
+class _FakeExecutor extends SessionExecutor {
+  _FakeExecutor(this.handler)
+    : super(transport: CampusTransport.stateless(dio: Dio()));
+
+  final Response<dynamic> Function(RequestOptions options) handler;
+
+  @override
+  Future<Response<dynamic>> execute<S>(
+    ServiceAuthSpec<S> spec,
+    RequestBuilder buildRequest, {
+    bool idempotent = true,
+  }) async => handler(buildRequest());
 }
