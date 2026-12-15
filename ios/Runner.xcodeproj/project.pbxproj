@@ -413,6 +413,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
+				OTHER_LDFLAGS = "$(inherited) -Wl,-force_load,$(SRCROOT)/Runner/libnuist_vpn.a -Wl,-u,_nuist_vpn_set_event_callback -Wl,-u,_nuist_vpn_call_async -Wl,-u,_nuist_vpn_alloc -Wl,-u,_nuist_vpn_free -Wl,-u,_nuist_vpn_call -Wl,-u,_nuist_vpn_result_free -Wl,-export_dynamic -liconv -framework Security";
 				PRODUCT_BUNDLE_IDENTIFIER = com.itsupergod.xingli;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_OBJC_BRIDGING_HEADER = "Runner/Runner-Bridging-Header.h";
@@ -596,6 +597,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
+				OTHER_LDFLAGS = "$(inherited) -Wl,-force_load,$(SRCROOT)/Runner/libnuist_vpn.a -Wl,-u,_nuist_vpn_set_event_callback -Wl,-u,_nuist_vpn_call_async -Wl,-u,_nuist_vpn_alloc -Wl,-u,_nuist_vpn_free -Wl,-u,_nuist_vpn_call -Wl,-u,_nuist_vpn_result_free -Wl,-export_dynamic -liconv -framework Security";
 				PRODUCT_BUNDLE_IDENTIFIER = com.itsupergod.xingli;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_OBJC_BRIDGING_HEADER = "Runner/Runner-Bridging-Header.h";
@@ -620,6 +622,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
+				OTHER_LDFLAGS = "$(inherited) -Wl,-force_load,$(SRCROOT)/Runner/libnuist_vpn.a -Wl,-u,_nuist_vpn_set_event_callback -Wl,-u,_nuist_vpn_call_async -Wl,-u,_nuist_vpn_alloc -Wl,-u,_nuist_vpn_free -Wl,-u,_nuist_vpn_call -Wl,-u,_nuist_vpn_result_free -Wl,-export_dynamic -liconv -framework Security";
 				PRODUCT_BUNDLE_IDENTIFIER = com.itsupergod.xingli;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_OBJC_BRIDGING_HEADER = "Runner/Runner-Bridging-Header.h";

@@ -253,6 +253,17 @@ jobs:
           cargo build --release --locked --target aarch64-apple-ios
           cp target/aarch64-apple-ios/release/libnuist_vpn.a ../../ios/Runner/libnuist_vpn.a
 
+      # 打印关键构建设置，确认静态库链接参数与备用图标配置已生效。
+      - name: Inspect iOS linker settings
+        run: |
+          set -euo pipefail
+          ls -l ios/Runner/libnuist_vpn.a
+          flutter build ios --config-only --release --no-codesign
+          xcodebuild -workspace ios/Runner.xcworkspace -scheme Runner \
+            -configuration Release -showBuildSettings | \
+            grep -E 'OTHER_LDFLAGS|ASSETCATALOG_COMPILER_(ALTERNATE_APPICON_NAMES|INCLUDE_ALL_APPICON_ASSETS)|DEAD_CODE_STRIPPING|STRIP_(STYLE|INSTALLED_PRODUCT)|ENABLE_EXPORTED_SYMBOLS|EXPORTED_SYMBOLS_FILE' | \
+            sed 's/^ *//'
+
       # 生成原生组件许可证清单并在 CI 工作区内临时登记为 Flutter 资源。
       - name: Generate native licenses
         run: |
@@ -421,11 +432,14 @@ jobs:
               exit 1
             }
           done
+          plutil -p "$APP/Info.plist" | grep -E 'CFBundleAlternateIcons|AppIconAlt|AppIconMascot' || true
           for symbol in nuist_vpn_call_async nuist_vpn_set_event_callback nuist_vpn_alloc nuist_vpn_free nuist_vpn_call; do
-            grep -aqF "$symbol" "$APP/Runner" || {
+            if LC_ALL=C grep -aqF "$symbol" "$APP/Runner"; then
+              echo "found Rust symbol $symbol"
+            else
               echo "::error::iOS Runner 缺少 Rust 原生符号 $symbol"
               exit 1
-            }
+            fi
           done
           plutil -p "$APP/Info.plist" | grep -qF "CFBundleAlternateIcons" || {
             echo "::error::iOS 备用图标未写入 Info.plist"
