@@ -790,10 +790,14 @@ void main() {
       expect(general.gap, 10);
       expect(general.gapText, '还差 10 学分');
       expect(general.isMet, isFalse);
+      expect(general.hasRequirement, isTrue);
+      expect(general.isUnmet, isTrue);
       expect(general.hasDetails, isTrue);
       final politics = general.children.single;
       expect(politics.name, '思政课程');
       expect(politics.isMet, isTrue);
+      expect(politics.hasRequirement, isTrue);
+      expect(politics.isUnmet, isFalse);
       expect(politics.gap, 0);
       expect(politics.gapText, '已达标');
       expect(politics.progress, 1);
@@ -801,8 +805,12 @@ void main() {
       expect(politics.courses.first.name, '合成课程A');
       expect(politics.courses.first.creditText, '3 学分');
       expect(politics.courses.first.passed, isTrue);
+      expect(politics.courses.first.isPassed, isTrue);
+      expect(politics.courses.first.isFailed, isFalse);
       expect(politics.courses.first.term, '2025-2026-1、2025-2026-2');
       expect(politics.courses.last.passed, isFalse);
+      expect(politics.courses.last.isPassed, isFalse);
+      expect(politics.courses.last.isFailed, isTrue);
       expect(politics.courses.last.term, '2026-2027-1');
 
       final major = overview.categories[1];
@@ -819,6 +827,8 @@ void main() {
       expect(optional.requiredCredits, isNull);
       expect(optional.gap, 0);
       expect(optional.isMet, isFalse);
+      expect(optional.hasRequirement, isFalse);
+      expect(optional.isUnmet, isFalse);
       expect(optional.progress, 0);
       expect(optional.gapText, '要求待定');
       expect(optional.hasDetails, isFalse);
@@ -850,6 +860,8 @@ void main() {
         'creditsEarned': 12,
       }, name: '合成分类');
       expect(met.isMet, isTrue);
+      expect(met.hasRequirement, isTrue);
+      expect(met.isUnmet, isFalse);
       expect(met.gap, 0);
       expect(met.progress, 1);
       final zero = CreditCategory.fromApi(const {
@@ -859,6 +871,8 @@ void main() {
         'creditsEarned': 5,
       }, name: '零要求');
       expect(zero.isMet, isFalse);
+      expect(zero.hasRequirement, isFalse);
+      expect(zero.isUnmet, isFalse);
       expect(zero.gapText, '无硬性要求');
       expect(zero.progress, 0);
     });

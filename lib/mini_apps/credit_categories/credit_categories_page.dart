@@ -189,7 +189,9 @@ class _StatusHeader extends StatelessWidget {
                               style: TextStyle(
                                 fontSize: 28,
                                 fontWeight: FontWeight.w700,
-                                color: palette.titleText,
+                                color: overview.isMet
+                                    ? palette.success
+                                    : palette.titleText,
                                 height: 1.1,
                               ),
                             ),
@@ -222,7 +224,14 @@ class _StatusHeader extends StatelessWidget {
                     ),
                   ],
                   const SizedBox(height: 10),
-                  _ProgressBar(value: overview.progress, met: overview.isMet),
+                  _ProgressBar(
+                    value: overview.progress,
+                    color: overview.isMet
+                        ? palette.success
+                        : (overview.requiredCredits ?? 0) > 0
+                        ? palette.danger
+                        : palette.accent,
+                  ),
                   const SizedBox(height: 8),
                   Text(
                     '仅供参考，以毕业审查结果为准'
@@ -262,7 +271,7 @@ class _GapTag extends StatelessWidget {
       color = palette.hint;
     } else {
       text = '还差 ${formatCreditValue(overview.gap)} 学分';
-      color = palette.warning;
+      color = palette.danger;
     }
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -283,10 +292,10 @@ class _GapTag extends StatelessWidget {
 }
 
 class _ProgressBar extends StatelessWidget {
-  const _ProgressBar({required this.value, required this.met});
+  const _ProgressBar({required this.value, required this.color});
 
   final double value;
-  final bool met;
+  final Color color;
 
   @override
   Widget build(BuildContext context) {
@@ -297,7 +306,7 @@ class _ProgressBar extends StatelessWidget {
         value: value,
         minHeight: 7,
         backgroundColor: palette.rowDivider,
-        color: met ? palette.success : palette.accent,
+        color: color,
       ),
     );
   }
@@ -324,6 +333,16 @@ class _CategoryBlockState extends State<_CategoryBlock> {
     final depth = widget.depth;
     final left = 16.0 + (depth * 12);
     final details = category.hasDetails;
+    final categoryColor = category.isMet
+        ? palette.success
+        : category.isUnmet
+        ? palette.danger
+        : palette.titleText;
+    final progressColor = category.isMet
+        ? palette.success
+        : category.isUnmet
+        ? palette.danger
+        : palette.accent;
 
     final Widget header = InkWell(
       onTap: details ? () => setState(() => _expanded = !_expanded) : null,
@@ -341,7 +360,7 @@ class _CategoryBlockState extends State<_CategoryBlock> {
                     style: TextStyle(
                       fontSize: depth == 0 ? 15 : 14,
                       fontWeight: FontWeight.w600,
-                      color: palette.titleText,
+                      color: categoryColor,
                     ),
                   ),
                 ),
@@ -367,7 +386,9 @@ class _CategoryBlockState extends State<_CategoryBlock> {
                 _InlineStat(
                   label: '已获',
                   value: '${category.earnedText} 学分',
-                  valueColor: palette.titleText,
+                  valueColor: category.isMet
+                      ? palette.success
+                      : palette.titleText,
                 ),
                 _InlineStat(
                   label: '毕业要求',
@@ -379,14 +400,14 @@ class _CategoryBlockState extends State<_CategoryBlock> {
                   value: category.gapText,
                   valueColor: category.isMet
                       ? palette.success
-                      : (category.requiredCredits ?? 0) > 0
-                      ? palette.warning
+                      : category.isUnmet
+                      ? palette.danger
                       : palette.hint,
                 ),
               ],
             ),
             const SizedBox(height: 8),
-            _ProgressBar(value: category.progress, met: category.isMet),
+            _ProgressBar(value: category.progress, color: progressColor),
           ],
         ),
       ),
@@ -460,6 +481,11 @@ class _CourseRow extends StatelessWidget {
       course.nature,
       course.term,
     ].where((text) => text.isNotEmpty).join(' · ');
+    final courseColor = course.isPassed
+        ? palette.success
+        : course.isFailed
+        ? palette.danger
+        : palette.titleText;
     return Padding(
       padding: EdgeInsets.fromLTRB(left, 10, 16, 10),
       child: Row(
@@ -471,7 +497,7 @@ class _CourseRow extends StatelessWidget {
               children: [
                 Text(
                   course.name.isEmpty ? '未命名课程' : course.name,
-                  style: TextStyle(fontSize: 13, color: palette.titleText),
+                  style: TextStyle(fontSize: 13, color: courseColor),
                 ),
                 if (meta.isNotEmpty) ...[
                   const SizedBox(height: 2),
@@ -492,16 +518,18 @@ class _CourseRow extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
-                  color: palette.labelText,
+                  color: course.passed == null
+                      ? palette.labelText
+                      : courseColor,
                 ),
               ),
               if (course.passed != null) ...[
                 const SizedBox(height: 2),
                 Text(
-                  course.passed! ? '已通过' : '未通过',
+                  course.isPassed ? '已通过' : '未通过',
                   style: TextStyle(
                     fontSize: 11,
-                    color: course.passed! ? palette.success : palette.warning,
+                    color: course.isPassed ? palette.success : palette.danger,
                   ),
                 ),
               ],

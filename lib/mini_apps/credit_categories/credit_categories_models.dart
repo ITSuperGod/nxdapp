@@ -18,6 +18,12 @@ class CreditCourse {
   /// true 已通过，false 未通过，null 未给出。
   final bool? passed;
 
+  /// 是否已修读通过。
+  bool get isPassed => passed == true;
+
+  /// 是否明确未通过（未修读）。
+  bool get isFailed => passed == false;
+
   String get creditText =>
       credit == null ? '--' : '${formatCreditValue(credit!)} 学分';
 
@@ -113,11 +119,20 @@ class CreditCategory {
     return value > 0 ? value : 0;
   }
 
-  /// 是否已达标：有针对性的要求且已获不少于要求。
+  /// 是否有硬性学分要求（要求值存在且大于 0）。
+  bool get hasRequirement {
+    final required = requiredCredits;
+    return required != null && required > 0;
+  }
+
+  /// 是否已达标：有针对性要求且已获不少于要求。
   bool get isMet {
     final required = requiredCredits;
     return required != null && required > 0 && earnedCredits + 1e-9 >= required;
   }
+
+  /// 有硬性要求但已获学分尚未达到要求。
+  bool get isUnmet => hasRequirement && !isMet;
 
   /// 进度条比例，永远是 0~1 的有限值。
   double get progress {
