@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/navigation/app_page.dart';
@@ -487,10 +487,16 @@ class _CustomSection extends StatelessWidget {
             if (unsupported || !state.canPin)
               Padding(
                 padding: const EdgeInsets.only(top: 10),
-                child: Text(
-                  unsupported ? '该功能需要 Android 8.0 及以上版本。' : '内置图标不受影响。',
-                  style: TextStyle(color: palette.hint, fontSize: 11),
-                ),
+                child: Text(switch (true) {
+                  _
+                      when unsupported &&
+                          defaultTargetPlatform == TargetPlatform.iOS =>
+                    '当前系统版本不支持切换应用图标。',
+                  _ when unsupported => '该功能需要 Android 8.0 及以上版本。',
+                  _ when defaultTargetPlatform == TargetPlatform.iOS =>
+                    'iOS 仅支持切换内置图标，桌面快捷方式请使用系统自带功能。',
+                  _ => '内置图标不受影响。',
+                }, style: TextStyle(color: palette.hint, fontSize: 11)),
               ),
           ],
         ),

@@ -26,7 +26,7 @@ import 'app_icon_controller.dart';
 class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key, this.showAppIconEntry});
 
-  /// 应用图标入口的可见性；为空时仅在 Android 显示。
+  /// 应用图标入口的可见性；为空时仅在 Android 与 iOS 显示。
   final bool? showAppIconEntry;
 
   static const themeModeLabels = {
@@ -41,7 +41,9 @@ class SettingsPage extends StatelessWidget {
     final modes = themeModeLabels.entries.toList();
     final showAppIcon =
         showAppIconEntry ??
-        (!kIsWeb && defaultTargetPlatform == TargetPlatform.android);
+        (!kIsWeb &&
+            (defaultTargetPlatform == TargetPlatform.android ||
+                defaultTargetPlatform == TargetPlatform.iOS));
     return Scaffold(
       appBar: AppBar(title: const Text('设置')),
       body: ListView(

@@ -54,7 +54,7 @@ abstract interface class AppIconBridge {
   Future<AppIconState> pinCustomIcon();
 }
 
-/// 通过 `com.itsupergod.xingli/app_icon` 调用 Android 原生实现。
+/// 通过 `com.itsupergod.xingli/app_icon` 调用 Android / iOS 原生实现。
 class MethodChannelAppIconBridge implements AppIconBridge {
   MethodChannelAppIconBridge({MethodChannel? channel})
     : _channel =
@@ -71,7 +71,7 @@ class MethodChannelAppIconBridge implements AppIconBridge {
       final value = await _channel.invokeMethod<Object?>('getState');
       return _parseState(value);
     } on MissingPluginException {
-      // 非 Android、测试环境或尚未接入原生通道时，页面显示不可用。
+      // 桌面平台、测试环境或尚未接入原生通道时，页面显示不可用。
       return AppIconState.unsupported;
     } on PlatformException catch (error, stackTrace) {
       throw _failure(error, stackTrace, 'getState');

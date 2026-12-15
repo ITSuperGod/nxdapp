@@ -1,4 +1,6 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_miuix/miuix.dart';
 
 import '../../../core/app_snack_bar.dart';
@@ -68,7 +70,13 @@ class _AppUpdateDialogContentState extends State<_AppUpdateDialogContent> {
     await _install();
   }
 
+  bool get _isIOS => !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+
   Future<void> _install() async {
+    if (_isIOS) {
+      await _openIosPackage();
+      return;
+    }
     final messenger = ScaffoldMessenger.maybeOf(context);
     setState(() => _hint = null);
     final status = await widget.controller.installDownloaded();
@@ -93,6 +101,42 @@ class _AppUpdateDialogContentState extends State<_AppUpdateDialogContent> {
     }
   }
 
+  /// iOS 不允许应用内直接安装 IPA，把未签名安装包交给系统分享面板，
+  /// 由用户选择「全能签」或文件 App 完成本地签名安装。
+  Future<void> _openIosPackage() async {
+    final path = widget.controller.value.apkPath;
+    if (path == null) {
+      setState(() => _hint = '安装包已被系统清理，请重新下载');
+      return;
+    }
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    setState(() => _hint = null);
+    try {
+      await const MethodChannel('com.itsupergod.xingli/attachment_actions')
+          .invokeMethod<void>('open', {
+            'path': path,
+            'mimeType': 'application/octet-stream',
+          });
+      if (!mounted) return;
+      widget.onClose();
+      messenger
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(
+          AppSnackBar(content: const Text('请选择「全能签」或文件 App 打开安装包')),
+        );
+    } on MissingPluginException {
+      if (!mounted) return;
+      setState(() => _hint = '当前设备不支持打开安装包，请到 GitHub Releases 手动下载');
+    } on PlatformException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _hint = error.code == 'no_app'
+            ? '没有可用于打开安装包的应用，请先安装「全能签」'
+            : '打开安装包失败，请到 GitHub Releases 手动下载';
+      });
+    }
+  }
+
   Future<void> _openPermissionSettings() async {
     final opened = await widget.controller.openInstallPermissionSettings();
     if (!mounted) return;
@@ -110,6 +154,7 @@ class _AppUpdateDialogContentState extends State<_AppUpdateDialogContent> {
       builder: (context, state, _) {
         final release = state.release;
         final size = formatApkSize(release?.asset?.size ?? 0);
+        final isIOS = _isIOS;
         final downloading = state.phase == AppUpdatePhase.downloading;
         final ready =
             state.phase == AppUpdatePhase.ready ||
@@ -162,6 +207,13 @@ class _AppUpdateDialogContentState extends State<_AppUpdateDialogContent> {
                 ),
               ),
             ),
+            if (isIOS) ...[
+              const SizedBox(height: 8),
+              Text(
+                'iOS 版本以未签名 IPA 提供，打开后请分享到「全能签」签名安装。',
+                style: TextStyle(color: palette.hint, fontSize: 12),
+              ),
+            ],
             if (downloading) ...[
               const SizedBox(height: 12),
               LinearProgressIndicator(
@@ -208,7 +260,7 @@ class _AppUpdateDialogContentState extends State<_AppUpdateDialogContent> {
                       downloading
                           ? '下载中'
                           : ready
-                          ? '安装'
+                          ? (isIOS ? '打开安装包' : '安装')
                           : '下载更新',
                     ),
                   ),

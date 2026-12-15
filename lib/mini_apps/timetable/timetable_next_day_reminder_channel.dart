@@ -63,7 +63,7 @@ class NextDayReminderChannel {
       );
     } on MissingPluginException {
       onCompleted?.call(false);
-      // 非 Android 平台没有原生实现。
+      // 非 Android / iOS 平台没有原生实现。
     } on PlatformException catch (error, stackTrace) {
       onCompleted?.call(false);
       _log.warning('schedule.failed', error: error, stackTrace: stackTrace);

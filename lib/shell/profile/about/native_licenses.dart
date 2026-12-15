@@ -35,8 +35,9 @@ Future<String?> _readNativeLicensesFromPlatform() async {
 ///
 /// Dart 依赖由 Flutter 根据各包的 LICENSE 文件自动收集；校园 VPN 的 Rust 依赖
 /// （`native/vpn`）、Android 端的 Gradle 依赖和 Flutter 插件内置的原生库，
-/// 在 Android 构建期由 Gradle 自动生成到 APK 的 `assets/native_licenses.txt`，
-/// 运行时通过原生通道读取。读取失败或在非 Android 平台时静默跳过，不影响应用运行。
+/// 在构建期自动生成到 `assets/native_licenses.txt`（Android 由 Gradle、iOS 由
+/// 发布流程脚本），运行时通过原生通道读取。读取失败或资源缺失时静默跳过，
+/// 不影响应用运行。
 void registerNativeLicenses({Future<String?> Function()? loader}) {
   final read = loader ?? _readNativeLicensesFromPlatform;
   LicenseRegistry.addLicense(() async* {

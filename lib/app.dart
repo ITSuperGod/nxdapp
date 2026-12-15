@@ -254,10 +254,10 @@ class _XingliAppState extends State<XingliApp> with WidgetsBindingObserver {
 
   void _openRoute(String route) => unawaited(_showTimetableRoute(route));
 
-  /// 真机才检查更新：widget 测试没有网络与平台通道。
+  /// 真机（安卓与 iOS）才检查更新：widget 测试没有网络与平台通道。
   bool get _autoUpdateEnabled =>
       !kIsWeb &&
-      Platform.isAndroid &&
+      (Platform.isAndroid || Platform.isIOS) &&
       !Platform.environment.containsKey('FLUTTER_TEST');
 
   /// 启动时静默检查一次（每天最多一次）；有新版本只给一条可点开的提示。

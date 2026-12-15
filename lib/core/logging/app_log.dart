@@ -882,7 +882,7 @@ class AppLog {
       await _nativeCollection;
       Object? failure;
       StackTrace? failureStack;
-      if (Platform.isAndroid && !_inFlutterTest) {
+      if ((Platform.isAndroid || Platform.isIOS) && !_inFlutterTest) {
         try {
           await _consoleChannel.invokeMethod<void>('clearNativeDiagnostics');
         } catch (error, stackTrace) {
@@ -904,7 +904,7 @@ class AppLog {
 
   /// 将系统广播期间暂存的原生诊断导入本机日志，写入成功后再确认删除。
   static Future<void> collectNativeDiagnostics() {
-    if (!Platform.isAndroid ||
+    if ((!Platform.isAndroid && !Platform.isIOS) ||
         _inFlutterTest ||
         _store == null ||
         _clearingLogs) {
@@ -1213,7 +1213,9 @@ class AppLog {
         includeLevel: true,
       );
     }
-    if (Platform.isAndroid && !_inFlutterTest && _nativeConsoleAvailable) {
+    if ((Platform.isAndroid || Platform.isIOS) &&
+        !_inFlutterTest &&
+        _nativeConsoleAvailable) {
       unawaited(
         _consoleChannel
             .invokeMethod<void>('write', {

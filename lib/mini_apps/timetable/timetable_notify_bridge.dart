@@ -6,7 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../../core/logging/app_log.dart';
 
-/// 提醒相关权限状态（Android；其他平台全部视为不支持）。
+/// 提醒相关权限状态（Android / iOS；其他平台全部视为不支持）。
 @immutable
 class NotifyPermissionStatus {
   const NotifyPermissionStatus({
@@ -16,7 +16,7 @@ class NotifyPermissionStatus {
     required this.ignoringBatteryOptimizations,
   });
 
-  /// 非 Android / 测试环境。
+  /// 非 Android / iOS 或测试环境。
   static const unsupported = NotifyPermissionStatus(
     supported: false,
     notificationsGranted: false,
@@ -24,7 +24,7 @@ class NotifyPermissionStatus {
     ignoringBatteryOptimizations: false,
   );
 
-  /// 是否 Android 且原生通道可用。
+  /// 是否 Android / iOS 且原生通道可用。
   final bool supported;
 
   /// 通知权限（Android 13+ POST_NOTIFICATIONS；更低版本为通知总开关）。
@@ -60,7 +60,7 @@ enum WidgetPinSize { wide, square, week }
 
 /// 课表提醒 / 桌面小组件的原生通道（`com.itsupergod.xingli/notify_widget`）。
 ///
-/// 所有方法在非 Android 或通道缺失时安静降级，不抛异常。
+/// 所有方法在非 Android / iOS 或通道缺失时安静降级，不抛异常。
 class TimetableNotifyBridge {
   static final _log = AppLog.logger('timetable.notify_bridge');
   TimetableNotifyBridge({MethodChannel? channel})
@@ -79,7 +79,7 @@ class TimetableNotifyBridge {
     final o = debugIsAndroid;
     if (o != null) return o;
     if (kIsWeb) return false;
-    return Platform.isAndroid &&
+    return (Platform.isAndroid || Platform.isIOS) &&
         !Platform.environment.containsKey('FLUTTER_TEST');
   }
 

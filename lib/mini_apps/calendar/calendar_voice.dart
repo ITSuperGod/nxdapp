@@ -12,9 +12,10 @@ class CalendarSpeechEvent {
   final String text;
 }
 
-/// 语音输入桥（Android 系统 SpeechRecognizer，见 `SpeechPlugin.kt`）。
+/// 语音输入桥（Android 系统 SpeechRecognizer 与 iOS Speech 框架，见
+/// `SpeechPlugin.kt` / `SpeechPlugin.swift`）。
 ///
-/// 没有原生实现（测试、桌面、iOS）时 [available] 返回 false，调用方退化成
+/// 没有原生实现（测试、桌面）时 [available] 返回 false，调用方退化成
 /// 纯文字输入，不做任何提示升级。
 class CalendarVoice {
   CalendarVoice._();
@@ -30,12 +31,14 @@ class CalendarVoice {
 
   Stream<CalendarSpeechEvent>? _stream;
 
-  bool get _isAndroid =>
-      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+  bool get _supportedPlatform =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
 
   /// 当前平台是否有可用的语音识别。
   Future<bool> available() async {
-    if (!_isAndroid) return false;
+    if (!_supportedPlatform) return false;
     try {
       return await _methods.invokeMethod<bool>('available') ?? false;
     } on PlatformException {
@@ -47,7 +50,7 @@ class CalendarVoice {
 
   /// 申请麦克风权限；已有权限时直接返回 true。
   Future<bool> requestPermission() async {
-    if (!_isAndroid) return false;
+    if (!_supportedPlatform) return false;
     try {
       return await _methods.invokeMethod<bool>('requestPermission') ?? false;
     } on PlatformException {
@@ -59,19 +62,19 @@ class CalendarVoice {
 
   /// 开始聆听；失败抛 [PlatformException]。
   Future<void> start() async {
-    if (!_isAndroid) return;
+    if (!_supportedPlatform) return;
     await _methods.invokeMethod<void>('start');
   }
 
   /// 停止并等待最终结果。
   Future<void> stop() async {
-    if (!_isAndroid) return;
+    if (!_supportedPlatform) return;
     await _methods.invokeMethod<void>('stop');
   }
 
   /// 放弃本次识别。
   Future<void> cancel() async {
-    if (!_isAndroid) return;
+    if (!_supportedPlatform) return;
     try {
       await _methods.invokeMethod<void>('cancel');
     } on PlatformException {

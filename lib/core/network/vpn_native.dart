@@ -246,6 +246,7 @@ class _VpnBindings {
             'android' || 'linux' => 'libnuist_vpn.so',
             'windows' => 'nuist_vpn.dll',
             'macos' => 'libnuist_vpn.dylib',
+            'ios' => null,
             _ => throw VpnNativeException(
               '当前平台尚未接入校园 VPN 原生库',
               code: 'native_platform_unsupported',
@@ -253,7 +254,11 @@ class _VpnBindings {
             ),
           };
     try {
-      library = DynamicLibrary.open(name);
+      // iOS 不允许加载独立动态库，Rust 静态库通过 -force_load 链接进主程序，
+      // 符号直接从进程本身解析。
+      library = name == null
+          ? DynamicLibrary.process()
+          : DynamicLibrary.open(name);
       allocate = library
           .lookupFunction<
             Pointer<Uint8> Function(UintPtr),

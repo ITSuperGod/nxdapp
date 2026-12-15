@@ -1,8 +1,8 @@
 /// 应用内更新的纯数据与版本比较，不碰网络和文件。
 ///
 /// 更新检查读 GitHub Release：`tag_name` 是版本（如 `v0.3.8`），`assets`
-/// 里是安卓安装包。这里只做解析与比较，下载、安装分别由 `update_api` 与
-/// `update_installer` 负责。
+/// 里是安卓安装包或 iOS 未签名 IPA。这里只做解析与比较，下载、安装分别由
+/// `update_api` 与 `update_installer` 负责。
 library;
 
 /// Release 里的一个安装包附件。
@@ -40,14 +40,17 @@ class AppRelease {
   final String notes;
   final DateTime? publishedAt;
 
-  /// 选中的 APK 附件；没有安卓安装包时为 null。
+  /// 选中的安装包附件：默认是 APK，iOS 上通过 [tryParse] 的 `preferIpa`
+  /// 切换为 IPA；没有对应附件时为 null。
   final AppReleaseAsset? asset;
 
   /// 去掉前缀 `v` 的版本号。
   String get version => normalizeAppVersion(tag);
 
   /// 解析 GitHub `releases/latest` 返回的 JSON；结构不对时返回 null。
-  static AppRelease? tryParse(Object? raw) {
+  ///
+  /// [preferIpa] 为 true 时挑选 iOS 未签名 IPA，否则保持默认的安卓 APK 选择。
+  static AppRelease? tryParse(Object? raw, {bool preferIpa = false}) {
     if (raw is! Map) return null;
     final tag = raw['tag_name']?.toString().trim() ?? '';
     if (tag.isEmpty) return null;
@@ -59,8 +62,40 @@ class AppRelease {
       name: name.isEmpty ? tag : name,
       notes: notes.trim(),
       publishedAt: published?.toLocal(),
-      asset: _pickApkAsset(raw['assets']),
+      asset: preferIpa
+          ? _pickIpaAsset(raw['assets'])
+          : _pickApkAsset(raw['assets']),
     );
+  }
+
+  /// 挑选 iOS 未签名 IPA；没有 IPA 附件时返回 null。
+  static AppReleaseAsset? _pickIpaAsset(Object? rawAssets) {
+    if (rawAssets is! List) return null;
+    final candidates = <AppReleaseAsset>[];
+    for (final item in rawAssets) {
+      if (item is! Map) continue;
+      final name = item['name']?.toString().trim() ?? '';
+      final url = item['browser_download_url']?.toString().trim() ?? '';
+      if (!name.toLowerCase().endsWith('.ipa') || url.isEmpty) continue;
+      final size = item['size'];
+      candidates.add(
+        AppReleaseAsset(
+          name: name,
+          size: size is num && size > 0 ? size.toInt() : 0,
+          downloadUrl: url,
+        ),
+      );
+    }
+    if (candidates.isEmpty) return null;
+    // 发布流程只产出 arm64 未签名 IPA；万一同时有多个，优先 unsigned 与 ios。
+    for (final asset in candidates) {
+      final lower = asset.name.toLowerCase();
+      if (lower.contains('unsigned') && lower.contains('ios')) return asset;
+    }
+    for (final asset in candidates) {
+      if (asset.name.toLowerCase().contains('unsigned')) return asset;
+    }
+    return candidates.first;
   }
 
   static AppReleaseAsset? _pickApkAsset(Object? rawAssets) {

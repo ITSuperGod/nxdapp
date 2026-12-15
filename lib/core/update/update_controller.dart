@@ -97,6 +97,9 @@ class AppUpdateController extends ValueNotifier<AppUpdateState> {
 
   bool get installSupported => _installer.supported;
 
+  /// iOS 上发布资产是未签名 IPA，需要交回系统分享面板由「全能签」等工具安装。
+  static bool get _isIOS => defaultTargetPlatform == TargetPlatform.iOS;
+
   /// 启动时调用：距上次成功检查不足一天就跳过。
   Future<void> maybeAutoCheck() async {
     if (_busy) return;
@@ -138,7 +141,9 @@ class AppUpdateController extends ValueNotifier<AppUpdateState> {
         value = value.copyWith(
           phase: AppUpdatePhase.failed,
           release: release,
-          error: '最新版本没有安卓安装包，请到 GitHub Releases 手动下载',
+          error: _isIOS
+              ? '最新版本没有 iOS 安装包（未签名 IPA），请到 GitHub Releases 手动下载'
+              : '最新版本没有安卓安装包，请到 GitHub Releases 手动下载',
         );
         return;
       }
@@ -170,7 +175,7 @@ class AppUpdateController extends ValueNotifier<AppUpdateState> {
     if (asset == null) {
       value = value.copyWith(
         phase: AppUpdatePhase.failed,
-        error: '这个版本没有安卓安装包',
+        error: _isIOS ? '这个版本没有 iOS 安装包' : '这个版本没有安卓安装包',
       );
       return;
     }

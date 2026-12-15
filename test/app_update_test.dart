@@ -115,6 +115,42 @@ void main() {
       expect(release, isNotNull);
       expect(release!.asset, isNull);
     });
+
+    test('iOS 优先选择未签名 IPA 并忽略 APK', () {
+      const ipaUrl =
+          'https://github.com/ITSuperGod/nxdapp/releases/download/v0.3.8/'
+          'xingli-v0.3.8-ios-unsigned.ipa';
+      final release = AppRelease.tryParse({
+        'tag_name': 'v0.3.8',
+        'assets': [
+          {
+            'name': 'xingli-v0.3.8-ios.ipa',
+            'size': 1,
+            'browser_download_url': 'https://example.com/ios.ipa',
+          },
+          {
+            'name': 'xingli-v0.3.8-android-arm64.apk',
+            'size': 2,
+            'browser_download_url': _apkUrl,
+          },
+          {
+            'name': 'xingli-v0.3.8-ios-unsigned.ipa',
+            'size': 3,
+            'browser_download_url': ipaUrl,
+          },
+        ],
+      }, preferIpa: true);
+      expect(release, isNotNull);
+      expect(release!.asset?.name, 'xingli-v0.3.8-ios-unsigned.ipa');
+      expect(release.asset?.downloadUrl, ipaUrl);
+      expect(release.asset?.size, 3);
+    });
+
+    test('iOS 没有 IPA 附件时按空处理', () {
+      final release = AppRelease.tryParse(_releaseJson(), preferIpa: true);
+      expect(release, isNotNull);
+      expect(release!.asset, isNull);
+    });
   });
 
   group('镜像地址', () {

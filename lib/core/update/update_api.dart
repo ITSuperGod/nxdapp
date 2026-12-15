@@ -31,11 +31,11 @@ String describeUpdateNetworkError(DioException error) => switch (error.type) {
   _ => '检查更新失败，请稍后重试',
 };
 
-/// 读取 GitHub 最新 Release 并下载安卓安装包。
+/// 读取 GitHub 最新 Release 并下载安装包（安卓 APK 或 iOS 未签名 IPA）。
 ///
 /// 查询只带公开的 `Accept` 头，不携带门户 Cookie、学号或任何个人数据。
 /// 下载按 [buildUpdateSources] 的镜像顺序逐个尝试，任何一份都必须通过
-/// 大小与 APK 文件头校验，避免把镜像的错误页当安装包交给系统。
+/// 大小与 ZIP 文件头校验（APK 与 IPA 都是 ZIP），避免把镜像的错误页当安装包交给系统。
 class AppUpdateApi {
   AppUpdateApi({Dio? dio, Dio? downloadDio})
     : _dio = dio ?? Dio(_baseOptions()),
@@ -65,7 +65,10 @@ class AppUpdateApi {
           headers: const {'Accept': 'application/vnd.github+json'},
         ),
       );
-      final release = AppRelease.tryParse(response.data);
+      final release = AppRelease.tryParse(
+        response.data,
+        preferIpa: Platform.isIOS,
+      );
       _log.info(
         'release.fetched',
         fields: {
@@ -119,7 +122,7 @@ class AppUpdateApi {
         if (asset.size > 0 && length != asset.size) {
           throw AppUpdateException('安装包大小不符（$length/${asset.size} 字节）');
         }
-        if (!await _looksLikeApk(temporary)) {
+        if (!await _looksLikeZip(temporary)) {
           throw const AppUpdateException('下载到的不是安装包');
         }
         if (await target.exists()) await target.delete();
@@ -193,8 +196,8 @@ class AppUpdateApi {
     }
   }
 
-  /// APK 是 zip：文件头必须是 `PK\x03\x04`，用来排除镜像的错误页。
-  static Future<bool> _looksLikeApk(File file) async {
+  /// 安装包是 zip（APK 与 IPA 同理）：文件头必须是 `PK\x03\x04`，用来排除镜像的错误页。
+  static Future<bool> _looksLikeZip(File file) async {
     final handle = await file.open();
     try {
       final header = await handle.read(4);
@@ -211,6 +214,8 @@ class AppUpdateApi {
   static String _safeFileName(String raw) {
     final name = raw.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_').trim();
     if (name.isEmpty || name == '.' || name == '..') return 'xingli-update.apk';
-    return name.toLowerCase().endsWith('.apk') ? name : '$name.apk';
+    final lower = name.toLowerCase();
+    if (lower.endsWith('.apk') || lower.endsWith('.ipa')) return name;
+    return '$name.apk';
   }
 }

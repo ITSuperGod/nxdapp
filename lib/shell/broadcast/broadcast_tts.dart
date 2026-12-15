@@ -11,9 +11,9 @@ class BroadcastTtsEvent {
   final String message;
 }
 
-/// 系统语音合成桥（Android 原生 `TtsPlugin.kt`）。
+/// 系统语音合成桥（Android 原生 `TtsPlugin.kt`、iOS 原生 `TtsPlugin.swift`）。
 ///
-/// 没有原生实现（测试、桌面、iOS）时 [available] 返回 false，UI 退回提示，
+/// 没有原生实现（测试、桌面）时 [available] 返回 false，UI 退回提示，
 /// 不订阅事件通道。方法通道 `com.itsupergod.xingli/tts`，事件通道
 /// `com.itsupergod.xingli/tts/events` 输出 `{state, message}`。
 class BroadcastTts {
@@ -31,7 +31,9 @@ class BroadcastTts {
   Stream<BroadcastTtsEvent>? _stream;
 
   bool get supported =>
-      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
 
   /// 本机是否可用；不可用时调用方给出「当前设备不支持播报」的提示。
   Future<bool> available() async {

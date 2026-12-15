@@ -1,4 +1,4 @@
-﻿name: Build Release APK
+﻿name: Build Release Artifacts
 
 on:
   push:
@@ -222,9 +222,221 @@ jobs:
           path: build/app/outputs/flutter-apk/${{ env.XINGLI_ARTIFACT_FILE }}
           if-no-files-found: error
 
+  build-ios:
+    runs-on: macos-latest
+    environment: release
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.4'
+          channel: 'stable'
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      # 使用仓库固定的 Rust 工具链，交叉编译 iOS arm64 静态库并链接进 Runner。
+      - name: Build Rust VPN core for iOS
+        working-directory: native/vpn
+        run: |
+          set -euo pipefail
+          rustup show
+          rustup target add aarch64-apple-ios
+          cargo build --release --locked --target aarch64-apple-ios
+          cp target/aarch64-apple-ios/release/libnuist_vpn.a ../../ios/Runner/libnuist_vpn.a
+
+      # 生成原生组件许可证清单并在 CI 工作区内临时登记为 Flutter 资源。
+      - name: Generate native licenses
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+          import pathlib
+          import subprocess
+
+          root = pathlib.Path.cwd()
+          rust_dir = root / "native" / "vpn"
+          tree = subprocess.check_output(
+              [
+                  "cargo", "tree", "--locked", "--target", "aarch64-apple-ios",
+                  "--edges", "normal", "--prefix", "none", "--format", "{p}",
+              ],
+              cwd=rust_dir,
+              text=True,
+          )
+          runtime = []
+          for line in tree.splitlines():
+              parts = line.strip().split()
+              if len(parts) != 2:
+                  continue
+              name, version = parts[0], parts[1].removeprefix("v")
+              if name == "nuist_vpn":
+                  continue
+              runtime.append((name, version))
+          metadata = json.loads(
+              subprocess.check_output(
+                  [
+                      "cargo", "metadata", "--format-version", "1", "--locked",
+                      "--filter-platform", "aarch64-apple-ios",
+                  ],
+                  cwd=rust_dir,
+                  text=True,
+              )
+          )
+          packages = {
+              (pkg["name"], pkg["version"]): pkg
+              for pkg in metadata["packages"]
+          }
+          groups = {}
+          for name, version in dict.fromkeys(runtime):
+              pkg = packages.get((name, version))
+              if pkg is None:
+                  continue
+              manifest_dir = pathlib.Path(pkg["manifest_path"]).parent
+              body = ""
+              for entry in sorted(manifest_dir.iterdir()):
+                  upper = entry.name.upper()
+                  if entry.is_file() and upper.startswith(
+                      ("LICENSE", "LICENCE", "COPYING", "NOTICE")
+                  ):
+                      text = entry.read_text(
+                          encoding="utf-8", errors="replace"
+                      ).strip()
+                      if text:
+                          body = text
+                          break
+              if not body:
+                  lines = []
+                  if pkg.get("license"):
+                      lines.append(f"License: {pkg['license']}")
+                  url = pkg.get("repository") or pkg.get("homepage") or ""
+                  if url:
+                      lines.append(f"URL: {url}")
+                  body = "\n".join(lines) or (
+                      f"License metadata not declared ({name} {version})"
+                  )
+              groups.setdefault(body, []).append(f"{name} {version}")
+          sections = [
+              (
+                  "Rust 依赖：校园 VPN 核心（"
+                  + "、".join(labels)
+                  + "）",
+                  body,
+              )
+              for body, labels in groups.items()
+          ]
+          config_path = root / ".dart_tool" / "package_config.json"
+          if config_path.is_file():
+              config = json.loads(config_path.read_text(encoding="utf-8"))
+              skipped_dirs = {
+                  "test", "tests", "example", "examples", ".git", "build",
+                  "doc", "docs", ".dart_tool",
+              }
+              for package in sorted(
+                  config.get("packages", []),
+                  key=lambda item: item.get("name", ""),
+              ):
+                  pkg_name = package.get("name", "")
+                  root_uri = package.get("rootUri", "")
+                  if root_uri.startswith("file://"):
+                      pkg_dir = pathlib.Path(root_uri[7:])
+                  else:
+                      pkg_dir = (config_path.parent / root_uri).resolve()
+                  if not pkg_dir.is_dir():
+                      continue
+                  for dirpath, dirnames, filenames in os.walk(pkg_dir):
+                      current = pathlib.Path(dirpath)
+                      dirnames[:] = [
+                          name for name in dirnames
+                          if name.lower() not in skipped_dirs
+                      ]
+                      if current == pkg_dir:
+                          continue
+                      for filename in sorted(filenames):
+                          upper = filename.upper()
+                          if not upper.startswith(
+                              ("LICENSE", "LICENCE", "COPYING")
+                          ):
+                              continue
+                          file_path = current / filename
+                          body = file_path.read_text(
+                              encoding="utf-8", errors="replace"
+                          ).strip()
+                          if not body:
+                              continue
+                          rel = file_path.relative_to(pkg_dir).as_posix()
+                          sections.append((
+                              f"Flutter 插件内置原生库：{pkg_name}（{rel}）",
+                              body,
+                          ))
+          if not sections:
+              raise SystemExit("未能收集到任何原生组件许可证")
+          content = "\n\n-----8<-----\n\n".join(
+              f"{title}\n\n{body}" for title, body in sections
+          ) + "\n"
+          (root / "assets" / "native_licenses.txt").write_text(
+              content, encoding="utf-8"
+          )
+          pubspec_path = root / "pubspec.yaml"
+          pubspec = pubspec_path.read_text(encoding="utf-8")
+          asset_line = "    - assets/native_licenses.txt\n"
+          if asset_line not in pubspec:
+              marker = "    - assets/images/app_icon_mascot_color.png\n"
+              if marker not in pubspec:
+                  raise SystemExit("pubspec.yaml 中未找到图标资源锚点")
+              pubspec_path.write_text(
+                  pubspec.replace(marker, marker + asset_line, 1),
+                  encoding="utf-8",
+              )
+          print(f"generated native_licenses.txt with {len(sections)} sections")
+          PY
+
+      - name: Build Unsigned iOS IPA
+        env:
+          APP_CHANNEL: release
+        run: |
+          set -euo pipefail
+          flutter build ipa --release --no-codesign \
+            --dart-define=APP_CHANNEL="$APP_CHANNEL"
+          ARCHIVE="build/ios/archive/Runner.xcarchive"
+          test -d "$ARCHIVE"
+          APP="$(find "$ARCHIVE/Products/Applications" -maxdepth 1 \
+            -name '*.app' -print -quit)"
+          test -n "$APP"
+          LICENSES="$(find "$APP/Frameworks/App.framework/flutter_assets" \
+            -maxdepth 2 -name 'native_licenses.txt' -print -quit)"
+          test -n "$LICENSES"
+          for expected in smoltcp rustls ring webpki-roots; do
+            grep -qiF "$expected" "$LICENSES" || {
+              echo "::error::iOS 原生许可证清单缺少 $expected"
+              exit 1
+            }
+          done
+          rm -rf build/ios/unsigned-ipa
+          mkdir -p build/ios/unsigned-ipa/Payload
+          cp -R "$APP" build/ios/unsigned-ipa/Payload/Runner.app
+          (cd build/ios/unsigned-ipa && zip -qry ../xingli-ios-unsigned.ipa Payload)
+          test -s build/ios/xingli-ios-unsigned.ipa
+
+      - name: Upload IPA Artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-ipa
+          path: build/ios/xingli-ios-unsigned.ipa
+          if-no-files-found: error
+
   publish:
     if: needs.build.outputs.publish == 'true'
-    needs: build
+    needs: [build, build-ios]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -301,6 +513,12 @@ jobs:
           name: release-apk
           path: release-artifact
 
+      - name: Download iOS Build Artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: release-ipa
+          path: release-artifact
+
       - name: Prepare Release Assets
         env:
           RELEASE_TAG: ${{ steps.release-tag.outputs.release_tag }}
@@ -309,8 +527,11 @@ jobs:
           # tag 触发与手动 release 的 artifact 文件名不同，这里统一改成带 tag 的名字。
           shopt -s nullglob
           apks=(release-artifact/*.apk)
+          ipas=(release-artifact/*.ipa)
           test "${#apks[@]}" -eq 1
+          test "${#ipas[@]}" -eq 1
           mv "${apks[0]}" "release-artifact/xingli-${RELEASE_TAG}-android-arm64.apk"
+          mv "${ipas[0]}" "release-artifact/xingli-${RELEASE_TAG}-ios-unsigned.ipa"
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
@@ -318,4 +539,6 @@ jobs:
           tag_name: ${{ steps.release-tag.outputs.release_tag }}
           name: ${{ steps.release-tag.outputs.release_tag }}
           body_path: release-notes.md
-          files: release-artifact/xingli-${{ steps.release-tag.outputs.release_tag }}-android-arm64.apk
+          files: |
+            release-artifact/xingli-${{ steps.release-tag.outputs.release_tag }}-android-arm64.apk
+            release-artifact/xingli-${{ steps.release-tag.outputs.release_tag }}-ios-unsigned.ipa
