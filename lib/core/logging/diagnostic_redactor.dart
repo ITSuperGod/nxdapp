@@ -11,7 +11,7 @@ class DiagnosticRedactor {
     caseSensitive: false,
   );
   static final _personalKey = RegExp(
-    r'^(?:studentid|studentno|studentnumber|username|account|userid|name|realname|fullname|studentname|teachername|coursename|course|score|grade|gpa|room|roomid|roomno|roomnumber|dorm|dormitory|phone|mobile|email|address|idcard|identitynumber|latitude|longitude|lat|lng|lon|location|query|keyword|search|searchword|searchtext|xh|xm|xsxm|xsmc|jsxm|jsmc|kcmc|cj|zcj|pscj|kscj|jxcj|sfzh|zjh|sjhm|lxdh|学号|姓名|学生姓名|教师姓名|课程名称|课程名|成绩|总评成绩|平时成绩|考试成绩|绩点|宿舍|宿舍号|房间|房间号|手机号|联系电话|身份证号|搜索词|地址)$',
+    r'^(?:studentid|studentno|studentnumber|username|account|userid|name|realname|fullname|studentname|teachername|coursename|course|score|grade|gpa|room|roomid|roomno|roomnumber|dorm|dormitory|phone|mobile|email|address|idcard|identitynumber|latitude|longitude|lat|lng|lon|location|query|keyword|search|searchword|searchtext|xh|xm|xsxm|xsmc|jsxm|jsmc|kcmc|cj|zcj|pscj|kscj|jxcj|sfzh|zjh|sjhm|lxdh|sno|cardno|cardnumber|cardname|fromaccount|orderid|resume|学号|姓名|学生姓名|教师姓名|课程名称|课程名|成绩|总评成绩|平时成绩|考试成绩|绩点|宿舍|宿舍号|房间|房间号|手机号|联系电话|身份证号|搜索词|地址)$',
     caseSensitive: false,
   );
 

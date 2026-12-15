@@ -15,6 +15,8 @@ import 'package:xingli/core/logging/app_log.dart';
 import 'package:xingli/core/logging/diagnostic_error.dart';
 import 'package:xingli/mini_apps/academic/academic_api.dart';
 import 'package:xingli/mini_apps/academic/academic_models.dart';
+import 'package:xingli/mini_apps/campus_card/campus_card_api.dart';
+import 'package:xingli/mini_apps/campus_card/campus_card_models.dart';
 import 'package:xingli/mini_apps/electricity/electricity_api.dart';
 import 'package:xingli/mini_apps/electricity/electricity_controller.dart';
 import 'package:xingli/mini_apps/electricity/electricity_models.dart';
@@ -268,6 +270,22 @@ class _Harness {
         },
       });
     }
+    if (path == '/berserker-app/ykt/tsm/getCampusCards') {
+      expect(options.headers['synjones-auth'], 'bearer token-$logins');
+      return _json({
+        'code': 200,
+        'data': {
+          'card': [
+            {
+              'account': '202512',
+              'cardname': '测试校园卡',
+              'lostflag': '0',
+              'freezeflag': '0',
+            },
+          ],
+        },
+      });
+    }
     if (path.endsWith('/users/loans')) {
       expect(options.headers['X-CSRF-TOKEN'], 'csrf-$logins');
       return _json({
@@ -341,6 +359,7 @@ void main() {
     AcademicApi.debugExecutor = null;
     StudentInfoApi.debugExecutor = null;
     ElectricityApi.debugExecutor = null;
+    CampusCardApi.debugExecutor = null;
     InnovationCreditApi.debugExecutor = null;
     LaborScoreApi.debugExecutor = null;
   });
@@ -459,6 +478,15 @@ void main() {
           (h) {
             LaborScoreApi.debugExecutor = h.executor;
             return LaborScoreApi.fetch();
+          },
+        ),
+        (
+          'campus_card',
+          '/berserker-app/ykt/tsm/getCampusCards',
+          [CampusHosts.icard],
+          (h) {
+            CampusCardApi.debugExecutor = h.executor;
+            return CampusCardApi.fetchCards();
           },
         ),
       ];
@@ -911,6 +939,10 @@ void _expectResult(Object? result) {
       expect(info.semester?.year, 2026);
     case List<ElecOption> options:
       expect(options.single.value, 'mock-campus');
+    case List<CampusCard> cards:
+      expect(cards.single.cardName, '测试校园卡');
+      expect(cards.single.maskedAccount, '尾号 2512');
+      expect(cards.single.isNormal, isTrue);
     case LibraryResultPage<LibraryLoan> loans:
       expect(loans.total, 1);
       expect(loans.items.single.bookId, 'mock-book');

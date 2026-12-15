@@ -16,6 +16,8 @@ import 'package:xingli/mini_apps/academic/academic_models.dart';
 import 'package:xingli/mini_apps/academic/academic_rank_history.dart';
 import 'package:xingli/mini_apps/academic_plan/academic_plan_api.dart';
 import 'package:xingli/mini_apps/academic_plan/academic_plan_models.dart';
+import 'package:xingli/mini_apps/campus_card/campus_card_api.dart';
+import 'package:xingli/mini_apps/campus_card/campus_card_models.dart';
 import 'package:xingli/mini_apps/credit_categories/credit_categories_api.dart';
 import 'package:xingli/mini_apps/credit_categories/credit_categories_models.dart';
 import 'package:xingli/mini_apps/free_classroom/free_classroom_models.dart';
@@ -495,7 +497,7 @@ void main() {
       expect(() => registry.byId.clear(), throwsUnsupportedError);
     });
 
-    test('实际工具箱保持五张卡片及十个宫格入口', () {
+    test('实际工具箱保持五张卡片及十一个宫格入口', () {
       expect(appRegistry.studyApps.map((app) => app.id), [
         'student-info',
         'academic',
@@ -503,7 +505,7 @@ void main() {
         'innovation-credit',
         'labor-score',
       ]);
-      expect(appRegistry.homeGridApps, hasLength(10));
+      expect(appRegistry.homeGridApps, hasLength(11));
       expect(appRegistry.byId.containsKey('student-info'), isFalse);
       expect(appRegistry.byId.containsKey('academic'), isFalse);
       for (final id in [
@@ -1819,6 +1821,271 @@ void main() {
       expect(
         crossSiteSeen.any((url) => url.contains('other.campus.invalid')),
         isFalse,
+      );
+    });
+  });
+
+  group('一卡通数据解析与接口', () {
+    test('金额、状态与卡片详情容错解析字符串数字并换算余额', () {
+      expect(parseCampusCardFen('1,234.00'), 1234);
+      expect(parseCampusCardFen(66), 66);
+      expect(parseCampusCardFen(''), isNull);
+      expect(parseCampusCardFlag('1'), isTrue);
+      expect(parseCampusCardFlag(0), isFalse);
+      expect(formatCampusCardMoney(1230), '¥12.30');
+      expect(formatCampusCardMoney(-100), '-¥1.00');
+
+      final cards = parseCampusCards(const {
+        'card': [
+          {
+            'account': '202512',
+            'cardname': '测试校园卡',
+            'sno': '202512340001',
+            'lostflag': 0,
+            'freezeflag': '0',
+          },
+          {'account': '', 'cardname': '无效卡'},
+        ],
+      });
+      expect(cards, hasLength(1));
+      expect(cards.single.displayName, '测试校园卡');
+      expect(cards.single.maskedAccount, '尾号 2512');
+      expect(cards.single.isNormal, isTrue);
+
+      final detail = CampusCardDetail.fromApi(const {
+        'retcode': '0',
+        'card': [
+          {
+            'account': '202512',
+            'cardname': '测试校园卡',
+            'lostflag': '1',
+            'freezeflag': false,
+            'db_balance': '1234',
+            'unsettle_amount': 66,
+            'accinfo': [
+              {'name': '电子账户', 'type': '1', 'balance': '500'},
+            ],
+          },
+        ],
+      }, account: '202512');
+      expect(detail.balanceFen, 1300);
+      expect(detail.lost, isTrue);
+      expect(detail.isNormal, isFalse);
+      expect(detail.subAccounts.single.balanceFen, 500);
+      expect(detail.subAccounts.single.displayName, '电子账户');
+
+      expect(
+        () => CampusCardDetail.fromApi(const {'card': []}, account: '202512'),
+        throwsFormatException,
+      );
+      expect(
+        () => CampusCardDetail.fromApi(const {
+          'card': [
+            {'account': '202512'},
+          ],
+        }, account: '202512'),
+        throwsFormatException,
+      );
+    });
+
+    test('流水分页解析、去重键与本月收支统计忽略其他月份和未知时间', () {
+      final page = CampusTurnoverPage.fromApi(
+        const {
+          'records': [
+            {
+              'tranamt': 500,
+              'typeFrom': '2',
+              'type': '1',
+              'resume': '食堂消费',
+              'orderId': 'ord-1',
+              'effectdateStr': '2026-12-01 12:30:00',
+              'jndatetimeStr': '2026-12-01 12:00:00',
+            },
+            {
+              'tranamt': '1000',
+              'typeFrom': '1',
+              'resume': '',
+              'jndatetimeStr': '2026-12-15 08:00:00',
+            },
+            {
+              'tranamt': '900',
+              'typeFrom': '2',
+              'resume': '上月消费',
+              'jnditetimeStr': '2026-11-30 09:00:00',
+            },
+            {'tranamt': '20', 'typeFrom': '2', 'resume': '无时间记录'},
+          ],
+          'current': 1,
+          'pages': 2,
+          'total': 5,
+        },
+        requestedCurrent: 1,
+        requestedSize: 20,
+      );
+      expect(page.records, hasLength(4));
+      expect(page.hasMore, isTrue);
+      expect(page.total, 5);
+      expect(page.records[0].isExpense, isTrue);
+      expect(page.records[0].signedAmountText, '-¥5.00');
+      expect(page.records[0].dateLabel, '2026-12-01');
+      expect(page.records[0].clockLabel, '12:30');
+      expect(page.records[0].dedupeKey, 'id:ord-1');
+      expect(page.records[1].isIncome, isTrue);
+      expect(page.records[1].title, '充值');
+      expect(page.records[1].signedAmountText, '+¥10.00');
+      expect(page.records[3].dateLabel, '未知日期');
+
+      final stats = CampusMonthStats.fromRecords(
+        page.records,
+        now: DateTime(2026, 12, 15),
+      );
+      expect(stats.spentFen, 500);
+      expect(stats.incomeFen, 1000);
+      expect(stats.expenseCount, 1);
+      expect(stats.incomeCount, 1);
+      expect(stats.count, 2);
+      expect(stats.netFen, 500);
+
+      expect(
+        () => CampusTurnoverPage.fromApi(
+          const {'records': 'bad'},
+          requestedCurrent: 1,
+          requestedSize: 20,
+        ),
+        throwsFormatException,
+      );
+      final empty = CampusTurnoverPage.fromApi(
+        const {'records': [], 'current': 1, 'pages': 0, 'total': 0},
+        requestedCurrent: 1,
+        requestedSize: 20,
+      );
+      expect(empty.hasMore, isFalse);
+    });
+
+    test('CampusCardApi 走一卡通鉴权、处理 BOM 与业务错误', () async {
+      final seen = <(String, Map<String, String>)>[];
+      var mode = 'ok';
+      addTearDown(() => CampusCardApi.debugExecutor = null);
+      CampusCardApi.debugExecutor = _FakeExecutor((options) {
+        seen.add((
+          options.uri.path,
+          Map<String, String>.from(options.uri.queryParameters),
+        ));
+        switch (options.uri.path) {
+          case '/berserker-app/ykt/tsm/getCampusCards':
+            if (mode == 'bad-json') {
+              return _jsonResponse(options, 'not-json');
+            }
+            if (mode == 'rejected') {
+              return _jsonResponse(options, {
+                'code': 401,
+                'message': '缺失令牌,鉴权失败',
+              });
+            }
+            return _jsonResponse(
+              options,
+              '\uFEFF{"code":200,"data":{"card":[{"account":"202512","cardname":"测试校园卡","lostflag":"0","freezeflag":"0"}]}}',
+            );
+          case '/berserker-app/ykt/tsm/queryCard':
+            if (mode == 'retcode') {
+              return _jsonResponse(options, {
+                'code': 200,
+                'data': {'retcode': '1', 'errmsg': '卡片服务繁忙'},
+              });
+            }
+            return _jsonResponse(options, {
+              'code': 200,
+              'data': {
+                'retcode': '0',
+                'card': [
+                  {
+                    'account': '202512',
+                    'cardname': '测试校园卡',
+                    'db_balance': '1234',
+                    'unsettle_amount': '66',
+                  },
+                ],
+              },
+            });
+          case '/berserker-search/search/personal/turnover':
+            return _jsonResponse(options, {
+              'code': 200,
+              'data': {
+                'records': [
+                  {
+                    'tranamt': '500',
+                    'typeFrom': '2',
+                    'resume': '食堂消费',
+                    'orderId': 'ord-1',
+                    'effectdateStr': '2026-12-01 12:30:00',
+                  },
+                ],
+                'current': 1,
+                'pages': 1,
+                'total': 1,
+              },
+            });
+        }
+        throw StateError('未定义路径 ${options.uri.path}');
+      });
+
+      final cards = await CampusCardApi.fetchCards();
+      expect(cards.single.account, '202512');
+      final detail = await CampusCardApi.fetchCardDetail(
+        '202512',
+        fallback: cards.single,
+      );
+      expect(detail.balanceFen, 1300);
+      final page = await CampusCardApi.fetchTurnover(
+        account: '202512',
+        current: 1,
+        size: 20,
+      );
+      expect(page.records.single.summary, '食堂消费');
+      expect(seen[1].$2, {'account': '202512'});
+      expect(seen[2].$2, {
+        'size': '20',
+        'current': '1',
+        'account': '202512',
+        'type': '2',
+      });
+
+      mode = 'retcode';
+      await expectLater(
+        CampusCardApi.fetchCardDetail('202512'),
+        throwsA(
+          isA<DiagnosticException>()
+              .having(
+                (error) => error.code,
+                'code',
+                'campus_card_query_rejected',
+              )
+              .having((error) => error.message, 'message', contains('卡片服务繁忙')),
+        ),
+      );
+
+      mode = 'bad-json';
+      await expectLater(
+        CampusCardApi.fetchCards(),
+        throwsA(
+          isA<DiagnosticException>().having(
+            (error) => error.code,
+            'code',
+            'icard_json_invalid',
+          ),
+        ),
+      );
+
+      mode = 'rejected';
+      await expectLater(
+        CampusCardApi.fetchCards(),
+        throwsA(
+          isA<DiagnosticException>().having(
+            (error) => error.code,
+            'code',
+            'icard_response_rejected',
+          ),
+        ),
       );
     });
   });

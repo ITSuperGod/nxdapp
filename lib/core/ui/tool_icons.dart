@@ -8,6 +8,9 @@ enum AppToolGlyph {
   /// 信息公告：喇叭。
   bulletin,
 
+  /// 一卡通：校园卡。
+  campusCard,
+
   /// 学习通作业：带勾的作业清单。
   chaoxingWork,
 
@@ -84,6 +87,8 @@ class _ToolGlyphPainter extends CustomPainter {
     switch (glyph) {
       case AppToolGlyph.bulletin:
         _bulletin(canvas, stroke);
+      case AppToolGlyph.campusCard:
+        _campusCard(canvas, stroke, fill);
       case AppToolGlyph.chaoxingWork:
         _chaoxingWork(canvas, stroke);
       case AppToolGlyph.electricity:
@@ -125,6 +130,27 @@ class _ToolGlyphPainter extends CustomPainter {
       ..moveTo(17.4, 8.8)
       ..quadraticBezierTo(19.4, 12, 17.4, 15.2);
     canvas.drawPath(wave, stroke);
+  }
+
+  void _campusCard(Canvas canvas, Paint stroke, Paint fill) {
+    // 校园卡：圆角卡面 + 磁条 + 芯片与卡号线条。
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        const Rect.fromLTWH(3.4, 5.4, 17.2, 13.2),
+        const Radius.circular(2.4),
+      ),
+      stroke,
+    );
+    canvas.drawLine(const Offset(3.4, 9.2), const Offset(20.6, 9.2), stroke);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        const Rect.fromLTWH(6.4, 11.6, 4.2, 3.2),
+        const Radius.circular(0.9),
+      ),
+      fill,
+    );
+    canvas.drawLine(const Offset(13.0, 12.4), const Offset(17.6, 12.4), stroke);
+    canvas.drawLine(const Offset(13.0, 14.8), const Offset(16.0, 14.8), stroke);
   }
 
   void _chaoxingWork(Canvas canvas, Paint stroke) {

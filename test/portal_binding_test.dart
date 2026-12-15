@@ -9,6 +9,8 @@ import 'package:xingli/mini_apps/academic/academic_controller.dart';
 import 'package:xingli/mini_apps/academic/academic_models.dart';
 import 'package:xingli/mini_apps/academic_plan/academic_plan_controller.dart';
 import 'package:xingli/mini_apps/academic_plan/academic_plan_models.dart';
+import 'package:xingli/mini_apps/campus_card/campus_card_controller.dart';
+import 'package:xingli/mini_apps/campus_card/campus_card_models.dart';
 import 'package:xingli/mini_apps/credit_categories/credit_categories_controller.dart';
 import 'package:xingli/mini_apps/credit_categories/credit_categories_models.dart';
 import 'package:xingli/mini_apps/electricity/electricity_controller.dart';
@@ -444,6 +446,220 @@ void main() {
       );
     },
   );
+  group('一卡通控制器门户绑定生命周期', () {
+    CampusCard card(String account, String name) => CampusCard(
+      account: account,
+      cardName: name,
+      lost: false,
+      frozen: false,
+    );
+
+    CampusCardDetail detailFor(String account, {int balance = 1000}) =>
+        CampusCardDetail(
+          account: account,
+          cardName: account == '202512' ? '测试校园卡' : '测试副卡',
+          lost: false,
+          frozen: false,
+          balanceFen: balance,
+          subAccounts: const [],
+        );
+
+    CampusTurnoverRecord record(
+      String orderId,
+      int amount, {
+      String typeFrom = '2',
+    }) => CampusTurnoverRecord.fromJson({
+      'tranamt': amount,
+      'typeFrom': typeFrom,
+      'resume': '合成流水',
+      'orderId': orderId,
+      'effectdateStr': '2026-12-10 12:00:00',
+    });
+
+    test('未绑定不发请求，绑定后加载卡与流水，切卡/加载更多去重，解绑清空，凭据失效提示后可重试', () async {
+      var bound = false;
+      var fail = false;
+      var cardsCalls = 0;
+      final turnoverCalls = <(String, int)>[];
+      CampusCardController build() => CampusCardController.forTesting(
+        bindingCheck: () async => bound,
+        fetchCards: () async {
+          cardsCalls++;
+          if (fail) throw const PortalCredentialError('登录凭据已失效');
+          return [card('202512', '测试校园卡'), card('202513', '测试副卡')];
+        },
+        fetchDetail: (item) async => detailFor(
+          item.account,
+          balance: item.account == '202512' ? 1300 : 500,
+        ),
+        fetchTurnover: (account, current, size) async {
+          turnoverCalls.add((account, current));
+          if (current == 1) {
+            return CampusTurnoverPage(
+              records: [
+                record('a', 500),
+                record('b', 1000, typeFrom: '1'),
+              ],
+              current: 1,
+              pages: 2,
+              total: 3,
+            );
+          }
+          return CampusTurnoverPage(
+            records: [
+              record('b', 1000, typeFrom: '1'),
+              record('c', 200),
+            ],
+            current: 2,
+            pages: 2,
+            total: 3,
+          );
+        },
+        now: () => DateTime(2026, 12, 15),
+      );
+
+      final controller = build();
+      addTearDown(controller.dispose);
+      await controller.ensureStarted();
+      expect(cardsCalls, 0);
+      expect(controller.portalBound, isFalse);
+      expect(controller.loaded, isFalse);
+
+      bound = true;
+      await controller.onPortalBindingChanged(true);
+      expect(cardsCalls, 1);
+      expect(controller.loaded, isTrue);
+      expect(controller.cards, hasLength(2));
+      expect(controller.selectedAccount, '202512');
+      expect(controller.detail?.balanceFen, 1300);
+      expect(controller.records, hasLength(2));
+      expect(controller.hasMore, isTrue);
+      expect(controller.monthStats.spentFen, 500);
+      expect(controller.monthStats.incomeFen, 1000);
+      expect(controller.monthStats.expenseCount, 1);
+      expect(controller.monthStats.incomeCount, 1);
+
+      await controller.selectCard('202513');
+      expect(controller.selectedAccount, '202513');
+      expect(controller.detail?.account, '202513');
+      expect(controller.detail?.balanceFen, 500);
+      expect(controller.records, hasLength(2));
+
+      await controller.loadMore();
+      expect(turnoverCalls.last, ('202513', 2));
+      expect(controller.records.map((item) => item.orderId), ['a', 'b', 'c']);
+      expect(controller.hasMore, isFalse);
+      await controller.loadMore();
+      expect(turnoverCalls, hasLength(3));
+
+      await controller.onPortalBindingChanged(false);
+      expect(controller.portalBound, isFalse);
+      expect(controller.cards, isEmpty);
+      expect(controller.detail, isNull);
+      expect(controller.records, isEmpty);
+      expect(controller.loaded, isFalse);
+
+      fail = true;
+      final failing = build();
+      addTearDown(failing.dispose);
+      await failing.ensureStarted();
+      expect(failing.error, '登录凭据已失效');
+      expect(failing.loading, isFalse);
+      fail = false;
+      await failing.refresh();
+      expect(failing.error, isNull);
+      expect(failing.detail?.balanceFen, 1300);
+    });
+
+    test('刷新合流，切卡丢弃旧请求并等待结束后加载，解绑后忽略在途返回', () async {
+      var holdFirstRefresh = false;
+      final heldDetail = Completer<CampusCardDetail>();
+      final detailRequests = <String>[];
+      final controller = CampusCardController.forTesting(
+        bindingCheck: () async => true,
+        fetchCards: () async => [
+          card('202512', '测试校园卡'),
+          card('202513', '测试副卡'),
+        ],
+        fetchDetail: (item) {
+          detailRequests.add(item.account);
+          if (holdFirstRefresh && item.account == '202512') {
+            return heldDetail.future;
+          }
+          return Future.value(
+            detailFor(
+              item.account,
+              balance: item.account == '202512' ? 1300 : 500,
+            ),
+          );
+        },
+        fetchTurnover: (account, current, size) async => CampusTurnoverPage(
+          records: [record(account == '202512' ? 'a' : 'x', 100)],
+          current: 1,
+          pages: 1,
+          total: 1,
+        ),
+        now: () => DateTime(2026, 12, 15),
+      );
+      addTearDown(controller.dispose);
+      await controller.ensureStarted();
+      expect(controller.detail?.balanceFen, 1300);
+
+      holdFirstRefresh = true;
+      final refreshing = controller.refresh();
+      expect(controller.refresh(), same(refreshing));
+      await Future<void>.delayed(Duration.zero);
+      expect(detailRequests, ['202512', '202512']);
+
+      final selecting = controller.selectCard('202513');
+      await Future<void>.delayed(Duration.zero);
+      expect(controller.selectedAccount, '202513');
+      expect(controller.detail, isNull);
+      heldDetail.complete(detailFor('202512', balance: 9999));
+      await Future.wait([refreshing, selecting]);
+      expect(controller.selectedAccount, '202513');
+      expect(controller.detail?.account, '202513');
+      expect(controller.detail?.balanceFen, 500);
+      expect(controller.records.single.orderId, 'x');
+      expect(controller.loading, isFalse);
+
+      holdFirstRefresh = false;
+      final pending = Completer<CampusCardDetail>();
+      var holdSecond = true;
+      final racing = CampusCardController.forTesting(
+        bindingCheck: () async => true,
+        fetchCards: () async => [card('202512', '测试校园卡')],
+        fetchDetail: (item) {
+          if (holdSecond) return pending.future;
+          return Future.value(detailFor(item.account, balance: 1300));
+        },
+        fetchTurnover: (account, current, size) async => CampusTurnoverPage(
+          records: [record('a', 100)],
+          current: 1,
+          pages: 1,
+          total: 1,
+        ),
+        now: () => DateTime(2026, 12, 15),
+      );
+      addTearDown(racing.dispose);
+      holdSecond = false;
+      await racing.ensureStarted();
+      expect(racing.detail?.balanceFen, 1300);
+      holdSecond = true;
+      final inFlight = racing.refresh();
+      await Future<void>.delayed(Duration.zero);
+      await racing.onPortalBindingChanged(false);
+      pending.complete(detailFor('202512', balance: 9999));
+      await inFlight;
+      expect(racing.portalBound, isFalse);
+      expect(racing.cards, isEmpty);
+      expect(racing.detail, isNull);
+      expect(racing.records, isEmpty);
+      expect(racing.error, isNull);
+      expect(racing.loading, isFalse);
+    });
+  });
+
   _registerStudyCases<ScoreReport>(
     'score',
     (at) => ScoreReport(records: const [], fetchedAt: at),

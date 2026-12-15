@@ -16,6 +16,9 @@ import 'package:xingli/mini_apps/academic/academic_summary_card.dart';
 import 'package:xingli/mini_apps/academic_plan/academic_plan_controller.dart';
 import 'package:xingli/mini_apps/academic_plan/academic_plan_models.dart';
 import 'package:xingli/mini_apps/academic_plan/academic_plan_page.dart';
+import 'package:xingli/mini_apps/campus_card/campus_card_controller.dart';
+import 'package:xingli/mini_apps/campus_card/campus_card_models.dart';
+import 'package:xingli/mini_apps/campus_card/campus_card_page.dart';
 import 'package:xingli/mini_apps/credit_categories/credit_categories_controller.dart';
 import 'package:xingli/mini_apps/credit_categories/credit_categories_models.dart';
 import 'package:xingli/mini_apps/credit_categories/credit_categories_page.dart';
@@ -1121,6 +1124,153 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(AcademicPlanPage), findsOneWidget);
       expect(find.text('未绑定统一门户'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('一卡通页：未绑定引导，失败重试后展示余额与流水，可切卡、加载更多与刷新', (tester) async {
+      useTallSurface(tester);
+      final unbound = CampusCardController.forTesting(
+        bindingCheck: () async => false,
+        fetchCards: () async => throw StateError('未绑定不应发请求'),
+        fetchDetail: (_) async => throw StateError('未绑定不应发请求'),
+        fetchTurnover: (_, _, _) async => throw StateError('未绑定不应发请求'),
+      );
+      addTearDown(unbound.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: appLightTheme(),
+          home: CampusCardPage(controller: unbound),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('未绑定统一门户'), findsOneWidget);
+      expect(unbound.cards, isEmpty);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+
+      CampusCard card(String account, String name) => CampusCard(
+        account: account,
+        cardName: name,
+        lost: false,
+        frozen: false,
+      );
+      CampusTurnoverRecord record(
+        String orderId,
+        int amount,
+        String summary,
+        String time, {
+        String typeFrom = '2',
+      }) => CampusTurnoverRecord.fromJson({
+        'tranamt': amount,
+        'typeFrom': typeFrom,
+        'resume': summary,
+        'orderId': orderId,
+        'effectdateStr': time,
+      });
+      var failFirst = true;
+      var cardFetches = 0;
+      final detailAccounts = <String>[];
+      final controller = CampusCardController.forTesting(
+        bindingCheck: () async => true,
+        fetchCards: () async {
+          cardFetches++;
+          if (failFirst) {
+            failFirst = false;
+            throw const PortalCredentialError('登录凭据已失效');
+          }
+          return [card('202512', '测试校园卡'), card('202513', '测试副卡')];
+        },
+        fetchDetail: (item) async {
+          detailAccounts.add(item.account);
+          return CampusCardDetail(
+            account: item.account,
+            cardName: item.cardName,
+            lost: false,
+            frozen: false,
+            balanceFen: item.account == '202512' ? 1300 : 500,
+            subAccounts: const [
+              CampusSubAccount(name: '电子账户', type: '1', balanceFen: 500),
+            ],
+          );
+        },
+        fetchTurnover: (account, current, size) async {
+          if (account == '202513') {
+            return CampusTurnoverPage(
+              records: [record('ord-9', 50, '副卡消费', '2026-12-12 09:00:00')],
+              current: 1,
+              pages: 1,
+              total: 1,
+            );
+          }
+          if (current == 1) {
+            return CampusTurnoverPage(
+              records: [
+                record('ord-1', 500, '食堂消费', '2026-12-10 12:00:00'),
+                record(
+                  'ord-2',
+                  1000,
+                  '圈存充值',
+                  '2026-12-11 08:00:00',
+                  typeFrom: '1',
+                ),
+              ],
+              current: 1,
+              pages: 2,
+              total: 3,
+            );
+          }
+          return CampusTurnoverPage(
+            records: [record('ord-3', 300, '超市消费', '2026-12-09 18:00:00')],
+            current: 2,
+            pages: 2,
+            total: 3,
+          );
+        },
+        now: () => DateTime(2026, 12, 15),
+      );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: appLightTheme(),
+          home: CampusCardPage(controller: controller),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(cardFetches, 1);
+      expect(find.text('登录凭据已失效'), findsOneWidget);
+      expect(find.text('重试'), findsOneWidget);
+
+      await tester.tap(find.text('重试'));
+      await tester.pumpAndSettle();
+      expect(cardFetches, 2);
+      expect(find.text('测试校园卡'), findsOneWidget);
+      expect(find.textContaining('¥13.00'), findsOneWidget);
+      expect(find.textContaining('校园卡余额'), findsOneWidget);
+      expect(find.text('正常'), findsOneWidget);
+      expect(find.text('电子账户'), findsOneWidget);
+      expect(find.text('本月收支'), findsOneWidget);
+      expect(find.text('食堂消费'), findsOneWidget);
+      expect(find.text('圈存充值'), findsOneWidget);
+      expect(find.byKey(const Key('campus_card_load_more')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('campus_card_load_more')));
+      await tester.pumpAndSettle();
+      expect(find.text('超市消费'), findsOneWidget);
+      expect(find.byKey(const Key('campus_card_load_more')), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('campus_card_option_202513')));
+      await tester.pumpAndSettle();
+      expect(controller.selectedAccount, '202513');
+      expect(controller.detail?.account, '202513');
+      expect(find.text('副卡消费'), findsOneWidget);
+      expect(find.text('食堂消费'), findsNothing);
+      expect(detailAccounts, ['202512', '202513']);
+
+      await tester.tap(find.byTooltip('刷新一卡通'));
+      await tester.pumpAndSettle();
+      expect(cardFetches, 3);
+      expect(controller.selectedAccount, '202513');
+      expect(find.text('副卡消费'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });

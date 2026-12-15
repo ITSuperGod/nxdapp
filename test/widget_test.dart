@@ -8,6 +8,7 @@ import 'package:xingli/core/app_manifest.dart';
 import 'package:xingli/core/app_registry.dart';
 import 'package:xingli/core/theme.dart';
 import 'package:xingli/core/theme_mode.dart';
+import 'package:xingli/mini_apps/campus_card/campus_card_page.dart';
 import 'package:xingli/mini_apps/registry.dart';
 import 'package:xingli/router.dart';
 import 'package:xingli/shell/home/app_grid_item.dart';
@@ -37,7 +38,7 @@ void main() {
     }
   });
 
-  testWidgets('首页日程、工具箱宫格与卡片、我的页核心入口展示', (WidgetTester tester) async {
+  testWidgets('首页日程、工具箱宫格与课表卡片、我的页核心入口展示', (WidgetTester tester) async {
     await _pumpPhone(tester);
 
     expect(find.text('首页'), findsOneWidget);
@@ -52,7 +53,9 @@ void main() {
     expect(find.text('空教室'), findsOneWidget);
     expect(find.text('场馆预约'), findsOneWidget);
     expect(find.text('学习通作业'), findsOneWidget);
-    expect(find.byType(AppGridItem), findsNWidgets(10));
+    expect(find.text('一卡通'), findsOneWidget);
+    expect(find.byType(AppGridItem), findsNWidgets(11));
+    expect(find.byKey(const Key('home_card_title')), findsOneWidget);
     expect(find.byType(StudyPage), findsNothing);
 
     await tester.tap(find.text('学习'));
@@ -75,7 +78,7 @@ void main() {
     await tester.tap(find.text('工具箱'));
     await tester.pumpAndSettle();
 
-    final entry = find.text('空教室');
+    final entry = find.byKey(const Key('toolbox_item_free-classroom'));
     await tester.ensureVisible(entry);
     await tester.pumpAndSettle();
     await tester.tap(entry);
@@ -83,6 +86,28 @@ void main() {
 
     expect(find.text('空教室'), findsWidgets);
     expect(find.byType(BottomNavigationBar), findsNothing);
+  });
+
+  testWidgets('点击一卡通进入全屏小程序页并可返回（无底部页签）', (WidgetTester tester) async {
+    await _pumpPhone(tester);
+    await tester.tap(find.text('工具箱'));
+    await tester.pumpAndSettle();
+
+    final entry = find.byKey(const Key('toolbox_item_campus-card'));
+    await tester.ensureVisible(entry);
+    await tester.pumpAndSettle();
+    await tester.tap(entry);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(CampusCardPage), findsOneWidget);
+    expect(find.text('一卡通'), findsWidgets);
+    expect(find.byType(BottomNavigationBar), findsNothing);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(CampusCardPage), findsNothing);
+    expect(find.byType(ToolboxPage), findsOneWidget);
+    expect(find.byKey(const Key('toolbox_item_campus-card')), findsOneWidget);
   });
 
   testWidgets('点击体测成绩先弹提示，取消后留在工具箱', (WidgetTester tester) async {
@@ -151,9 +176,10 @@ void main() {
     await tester.pumpWidget(const XingliApp());
     await tester.tap(find.text('工具箱'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('图书馆'));
+    final entry = find.byKey(const Key('toolbox_item_library'));
+    await tester.ensureVisible(entry);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('图书馆'));
+    await tester.tap(entry);
     await tester.pumpAndSettle();
 
     final context = tester.element(find.text('馆藏查询'));
@@ -214,7 +240,7 @@ void main() {
     expect(find.text('首页'), findsOneWidget);
     await tester.tap(find.text('工具箱'));
     await tester.pumpAndSettle();
-    expect(find.text('课表'), findsOneWidget);
+    expect(find.byKey(const Key('toolbox_item_timetable')), findsOneWidget);
 
     await tester.tap(find.text('学习'));
     await tester.pumpAndSettle();
