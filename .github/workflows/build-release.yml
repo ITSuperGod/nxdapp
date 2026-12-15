@@ -416,7 +416,7 @@ jobs:
           APP_CHANNEL: release
         run: |
           set -euo pipefail
-          flutter build ipa --release --no-codesign \
+          flutter -v build ipa --release --no-codesign \
             --dart-define=APP_CHANNEL="$APP_CHANNEL"
           ARCHIVE="build/ios/archive/Runner.xcarchive"
           test -d "$ARCHIVE"
@@ -432,15 +432,20 @@ jobs:
               exit 1
             }
           done
-          plutil -p "$APP/Info.plist" | grep -E 'CFBundleAlternateIcons|AppIconAlt|AppIconMascot' || true
-          for symbol in nuist_vpn_call_async nuist_vpn_set_event_callback nuist_vpn_alloc nuist_vpn_free nuist_vpn_call; do
-            if LC_ALL=C grep -aqF "$symbol" "$APP/Runner"; then
+          stat -f "Runner binary size: %z bytes" "$APP/Runner"
+          plutil -p "$APP/Info.plist" | grep -E 'CFBundleAlternateIcons|AppIconAlt|AppIconMascot' | head -20 || true
+          for symbol in nuist_vpn_call_async nuist_vpn_set_event_callback nuist_vpn_alloc nuist_vpn_free nuist_vpn_call nuist_vpn_result_free; do
+            if nm -gU "$APP/Runner" | LC_ALL=C grep -q " _$symbol\$"; then
               echo "found Rust symbol $symbol"
             else
               echo "::error::iOS Runner 缺少 Rust 原生符号 $symbol"
               exit 1
             fi
           done
+          LC_ALL=C grep -aqF "缺少操作名称" "$APP/Runner" || {
+            echo "::error::iOS Runner 缺少 Rust 引擎代码"
+            exit 1
+          }
           plutil -p "$APP/Info.plist" | grep -qF "CFBundleAlternateIcons" || {
             echo "::error::iOS 备用图标未写入 Info.plist"
             exit 1
