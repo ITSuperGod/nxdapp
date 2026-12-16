@@ -54,7 +54,8 @@ void main() {
     expect(find.text('场馆预约'), findsOneWidget);
     expect(find.text('学习通作业'), findsOneWidget);
     expect(find.text('一卡通'), findsOneWidget);
-    expect(find.byType(AppGridItem), findsNWidgets(11));
+    expect(find.text('吃什么'), findsOneWidget);
+    expect(find.byType(AppGridItem), findsNWidgets(12));
     expect(find.byKey(const Key('home_card_title')), findsOneWidget);
     expect(find.byType(StudyPage), findsNothing);
 

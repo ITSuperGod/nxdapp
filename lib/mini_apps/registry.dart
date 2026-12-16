@@ -3,6 +3,7 @@ import 'academic/academic_manifest.dart';
 import 'academic_plan/academic_plan_manifest.dart';
 import 'bulletin/bulletin_manifest.dart';
 import 'campus_card/campus_card_manifest.dart';
+import 'canteen/canteen_manifest.dart';
 import 'chaoxing_work/chaoxing_work_manifest.dart';
 import 'credit_categories/credit_categories_manifest.dart';
 import 'electricity/electricity_manifest.dart';
@@ -42,6 +43,7 @@ final appRegistry = AppRegistry([
   chaoxingWorkManifest,
   physicalTestManifest,
   campusCardManifest,
+  whatToEatManifest,
   // H5 小程序示例：给 url 即可，由通用 WebView 页承载。
   // AppManifest(id: 'demo-web', label: '网页示例', color: Color(0xFF8B5CF6),
   //     glyph: '网', url: 'https://example.com'),

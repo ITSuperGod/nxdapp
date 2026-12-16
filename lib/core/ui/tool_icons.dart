@@ -11,6 +11,9 @@ enum AppToolGlyph {
   /// 一卡通：校园卡。
   campusCard,
 
+  /// 吃什么：热气腾腾的饭碗与筷子。
+  canteen,
+
   /// 学习通作业：带勾的作业清单。
   chaoxingWork,
 
@@ -89,6 +92,8 @@ class _ToolGlyphPainter extends CustomPainter {
         _bulletin(canvas, stroke);
       case AppToolGlyph.campusCard:
         _campusCard(canvas, stroke, fill);
+      case AppToolGlyph.canteen:
+        _canteen(canvas, stroke);
       case AppToolGlyph.chaoxingWork:
         _chaoxingWork(canvas, stroke);
       case AppToolGlyph.electricity:
@@ -151,6 +156,28 @@ class _ToolGlyphPainter extends CustomPainter {
     );
     canvas.drawLine(const Offset(13.0, 12.4), const Offset(17.6, 12.4), stroke);
     canvas.drawLine(const Offset(13.0, 14.8), const Offset(16.0, 14.8), stroke);
+  }
+
+  void _canteen(Canvas canvas, Paint stroke) {
+    // 饭碗：碗沿与圆弧碗身，右侧斜插一双筷子，上方两缕热气。
+    final bowl = Path()
+      ..moveTo(4.2, 12.4)
+      ..lineTo(19.8, 12.4)
+      ..cubicTo(19.2, 16.6, 16.2, 19.4, 12.0, 19.4)
+      ..cubicTo(7.8, 19.4, 4.8, 16.6, 4.2, 12.4)
+      ..close();
+    canvas.drawPath(bowl, stroke);
+    canvas.drawLine(const Offset(8.4, 21.0), const Offset(15.6, 21.0), stroke);
+    canvas.drawLine(const Offset(13.6, 3.2), const Offset(17.2, 11.2), stroke);
+    canvas.drawLine(const Offset(16.8, 3.0), const Offset(19.2, 11.2), stroke);
+    final steamLeft = Path()
+      ..moveTo(8.4, 9.8)
+      ..cubicTo(7.0, 8.4, 9.4, 7.4, 8.2, 5.6);
+    canvas.drawPath(steamLeft, stroke);
+    final steamRight = Path()
+      ..moveTo(11.8, 9.8)
+      ..cubicTo(10.4, 8.4, 12.8, 7.4, 11.6, 5.6);
+    canvas.drawPath(steamRight, stroke);
   }
 
   void _chaoxingWork(Canvas canvas, Paint stroke) {

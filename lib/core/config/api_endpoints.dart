@@ -30,6 +30,16 @@ const String kMusicEndpoint = 'https://rili.itbaike.cn/music.php';
 /// （含课程名、考试与待办）发给服务端合成语音，服务端再转发给微软语音服务。
 const String kTtsEndpoint = 'https://rili.itbaike.cn/tts.php';
 
+/// 「吃什么」食堂服务的基址（第三方，非学校系统）。
+///
+/// 原生小程序「吃什么」的公开 API 与上传图片都在这个基址下：接口为
+/// [kCanteenApiEndpoint]，图片地址为基址拼接服务端返回的相对路径。只发送
+/// 用户主动提交的食堂信息、评分与评论，不携带门户凭据、Cookie 或学号。
+const String kCanteenEndpoint = 'https://rili.itbaike.cn/canteen/';
+
+/// 「吃什么」食堂公开 API 地址（第三方，非学校系统）。
+const String kCanteenApiEndpoint = '${kCanteenEndpoint}api.php';
+
 /// GitHub 公开 Release 列表查询（第三方，非学校系统）。
 ///
 /// 应用内更新读取这个公开仓库的 Release 列表，挑选比当前版本新的最高可用
