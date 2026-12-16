@@ -104,17 +104,45 @@ class AppUpdateController extends ValueNotifier<AppUpdateState> {
 
   bool get installSupported => _installer.supported;
 
+  /// 当前发现的版本是否应自动弹出更新面板。
+  ///
+  /// 用户点过「以后再说」的同一版本不再自动打扰；出现更高版本时仍会提醒。
+  /// 手动检查不受此限制。
+  bool get shouldAutoPromptUpdate {
+    if (!value.hasUpdate) return false;
+    final release = value.release;
+    if (release == null) return false;
+    final dismissed = _store.dismissedVersion;
+    if (dismissed == null || dismissed.isEmpty) return true;
+    return isNewerVersion(release.version, dismissed);
+  }
+
   /// iOS 上发布资产是未签名 IPA，需要交回系统分享面板由「全能签」等工具安装。
   static bool get _isIOS => defaultTargetPlatform == TargetPlatform.iOS;
 
-  /// 启动时调用：距上次成功检查不足一天就跳过。
-  Future<void> maybeAutoCheck() async {
+  Future<void>? _autoChecking;
+
+  /// 启动与回到前台时调用：距上次成功检查不足一天就跳过；并发调用合流。
+  Future<void> maybeAutoCheck() {
+    final current = _autoChecking;
+    if (current != null) return current;
+    final task = _maybeAutoCheck();
+    _autoChecking = task;
+    return task.whenComplete(() {
+      if (identical(_autoChecking, task)) _autoChecking = null;
+    });
+  }
+
+  Future<void> _maybeAutoCheck() async {
     if (_busy) return;
     await _store.load();
     final last = _store.lastCheckedAt;
     if (last != null && _now().difference(last) < autoCheckInterval) return;
     await checkForUpdates();
   }
+
+  /// 记录当前版本已点过「以后再说」；同一版本不再自动弹更新面板。
+  Future<void> dismissRelease(String version) => _store.dismissVersion(version);
 
   /// 查询最新版本；失败时把原因写进 [value] 的 `error`。
   Future<void> checkForUpdates() async {

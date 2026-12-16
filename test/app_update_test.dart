@@ -1,10 +1,16 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:xingli/core/theme.dart';
 import 'package:xingli/core/update/update_api.dart';
 import 'package:xingli/core/update/update_controller.dart';
 import 'package:xingli/core/update/update_models.dart';
 import 'package:xingli/core/update/update_source.dart';
 import 'package:xingli/core/update/update_store.dart';
+import 'package:xingli/shell/profile/about/update_dialog.dart';
 
 const _apkUrl =
     'https://github.com/ITSuperGod/nxdapp/releases/download/v0.3.8/'
@@ -400,6 +406,114 @@ void main() {
       store.lastCheckedAt = now.subtract(const Duration(hours: 25));
       await controller.maybeAutoCheck();
       expect(api.fetchCount, 1);
+    });
+
+    test('忽略同版本后不再自动提示，出现更高版本时重新提示', () async {
+      final api = _FakeApi()
+        ..selection = selectAppUpdate([
+          _releaseJson(tag: 'v0.3.8'),
+        ], currentVersion: '0.3.7');
+      final store = AppUpdateStore(file: () async => null);
+      final controller = _controller(api, store: store);
+      addTearDown(controller.dispose);
+
+      await controller.maybeAutoCheck();
+      expect(controller.value.phase, AppUpdatePhase.available);
+      expect(controller.shouldAutoPromptUpdate, isTrue);
+
+      await controller.dismissRelease('0.3.8');
+      expect(store.dismissedVersion, '0.3.8');
+      expect(controller.shouldAutoPromptUpdate, isFalse);
+
+      api.selection = selectAppUpdate([
+        _releaseJson(tag: 'v0.3.9'),
+      ], currentVersion: '0.3.7');
+      await controller.checkForUpdates();
+      expect(controller.value.release?.version, '0.3.9');
+      expect(controller.shouldAutoPromptUpdate, isTrue);
+    });
+
+    test('忽略版本与检查时间一起落盘并在下次启动恢复', () async {
+      final dir = await Directory.systemTemp.createTemp('update_store_test_');
+      addTearDown(() async {
+        try {
+          if (await dir.exists()) await dir.delete(recursive: true);
+        } on FileSystemException {
+          // 临时目录清理失败不影响测试结果。
+        }
+      });
+      final file = File('${dir.path}${Platform.pathSeparator}update.json');
+      final checkedAt = DateTime.utc(2026, 12, 16, 8, 30);
+      final first = AppUpdateStore(file: () async => file);
+      await first.load();
+      await first.recordCheck(checkedAt);
+      await first.dismissVersion('v0.3.8');
+
+      final second = AppUpdateStore(file: () async => file);
+      await second.load();
+      expect(second.dismissedVersion, '0.3.8');
+      expect(second.lastCheckedAt?.toUtc(), checkedAt);
+    });
+
+    test('忽略记录文件损坏时安全降级', () async {
+      final dir = await Directory.systemTemp.createTemp('update_store_bad_');
+      addTearDown(() async {
+        try {
+          if (await dir.exists()) await dir.delete(recursive: true);
+        } on FileSystemException {
+          // 临时目录清理失败不影响测试结果。
+        }
+      });
+      final file = File('${dir.path}${Platform.pathSeparator}update.json');
+      await file.writeAsString('{bad');
+      final store = AppUpdateStore(file: () async => file);
+      await store.load();
+      expect(store.lastCheckedAt, isNull);
+      expect(store.dismissedVersion, isNull);
+
+      await store.dismissVersion('0.3.9');
+      final restored = AppUpdateStore(file: () async => file);
+      await restored.load();
+      expect(restored.dismissedVersion, '0.3.9');
+    });
+  });
+
+  group('更新面板', () {
+    testWidgets('点「以后再说」关闭后记录该版本，不再自动重复提醒', (tester) async {
+      final api = _FakeApi()
+        ..selection = selectAppUpdate([
+          _releaseJson(tag: 'v0.3.8'),
+        ], currentVersion: '0.3.7');
+      final store = AppUpdateStore(file: () async => null);
+      final controller = _controller(api, store: store);
+      addTearDown(controller.dispose);
+      await controller.checkForUpdates();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: appLightTheme(),
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: Center(
+                child: TextButton(
+                  onPressed: () =>
+                      unawaited(showAppUpdateDialog(context, controller)),
+                  child: const Text('打开更新'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('打开更新'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('update_dialog')), findsOneWidget);
+
+      await tester.tap(find.text('以后再说'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('update_dialog')), findsNothing);
+      expect(store.dismissedVersion, '0.3.8');
+      expect(controller.shouldAutoPromptUpdate, isFalse);
     });
   });
 }

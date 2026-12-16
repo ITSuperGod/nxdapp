@@ -22,11 +22,15 @@ String describeUpdateState(AppUpdateState state) => switch (state.phase) {
 };
 
 /// 发现新版本后的更新面板：更新说明、下载进度与安装入口。
+///
+/// 面板关闭后记录当前版本已「以后再说」：同一版本不再自动弹出，但手动检查
+/// 仍可打开；出现更高版本时自动提醒不受影响。
 Future<void> showAppUpdateDialog(
   BuildContext context,
   AppUpdateController controller,
-) {
-  return showMiuixDialog<void>(
+) async {
+  final version = controller.value.release?.version;
+  await showMiuixDialog<void>(
     context,
     title: '发现新版本',
     // 更新说明可能较长，放宽内容宽度。
@@ -34,6 +38,9 @@ Future<void> showAppUpdateDialog(
     builder: (context, dialog) =>
         _AppUpdateDialogContent(controller: controller, onClose: dialog.close),
   );
+  if (version != null && version.isNotEmpty) {
+    await controller.dismissRelease(version);
+  }
 }
 
 class _AppUpdateDialogContent extends StatefulWidget {

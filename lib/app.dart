@@ -38,6 +38,7 @@ import 'mini_apps/timetable/timetable_notify_bridge.dart';
 import 'mini_apps/timetable/timetable_week_classes.dart';
 import 'router.dart';
 import 'shell/privacy/privacy_policy_page.dart';
+import 'shell/profile/about/update_dialog.dart';
 
 /// 「星历」根组件：主题、路由、隐私同意、门户验证码弹窗与生命周期协调。
 class XingliApp extends StatefulWidget {
@@ -90,6 +91,8 @@ class _XingliAppState extends State<XingliApp> with WidgetsBindingObserver {
 
   /// 上一次「已更新」提示的时间：下拉会并发刷新多个模块，同批成功只弹一次。
   DateTime? _lastUpdatedAt;
+  bool _updatePromptVisible = false;
+  bool _updatePromptQueued = false;
   StreamSubscription<List<ConnectivityResult>>? _networkSubscription;
   String? _network;
   Timer? _networkDebounce;
@@ -170,6 +173,7 @@ class _XingliAppState extends State<XingliApp> with WidgetsBindingObserver {
       _openRoute(r);
     });
     WidgetsBinding.instance.addObserver(this);
+    PrivacyConsent.dialogPending.addListener(_onPrivacyDialogPendingChanged);
     SilentRefresh.updated.addListener(_onRefreshUpdated);
     if (_autoUpdateEnabled) unawaited(_autoCheckForUpdates());
     if (widget.networkChanges != null ||
@@ -264,31 +268,54 @@ class _XingliAppState extends State<XingliApp> with WidgetsBindingObserver {
       (Platform.isAndroid || Platform.isIOS) &&
       !Platform.environment.containsKey('FLUTTER_TEST');
 
-  /// 启动时静默检查一次（每天最多一次）；有新版本只给一条可点开的提示。
+  /// 启动与回到前台时静默检查（24 小时最多一次），有新版本直接弹出更新面板。
   Future<void> _autoCheckForUpdates() async {
+    if (_updatePromptVisible) return;
     await WidgetsBinding.instance.endOfFrame;
+    if (!mounted) return;
+    await AppUpdateController.instance.maybeAutoCheck();
+    if (!mounted) return;
+    await _presentUpdatePrompt();
+  }
+
+  /// 隐私同意弹窗关闭后，补弹此前因弹窗互斥而延后的更新面板。
+  void _onPrivacyDialogPendingChanged() {
+    if (!_updatePromptQueued || PrivacyConsent.dialogPending.value) return;
+    unawaited(_presentUpdatePrompt());
+  }
+
+  /// 在根导航上直接弹出更新面板；与隐私同意弹窗互斥，同一版本不重复自动弹。
+  Future<void> _presentUpdatePrompt() async {
+    if (!mounted || _updatePromptVisible) return;
     final controller = AppUpdateController.instance;
-    await controller.maybeAutoCheck();
-    if (!mounted || controller.value.phase != AppUpdatePhase.available) return;
-    final version = controller.value.release?.version;
-    final messenger = _messengerKey.currentState;
-    if (version == null || messenger == null) return;
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        AppSnackBar(
-          content: Text('发现新版本 v$version'),
-          duration: const Duration(seconds: 6),
-          action: SnackBarAction(
-            label: '查看',
-            onPressed: () async {
-              final context = await _rootNavigatorContext();
-              if (context == null || !context.mounted) return;
-              AppNavigation.push(context, '/about');
-            },
-          ),
-        ),
+    if (!controller.shouldAutoPromptUpdate) return;
+    if (PrivacyConsent.dialogPending.value) {
+      _updatePromptQueued = true;
+      return;
+    }
+    _updatePromptQueued = false;
+    _updatePromptVisible = true;
+    try {
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
+      await _navigation.gestureFinished;
+      if (!mounted) return;
+      final context = await _rootNavigatorContext();
+      if (context == null || !context.mounted) return;
+      if (PrivacyConsent.dialogPending.value) {
+        _updatePromptQueued = true;
+        return;
+      }
+      await showAppUpdateDialog(context, controller);
+    } catch (error, stackTrace) {
+      _log.warning(
+        'update.dialog_failed',
+        error: error,
+        stackTrace: stackTrace,
       );
+    } finally {
+      _updatePromptVisible = false;
+    }
   }
 
   /// 后台自动重登需要验证码时，等根导航可用后弹出一次输入框。
@@ -443,12 +470,14 @@ class _XingliAppState extends State<XingliApp> with WidgetsBindingObserver {
     }
     if (state == AppLifecycleState.resumed) {
       unawaited(AppLog.collectNativeDiagnostics());
+      if (_autoUpdateEnabled) unawaited(_autoCheckForUpdates());
     }
   }
 
   @override
   void dispose() {
     SilentRefresh.updated.removeListener(_onRefreshUpdated);
+    PrivacyConsent.dialogPending.removeListener(_onPrivacyDialogPendingChanged);
     WidgetsBinding.instance.removeObserver(this);
     _networkSubscription?.cancel();
     _networkDebounce?.cancel();
