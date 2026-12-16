@@ -56,7 +56,8 @@ class CanteenSnapshot {
   };
 }
 
-/// 食堂本地存储：应用文档目录下的 `canteen/cache.json` 与 `ratings.json`。
+/// 食堂本地存储：应用文档目录下的 `canteen/cache.json`、`ratings.json` 与
+/// `flip_quota.json`。
 ///
 /// 所有读写都包在 `try/catch` 中，失败时退化成「没有存储」，不影响页面使用。
 class CanteenStore {
@@ -66,6 +67,7 @@ class CanteenStore {
 
   static const _cacheFile = 'cache.json';
   static const _ratingsFile = 'ratings.json';
+  static const _flipQuotaFile = 'flip_quota.json';
 
   static Future<File?> _resolve(String name) async {
     try {
@@ -166,6 +168,44 @@ class CanteenStore {
           AppLog.reportOutcome('degraded', reason: 'ratings_write_failed');
           _log.warning(
             'ratings.write_failed',
+            error: error,
+            stackTrace: stackTrace,
+            errorKind: AppLog.errorKindFor(error),
+          );
+        }
+      });
+
+  /// 读取翻牌每日额度；不存在、损坏或存储不可用时返回 `null`。
+  static Future<CanteenFlipQuota?> readFlipQuota() => _log.inSpan(() async {
+    try {
+      final file = await _resolve(_flipQuotaFile);
+      if (file == null || !await file.exists()) return null;
+      return canteenParseFlipQuota(jsonDecode(await file.readAsString()));
+    } catch (error, stackTrace) {
+      _log.warning(
+        'flip_quota.read_failed',
+        error: error,
+        stackTrace: stackTrace,
+        errorKind: AppLog.errorKindFor(error),
+      );
+      return null;
+    }
+  });
+
+  /// 保存翻牌每日额度，下次启动时恢复当天已翻次数。
+  static Future<void> saveFlipQuota(CanteenFlipQuota quota) =>
+      _log.inSpan(() async {
+        try {
+          final file = await _resolve(_flipQuotaFile);
+          if (file == null) {
+            AppLog.reportOutcome('degraded', reason: 'storage_unavailable');
+            return;
+          }
+          await file.writeAsString(jsonEncode(quota.toJson()), flush: true);
+        } catch (error, stackTrace) {
+          AppLog.reportOutcome('degraded', reason: 'flip_quota_write_failed');
+          _log.warning(
+            'flip_quota.write_failed',
             error: error,
             stackTrace: stackTrace,
             errorKind: AppLog.errorKindFor(error),

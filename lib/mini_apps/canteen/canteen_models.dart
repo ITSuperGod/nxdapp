@@ -202,7 +202,7 @@ class CanteenItem {
   /// 一级地点分类，例如「西苑」。
   final String area;
 
-  /// 二级地点，例如「西老（共三层）」；区域无细分时为空字符串。
+  /// 二级地点，例如「西老2层」；区域无细分时为空字符串。
   final String spot;
 
   /// 介绍文字。
@@ -710,6 +710,44 @@ Map<int, int> canteenParseSavedRatings(Object? decoded) {
     }
   }
   return result;
+}
+
+/// 每天最多翻牌次数。
+const int kCanteenDailyFlipLimit = 4;
+
+/// 把时间格式化为翻牌额度使用的本地日期键，例如 `2026-12-16`。
+String canteenFlipDayKey(DateTime time) {
+  final local = time.toLocal();
+  String two(int value) => value.toString().padLeft(2, '0');
+  return '${local.year}-${two(local.month)}-${two(local.day)}';
+}
+
+/// 翻牌每日额度：记录某一天已翻次数，跨天由控制器按当前日期重置。
+class CanteenFlipQuota {
+  /// 创建额度记录。
+  const CanteenFlipQuota({required this.day, required this.count});
+
+  /// 本地日期键，格式为 `YYYY-MM-DD`。
+  final String day;
+
+  /// 当天已翻次数。
+  final int count;
+
+  /// 序列化为缓存 JSON。
+  Map<String, dynamic> toJson() => {'version': 1, 'day': day, 'count': count};
+}
+
+/// 解析翻牌额度缓存；日期格式不正确或次数非法时返回 `null`。
+CanteenFlipQuota? canteenParseFlipQuota(Object? decoded) {
+  final map = canteenJsonMap(decoded);
+  if (map == null) return null;
+  final day = canteenJsonText(map['day']);
+  if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(day)) return null;
+  final rawCount = map['count'];
+  if (rawCount is! num || !rawCount.isFinite) return null;
+  final count = rawCount.toInt();
+  if (count < 0) return null;
+  return CanteenFlipQuota(day: day, count: count);
 }
 
 /// 随机翻牌：尽量避开上一次翻到的食堂，直到候选只剩一家。

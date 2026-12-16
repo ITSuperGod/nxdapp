@@ -834,15 +834,15 @@ class _CommentComposer extends StatelessWidget {
                     onPressed: busy ? null : onSend,
                     style: IconButton.styleFrom(
                       backgroundColor: accent,
-                      foregroundColor: Colors.white,
+                      foregroundColor: canteenOnAccentOf(context),
                     ),
                     icon: busy
-                        ? const SizedBox(
+                        ? SizedBox(
                             width: 18,
                             height: 18,
                             child: CircularProgressIndicator(
                               strokeWidth: 2.2,
-                              color: Colors.white,
+                              color: canteenOnAccentOf(context),
                             ),
                           )
                         : const Icon(Icons.send_rounded, size: 20),

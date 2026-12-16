@@ -3,17 +3,19 @@ import 'package:flutter/material.dart';
 import '../../core/colors.dart';
 import 'canteen_api.dart';
 
-/// 食堂小程序的品牌色，与工具箱宫格图标底色保持一致。
-const Color kCanteenBrand = Color(0xFFE85D2A);
+/// 食堂小程序的工具入口色，直接沿用 App 主色，和全局页面保持一致。
+const Color kCanteenBrand = Color(0xFF0082EF);
 
-/// 取当前主题下适合文字与图标的品牌强调色。
-Color canteenAccentOf(AppPalette palette) => palette.isDark
-    ? Color.lerp(kCanteenBrand, Colors.white, 0.32)!
-    : const Color(0xFFC2410C);
+/// 取当前主题下适合文字与图标的强调色；食堂不再单独使用橙色主题。
+Color canteenAccentOf(AppPalette palette) => palette.accent;
 
-/// 品牌浅色底，默认 12% 不透明度。
+/// 强调色浅底，默认 12% 不透明度。
 Color canteenTintOf(AppPalette palette, {double alpha = 0.12}) =>
-    canteenAccentOf(palette).withValues(alpha: alpha);
+    palette.accent.withValues(alpha: alpha);
+
+/// 强调色实心按钮与悬浮按钮上的前景色，深色模式下跟随主题保证对比度。
+Color canteenOnAccentOf(BuildContext context) =>
+    Theme.of(context).colorScheme.onPrimary;
 
 /// 统一的圆角卡片容器。
 class CanteenCard extends StatelessWidget {
@@ -181,7 +183,7 @@ class CanteenLocationPill extends StatelessWidget {
   /// 创建地点标签。
   const CanteenLocationPill(this.label, {super.key});
 
-  /// 地点文字，例如「西苑 · 西老（共三层）」。
+  /// 地点文字，例如「西苑 · 西老2层」。
   final String label;
 
   @override

@@ -28,8 +28,11 @@ CanteenMeta _meta() => CanteenMeta.fromJson({
       'area': '西苑',
       'count': 2,
       'spots': [
-        {'name': '西老（共三层）', 'count': 1},
-        {'name': '西新（共2层）', 'count': 1},
+        {'name': '西老1层', 'count': 0},
+        {'name': '西老2层', 'count': 1},
+        {'name': '西老3层', 'count': 0},
+        {'name': '西新1层', 'count': 1},
+        {'name': '西新2层', 'count': 0},
       ],
     },
     {'area': '中苑', 'count': 0, 'spots': <Object?>[]},
@@ -47,7 +50,7 @@ CanteenItem _item(
   int id, {
   String? name,
   String area = '西苑',
-  String spot = '西老（共三层）',
+  String spot = '西老2层',
   String description = '招牌菜分量很足，价格实惠。',
   List<String> photos = const [],
   String? qr,
@@ -266,8 +269,11 @@ void main() {
       expect(meta.total, 3);
       expect(meta.locations.map((entry) => entry.area), ['西苑', '中苑', '气象谷']);
       expect(meta.locations.first.spots.map((entry) => entry.name), [
-        '西老（共三层）',
-        '西新（共2层）',
+        '西老1层',
+        '西老2层',
+        '西老3层',
+        '西新1层',
+        '西新2层',
       ]);
       expect(meta.locations.first.hasSpots, isTrue);
       expect(meta.locations.last.hasSpots, isFalse);
@@ -285,7 +291,7 @@ void main() {
         restored.locations.map((entry) => entry.area),
         meta.locations.map((entry) => entry.area),
       );
-      expect(restored.locations.first.spots.last.name, '西新（共2层）');
+      expect(restored.locations.first.spots.last.name, '西新2层');
 
       final fallback = CanteenMeta.fromJson({
         'total': '2',
@@ -314,7 +320,7 @@ void main() {
         'id': '12',
         'name': ' 西老麻辣香锅 ',
         'area': '西苑',
-        'spot': '西老（共三层）',
+        'spot': '西老2层',
         'description': '好吃',
         'photos': ['uploads/2026/12/a.jpg', '', 12, 'uploads/2026/12/b.jpg'],
         'qr': 'uploads/2026/12/qr.png',
@@ -344,7 +350,7 @@ void main() {
       });
       expect(item.id, 12);
       expect(item.name, '西老麻辣香锅');
-      expect(item.locationLabel, '西苑 · 西老（共三层）');
+      expect(item.locationLabel, '西苑 · 西老2层');
       expect(item.coverPhoto, 'uploads/2026/12/a.jpg');
       expect(item.photos, hasLength(3));
       expect(item.qr, 'uploads/2026/12/qr.png');
@@ -460,6 +466,25 @@ void main() {
       );
     });
 
+    test('翻牌每日额度序列化与解析容错', () {
+      expect(canteenFlipDayKey(DateTime(2026, 12, 16, 23, 59)), '2026-12-16');
+      final quota = canteenParseFlipQuota({
+        'version': 1,
+        'day': '2026-12-16',
+        'count': 3,
+      });
+      expect(quota?.day, '2026-12-16');
+      expect(quota?.count, 3);
+      final encoded = CanteenFlipQuota(
+        day: quota!.day,
+        count: quota.count,
+      ).toJson();
+      expect(canteenParseFlipQuota(encoded)?.count, 3);
+      expect(canteenParseFlipQuota({'day': '2026-12-16', 'count': -1}), isNull);
+      expect(canteenParseFlipQuota({'day': 'bad', 'count': 1}), isNull);
+      expect(canteenParseFlipQuota([]), isNull);
+    });
+
     test('离线快照序列化可还原并容错', () {
       final snapshot = CanteenSnapshot(
         meta: _meta(),
@@ -493,13 +518,21 @@ void main() {
       final west = meta.search('西');
       expect(west.map((hit) => '${hit.area}|${hit.spot}'), [
         '西苑|',
-        '西苑|西老（共三层）',
-        '西苑|西新（共2层）',
+        '西苑|西老1层',
+        '西苑|西老2层',
+        '西苑|西老3层',
+        '西苑|西新1层',
+        '西苑|西新2层',
       ]);
       expect(west.first.isArea, isTrue);
-      expect(west[1].isArea, isFalse);
-      expect(west[1].label, '西老（共三层）');
-      expect(west[1].count, 1);
+      expect(west[2].isArea, isFalse);
+      expect(west[2].label, '西老2层');
+      expect(west[2].count, 1);
+      expect(meta.search('西老').map((hit) => hit.spot), [
+        '西老1层',
+        '西老2层',
+        '西老3层',
+      ], reason: '每一层都作为独立地点参与搜索');
 
       final area = meta.search('气象');
       expect(area, hasLength(1));
@@ -515,7 +548,7 @@ void main() {
       String? validate({
         String name = '测试食堂',
         String area = '西苑',
-        String spot = '西老（共三层）',
+        String spot = '西老2层',
         String description = '很好吃',
         int photoCount = 1,
       }) => canteenValidateSubmission(
@@ -533,7 +566,7 @@ void main() {
       expect(validate(area: ''), '请选择所在区域');
       expect(validate(area: '不存在'), '地点信息已更新，请重新选择');
       expect(validate(spot: ''), '请选择具体地点');
-      expect(validate(spot: '西新（共2层）'), isNull);
+      expect(validate(spot: '西新1层'), isNull);
       expect(validate(area: '气象谷', spot: ''), isNull);
       expect(validate(area: '气象谷', spot: '多余'), '该区域无需选择细分地点');
       expect(validate(description: ' '), '请填写描述');
@@ -776,28 +809,28 @@ void main() {
         (_) => _jsonBody({
           'total': 1,
           'items': [
-            {'id': 1, 'name': '测试食堂', 'area': '西苑', 'spot': '西老（共三层）'},
+            {'id': 1, 'name': '测试食堂', 'area': '西苑', 'spot': '西老2层'},
           ],
         }),
       );
       final list = await api.fetchList(
         query: ' 麻辣 ',
         area: ' 西苑 ',
-        spot: ' 西老（共三层） ',
+        spot: ' 西老2层 ',
         sort: CanteenSort.rating,
       );
       expect(adapter.last!.queryParameters, {
         'action': 'list',
         'q': '麻辣',
         'area': '西苑',
-        'spot': '西老（共三层）',
+        'spot': '西老2层',
         'sort': 'rating',
       });
       expect(list.total, 1);
       expect(list.items.single.name, '测试食堂');
 
       createApi((_) => _jsonBody({'total': 0, 'items': <Object?>[]}));
-      await api.fetchList(spot: '西老（共三层）');
+      await api.fetchList(spot: '西老2层');
       expect(adapter.last!.queryParameters, {
         'action': 'list',
         'sort': 'default',
@@ -864,7 +897,7 @@ void main() {
       final receipt = await api.submit(
         name: '测试食堂',
         area: '西苑',
-        spot: '西老（共三层）',
+        spot: '西老2层',
         description: '很好吃',
         photos: [_upload('a.jpg'), _upload('b.png')],
         qr: _upload('qr.png'),
@@ -882,7 +915,7 @@ void main() {
       expect(fields, {
         'name': '测试食堂',
         'area': '西苑',
-        'spot': '西老（共三层）',
+        'spot': '西老2层',
         'description': '很好吃',
         'website': '',
       });
@@ -1044,18 +1077,26 @@ void main() {
       await CanteenStore.saveSnapshot(meta, items, 2);
       final snapshot = await CanteenStore.readSnapshot();
       expect(snapshot, isNotNull);
-      expect(snapshot!.meta?.locations.first.spots.first.name, '西老（共三层）');
+      expect(snapshot!.meta?.locations.first.spots.first.name, '西老1层');
       expect(snapshot.items.map((entry) => entry.id), [1, 2]);
       expect(snapshot.total, 2);
       expect(snapshot.savedAt.millisecondsSinceEpoch, greaterThan(0));
 
       await CanteenStore.saveSavedRatings({1: 5, 2: 3});
       expect(await CanteenStore.readSavedRatings(), {1: 5, 2: 3});
+
+      await CanteenStore.saveFlipQuota(
+        const CanteenFlipQuota(day: '2026-12-16', count: 3),
+      );
+      final quota = await CanteenStore.readFlipQuota();
+      expect(quota?.day, '2026-12-16');
+      expect(quota?.count, 3);
     });
 
     test('文件缺失、损坏或存储不可用时安全降级', () async {
       expect(await CanteenStore.readSnapshot(), isNull);
       expect(await CanteenStore.readSavedRatings(), isEmpty);
+      expect(await CanteenStore.readFlipQuota(), isNull);
 
       final dir = Directory('${root.path}${Platform.pathSeparator}canteen');
       await dir.create(recursive: true);
@@ -1063,8 +1104,11 @@ void main() {
           .writeAsString('{bad');
       await File('${dir.path}${Platform.pathSeparator}ratings.json')
           .writeAsString('[]');
+      await File('${dir.path}${Platform.pathSeparator}flip_quota.json')
+          .writeAsString('{"day":"bad","count":2}');
       expect(await CanteenStore.readSnapshot(), isNull);
       expect(await CanteenStore.readSavedRatings(), isEmpty);
+      expect(await CanteenStore.readFlipQuota(), isNull);
 
       await File('${dir.path}${Platform.pathSeparator}cache.json')
           .writeAsString('[]');
@@ -1082,8 +1126,15 @@ void main() {
         CanteenStore.saveSavedRatings({1: 4}).then((_) => true),
         completion(isTrue),
       );
+      await expectLater(
+        CanteenStore.saveFlipQuota(
+          const CanteenFlipQuota(day: '2026-12-16', count: 1),
+        ).then((_) => true),
+        completion(isTrue),
+      );
       expect(await CanteenStore.readSnapshot(), isNull);
       expect(await CanteenStore.readSavedRatings(), isEmpty);
+      expect(await CanteenStore.readFlipQuota(), isNull);
     });
   });
 
@@ -1093,6 +1144,8 @@ void main() {
     late Map<int, int> storedRatings;
     late List<Map<int, int>> writtenRatings;
     late List<Map<String, Object?>> writtenSnapshots;
+    late DateTime now;
+    late CanteenFlipQuota? storedQuota;
     CanteenSnapshot? snapshot;
 
     setUp(() {
@@ -1100,6 +1153,8 @@ void main() {
       storedRatings = {2: 3};
       writtenRatings = [];
       writtenSnapshots = [];
+      now = DateTime(2026, 12, 16, 12);
+      storedQuota = null;
       snapshot = null;
       controller = CanteenController(
         gateway: gateway,
@@ -1112,7 +1167,12 @@ void main() {
           writtenRatings.add(Map<int, int>.of(ratings));
           storedRatings = Map<int, int>.of(ratings);
         },
+        readFlipQuota: () async => storedQuota,
+        writeFlipQuota: (quota) async {
+          storedQuota = quota;
+        },
         random: Random(11),
+        now: () => now,
         searchDebounce: Duration.zero,
       );
     });
@@ -1200,17 +1260,17 @@ void main() {
       expect(first, isNotNull);
       expect(controller.flipItemId, first!.id);
 
-      await controller.setLocation('西苑', '西老（共三层）');
+      await controller.setLocation('西苑', '西老2层');
       expect(controller.area, '西苑');
-      expect(controller.spot, '西老（共三层）');
-      expect(controller.locationLabel, '西苑 · 西老（共三层）');
+      expect(controller.spot, '西老2层');
+      expect(controller.locationLabel, '西苑 · 西老2层');
       expect(controller.hasActiveFilters, isTrue);
       expect(controller.flipItemId, isNull);
       expect(controller.flipResetVersion, greaterThan(resetBefore));
       expect(gateway.listRequests.last, {
         'query': '',
         'area': '西苑',
-        'spot': '西老（共三层）',
+        'spot': '西老2层',
         'sort': 'default',
       });
 
@@ -1250,6 +1310,8 @@ void main() {
         writeSnapshot: (meta, items, total) async {},
         readRatings: () async => {},
         writeRatings: (ratings) async {},
+        readFlipQuota: () async => null,
+        writeFlipQuota: (quota) async {},
         searchDebounce: const Duration(milliseconds: 30),
       );
       addTearDown(debounceController.dispose);
@@ -1420,23 +1482,104 @@ void main() {
       );
     });
 
-    test('手动翻牌不连续重复，列表不足两家时可重复，刷新移除后重置', () async {
+    test('每日最多翻 4 次，候选不足 4 家允许重复，筛选不返还额度且跨天重置', () async {
       await controller.ensureStarted();
+      expect(controller.flipRemaining, kCanteenDailyFlipLimit);
+      expect(controller.flipLimitReached, isFalse);
+
       int? previous;
-      for (var i = 0; i < 20; i++) {
+      for (var i = 1; i <= kCanteenDailyFlipLimit; i++) {
         final picked = controller.pickFlipItem();
         expect(picked, isNotNull);
         expect(picked!.id, isNot(previous));
         previous = picked.id;
         expect(controller.flipItemId, picked.id);
         expect(controller.lastFlipItemId, picked.id);
+        expect(controller.flipRemaining, kCanteenDailyFlipLimit - i);
+        await Future<void>.delayed(Duration.zero);
+        expect(storedQuota?.day, '2026-12-16');
+        expect(storedQuota?.count, i);
       }
+      expect(controller.flipLimitReached, isTrue);
+      final lastId = controller.flipItemId;
+      expect(controller.pickFlipItem(), isNull);
+      expect(controller.flipItemId, lastId);
 
+      // 切换筛选会重置卡片展示，但不会返还今天的翻牌额度。
+      await controller.setLocation('西苑', '西老2层');
+      expect(controller.flipResetVersion, greaterThan(0));
+      expect(controller.flipRemaining, 0);
+      expect(controller.pickFlipItem(), isNull);
+
+      now = DateTime(2026, 12, 17, 0, 1);
+      expect(controller.flipRemaining, kCanteenDailyFlipLimit);
+      final next = controller.pickFlipItem();
+      expect(next, isNotNull);
+      await Future<void>.delayed(Duration.zero);
+      expect(storedQuota?.day, '2026-12-17');
+      expect(storedQuota?.count, 1);
+    });
+
+    test('候选不足 4 家时 4 次额度内重复抽取同一家', () async {
       gateway.items = [_item(7, name: '唯一食堂')];
-      await controller.refresh();
-      expect(controller.flipItemId, isNull);
-      expect(controller.pickFlipItem()?.id, 7);
-      expect(controller.pickFlipItem()?.id, 7);
+      await controller.ensureStarted();
+      expect(controller.items.map((item) => item.id), [7]);
+      for (var i = 1; i <= kCanteenDailyFlipLimit; i++) {
+        expect(controller.pickFlipItem()?.id, 7);
+        expect(controller.flipRemaining, kCanteenDailyFlipLimit - i);
+      }
+      expect(controller.pickFlipItem(), isNull);
+    });
+
+    test('当天已翻次数跨重启保留，昨天的额度自动失效', () async {
+      storedQuota = const CanteenFlipQuota(day: '2026-12-16', count: 3);
+      await controller.ensureStarted();
+      expect(controller.flipRemaining, 1);
+      expect(controller.pickFlipItem(), isNotNull);
+      expect(controller.flipRemaining, 0);
+      expect(controller.pickFlipItem(), isNull);
+
+      storedQuota = const CanteenFlipQuota(day: '2026-12-15', count: 4);
+      final restarted = CanteenController(
+        gateway: gateway,
+        readSnapshot: () async => snapshot,
+        writeSnapshot: (meta, items, total) async {},
+        readRatings: () async => const {},
+        writeRatings: (ratings) async {},
+        readFlipQuota: () async => storedQuota,
+        writeFlipQuota: (quota) async => storedQuota = quota,
+        random: Random(3),
+        now: () => now,
+        searchDebounce: Duration.zero,
+      );
+      addTearDown(restarted.dispose);
+      await restarted.ensureStarted();
+      expect(restarted.flipRemaining, kCanteenDailyFlipLimit);
+      expect(restarted.pickFlipItem(), isNotNull);
+    });
+
+    test('翻牌额度读写异常时降级为内存计数', () async {
+      final failing = CanteenController(
+        gateway: gateway,
+        readSnapshot: () async => null,
+        writeSnapshot: (meta, items, total) async {},
+        readRatings: () async => const {},
+        writeRatings: (ratings) async {},
+        readFlipQuota: () async =>
+            throw const FileSystemException('read failed'),
+        writeFlipQuota: (quota) async =>
+            throw const FileSystemException('write failed'),
+        random: Random(5),
+        now: () => now,
+        searchDebounce: Duration.zero,
+      );
+      addTearDown(failing.dispose);
+      await failing.ensureStarted();
+      expect(failing.items, isNotEmpty);
+      expect(failing.flipRemaining, kCanteenDailyFlipLimit);
+      expect(failing.pickFlipItem(), isNotNull);
+      expect(failing.flipRemaining, kCanteenDailyFlipLimit - 1);
+      await Future<void>.delayed(Duration.zero);
     });
 
     test('注入网关在 dispose 时不关闭', () {
@@ -1472,6 +1615,7 @@ void main() {
                     CanteenFlipCard(
                       items: items,
                       resetVersion: resetVersion,
+                      remaining: 4,
                       onPick: pick,
                       onOpen: (_) {},
                     ),
@@ -1484,6 +1628,7 @@ void main() {
       );
       expect(find.text('今天吃什么？'), findsOneWidget);
       expect(find.text('点击翻牌'), findsOneWidget);
+      expect(find.text('今日剩余 4 次'), findsOneWidget);
 
       await tester.tap(find.text('今天吃什么？'));
       await tester.pumpAndSettle();
@@ -1499,6 +1644,84 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('今天吃什么？'), findsOneWidget);
       expect(find.text('二食堂'), findsNothing);
+      expect(find.text('今日剩余 4 次'), findsOneWidget);
+    });
+
+    testWidgets('翻牌次数用完后正面提示明天再来且不再抽取', (tester) async {
+      final items = [_item(1, name: '一食堂')];
+      var picks = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: appLightTheme(),
+          home: Scaffold(
+            body: ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                CanteenFlipCard(
+                  items: items,
+                  resetVersion: 0,
+                  remaining: 0,
+                  onPick: () {
+                    picks++;
+                    return items.first;
+                  },
+                  onOpen: (_) {},
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      expect(find.text('今天的翻牌用完了'), findsOneWidget);
+      expect(find.text('明天再来'), findsOneWidget);
+      expect(find.text('今天吃什么？'), findsNothing);
+      await tester.tap(find.text('今天的翻牌用完了'));
+      await tester.pumpAndSettle();
+      expect(picks, 0);
+      expect(find.text('一食堂'), findsNothing);
+    });
+
+    testWidgets('额度用完后再点结果卡片会翻回正面用尽态', (tester) async {
+      final items = [_item(1, name: '一食堂')];
+      var remaining = 1;
+      late StateSetter setOuterState;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: appLightTheme(),
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) {
+                setOuterState = setState;
+                return ListView(
+                  padding: const EdgeInsets.all(16),
+                  children: [
+                    CanteenFlipCard(
+                      items: items,
+                      resetVersion: 0,
+                      remaining: remaining,
+                      onPick: () {
+                        if (remaining <= 0) return null;
+                        setOuterState(() => remaining--);
+                        return items.first;
+                      },
+                      onOpen: (_) {},
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('今天吃什么？'));
+      await tester.pumpAndSettle();
+      expect(find.text('一食堂'), findsOneWidget);
+      expect(find.text('今日翻牌次数已用完，明天再来'), findsOneWidget);
+
+      await tester.tap(find.bySemanticsLabel(RegExp('已翻到 一食堂')));
+      await tester.pumpAndSettle();
+      expect(find.text('今天的翻牌用完了'), findsOneWidget);
+      expect(find.text('一食堂'), findsNothing);
     });
 
     testWidgets('地点选择面板按区域分页并支持搜索，提交模式必须选到具体地点', (tester) async {
@@ -1533,13 +1756,13 @@ void main() {
       // 提交模式不提供“全部地点”和“整个区域”。
       expect(find.text('全部地点'), findsNothing);
       expect(find.text('整个西苑'), findsNothing);
-      expect(find.text('西老（共三层）'), findsOneWidget);
+      expect(find.text('西老2层'), findsOneWidget);
 
-      await tester.tap(find.text('西老（共三层）'));
+      await tester.tap(find.text('西老2层'));
       await tester.pumpAndSettle();
       expect(picked?.area, '西苑');
-      expect(picked?.spot, '西老（共三层）');
-      expect(picked?.label, '西苑 · 西老（共三层）');
+      expect(picked?.spot, '西老2层');
+      expect(picked?.label, '西苑 · 西老2层');
 
       await tester.tap(find.text('打开地点'));
       await tester.pumpAndSettle();
@@ -1609,6 +1832,8 @@ void main() {
         writeSnapshot: (meta, items, total) async {},
         readRatings: () async => {},
         writeRatings: (ratings) async {},
+        readFlipQuota: () async => null,
+        writeFlipQuota: (quota) async {},
         searchDebounce: Duration.zero,
       );
       await tester.pumpWidget(
@@ -1626,12 +1851,12 @@ void main() {
       await tester.tap(find.text('全部地点'));
       await tester.pumpAndSettle();
       expect(find.text('按地点筛选'), findsOneWidget);
-      await tester.tap(find.text('西老（共三层）'));
+      await tester.tap(find.text('西老2层'));
       await tester.pumpAndSettle();
       expect(controller.area, '西苑');
-      expect(controller.spot, '西老（共三层）');
+      expect(controller.spot, '西老2层');
       expect(gateway.listRequests.last['area'], '西苑');
-      expect(gateway.listRequests.last['spot'], '西老（共三层）');
+      expect(gateway.listRequests.last['spot'], '西老2层');
 
       await tester.enterText(find.byType(TextField).first, '麻辣');
       await tester.pumpAndSettle();
@@ -1664,6 +1889,8 @@ void main() {
         writeSnapshot: (meta, items, total) async {},
         readRatings: () async => {},
         writeRatings: (ratings) async {},
+        readFlipQuota: () async => null,
+        writeFlipQuota: (quota) async {},
         searchDebounce: Duration.zero,
       );
       await tester.pumpWidget(
@@ -1710,6 +1937,8 @@ void main() {
         writeSnapshot: (meta, items, total) async {},
         readRatings: () async => {1: 3},
         writeRatings: (ratings) async {},
+        readFlipQuota: () async => null,
+        writeFlipQuota: (quota) async {},
         searchDebounce: Duration.zero,
       );
       await controller.ensureStarted();
@@ -1759,6 +1988,8 @@ void main() {
         writeSnapshot: (meta, items, total) async {},
         readRatings: () async => {},
         writeRatings: (ratings) async {},
+        readFlipQuota: () async => null,
+        writeFlipQuota: (quota) async {},
         searchDebounce: Duration.zero,
       );
       await tester.pumpWidget(

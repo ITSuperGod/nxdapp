@@ -8,13 +8,15 @@ import 'canteen_widgets.dart';
 
 /// 「今天吃什么」3D 随机翻牌卡片。
 ///
-/// 正面提示点击翻牌，点击后随机翻到一家食堂；再次点击会先翻回正面，再翻出
-/// 下一家（尽量避开上一次结果）。系统关闭动画时直接切换结果。
+/// 正面提示点击翻牌并显示今日剩余次数，点击后随机翻到一家食堂；再次点击会
+/// 先翻回正面，再翻出下一家（尽量避开上一次结果）。额度用完后翻回正面显示
+/// 用尽状态，不再抽取新食堂。系统关闭动画时直接切换结果。
 class CanteenFlipCard extends StatefulWidget {
   const CanteenFlipCard({
     super.key,
     required this.items,
     required this.resetVersion,
+    required this.remaining,
     required this.onPick,
     required this.onOpen,
   });
@@ -25,7 +27,10 @@ class CanteenFlipCard extends StatefulWidget {
   /// 筛选或排序变化时递增；变化后卡片翻回正面。
   final int resetVersion;
 
-  /// 随机抽取下一家；返回 `null` 表示当前没有可选食堂。
+  /// 今日剩余翻牌次数。
+  final int remaining;
+
+  /// 随机抽取下一家；返回 `null` 表示当前没有可选食堂或今日次数已用完。
   final CanteenItem? Function() onPick;
 
   /// 点击结果卡片上的「查看详情」。
@@ -93,6 +98,8 @@ class _CanteenFlipCardState extends State<CanteenFlipCard>
     if (_busy || widget.items.isEmpty) return;
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
     if (_shown == null) {
+      // 今日次数已用完时正面不再响应点击，也不触发抽取。
+      if (widget.remaining <= 0) return;
       final picked = widget.onPick();
       if (picked == null || !mounted) return;
       if (reduceMotion) {
@@ -107,9 +114,38 @@ class _CanteenFlipCardState extends State<CanteenFlipCard>
       _flip.forward(from: 0);
       return;
     }
+    // 额度已用完时只翻回正面展示用尽状态，不再抽取新食堂。
+    if (widget.remaining <= 0) {
+      if (reduceMotion) {
+        setState(() {
+          _shown = null;
+          _flip.value = 0;
+        });
+        return;
+      }
+      setState(() => _busy = true);
+      try {
+        await _flip.reverse();
+      } catch (_) {
+        return;
+      }
+      if (!mounted) return;
+      setState(() {
+        _shown = null;
+        _busy = false;
+      });
+      return;
+    }
     if (reduceMotion) {
       final picked = widget.onPick();
-      if (picked == null || !mounted) return;
+      if (!mounted) return;
+      if (picked == null) {
+        setState(() {
+          _shown = null;
+          _flip.value = 0;
+        });
+        return;
+      }
       setState(() => _shown = picked);
       _flip.value = 1;
       return;
@@ -124,7 +160,10 @@ class _CanteenFlipCardState extends State<CanteenFlipCard>
     if (!mounted) return;
     final picked = widget.onPick();
     if (picked == null) {
-      setState(() => _busy = false);
+      setState(() {
+        _shown = null;
+        _busy = false;
+      });
       return;
     }
     setState(() => _shown = picked);
@@ -145,7 +184,13 @@ class _CanteenFlipCardState extends State<CanteenFlipCard>
       children: [
         Semantics(
           button: true,
-          label: _shown == null ? '点击翻牌，随机选一家食堂' : '已翻到 ${_shown!.name}，点击再翻一张',
+          label: _shown == null
+              ? (widget.remaining > 0
+                    ? '点击翻牌，随机选一家食堂，今日剩余 ${widget.remaining} 次'
+                    : '今日翻牌次数已用完，明天再来')
+              : widget.remaining > 0
+              ? '已翻到 ${_shown!.name}，点击再翻一张'
+              : '已翻到 ${_shown!.name}，今日翻牌次数已用完，点击翻回正面',
           child: GestureDetector(
             onTap: _handleTap,
             child: AnimatedContainer(
@@ -162,7 +207,10 @@ class _CanteenFlipCardState extends State<CanteenFlipCard>
                         onOpen: () => widget.onOpen(_shown!),
                       ),
                     )
-                  : _FlipFront(count: widget.items.length),
+                  : _FlipFront(
+                      count: widget.items.length,
+                      remaining: widget.remaining,
+                    ),
             ),
           ),
         ),
@@ -171,10 +219,16 @@ class _CanteenFlipCardState extends State<CanteenFlipCard>
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(Icons.touch_app_rounded, size: 15, color: palette.hint),
+              Icon(
+                widget.remaining > 0
+                    ? Icons.touch_app_rounded
+                    : Icons.schedule_rounded,
+                size: 15,
+                color: palette.hint,
+              ),
               const SizedBox(width: 5),
               Text(
-                '再点一次卡片，翻下一家',
+                widget.remaining > 0 ? '再点一次卡片，翻下一家' : '今日翻牌次数已用完，明天再来',
                 style: TextStyle(fontSize: 12.5, color: palette.hint),
               ),
             ],
@@ -186,139 +240,109 @@ class _CanteenFlipCardState extends State<CanteenFlipCard>
 }
 
 class _FlipFront extends StatelessWidget {
-  const _FlipFront({required this.count});
+  const _FlipFront({required this.count, required this.remaining});
 
   final int count;
+  final int remaining;
 
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
     final accent = canteenAccentOf(palette);
+    final exhausted = remaining <= 0;
     return DecoratedBox(
       decoration: BoxDecoration(
+        color: palette.surface,
         borderRadius: BorderRadius.circular(22),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            canteenAccentOf(palette)
-                .withValues(alpha: palette.isDark ? 0.34 : 0.92),
-            Color.lerp(
-              accent,
-              palette.isDark ? Colors.black : Colors.white,
-              0.24,
-            )!,
-          ],
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: accent.withValues(alpha: 0.22),
-            blurRadius: 18,
-            offset: const Offset(0, 8),
-          ),
-        ],
+        border: Border.all(color: palette.divider),
       ),
-      child: Stack(
-        children: [
-          Positioned(
-            right: -22,
-            top: -22,
-            child: Container(
-              width: 120,
-              height: 120,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: Colors.white.withValues(alpha: 0.08),
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 64,
+                height: 64,
+                decoration: BoxDecoration(
+                  color: exhausted ? palette.pageBg : canteenTintOf(palette),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Icon(
+                  Icons.ramen_dining_rounded,
+                  size: 34,
+                  color: exhausted ? palette.hint : accent,
+                ),
               ),
-            ),
-          ),
-          Positioned(
-            left: -30,
-            bottom: -36,
-            child: Container(
-              width: 140,
-              height: 140,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: Colors.white.withValues(alpha: 0.07),
+              const SizedBox(height: 16),
+              Text(
+                exhausted ? '今天的翻牌用完了' : '今天吃什么？',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w700,
+                  color: palette.titleText,
+                  height: 1.25,
+                ),
               ),
-            ),
-          ),
-          Center(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 66,
-                    height: 66,
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.2),
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(
-                      Icons.ramen_dining_rounded,
-                      size: 36,
-                      color: Colors.white,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  const Text(
-                    '今天吃什么？',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 23,
-                      fontWeight: FontWeight.w800,
-                      color: Colors.white,
-                      height: 1.2,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    count > 0 ? '点击翻牌，从 $count 家食堂里随机选一家' : '点击翻牌，随机选一家食堂',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 13.5,
-                      color: Colors.white.withValues(alpha: 0.9),
-                      height: 1.35,
-                    ),
-                  ),
-                  const SizedBox(height: 18),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 7,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.18),
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.casino_rounded,
-                          size: 16,
-                          color: Colors.white,
-                        ),
-                        SizedBox(width: 6),
-                        Text(
-                          '点击翻牌',
-                          style: TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w700,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+              const SizedBox(height: 8),
+              Text(
+                exhausted
+                    ? '每天最多翻 $kCanteenDailyFlipLimit 次，明天会自动恢复'
+                    : count > 0
+                    ? '点击翻牌，从 $count 家食堂里随机选一家'
+                    : '点击翻牌，随机选一家食堂',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 13.5,
+                  color: exhausted ? palette.hint : palette.labelText,
+                  height: 1.4,
+                ),
               ),
-            ),
+              const SizedBox(height: 18),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: exhausted ? palette.pageBg : canteenTintOf(palette),
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color: exhausted ? palette.divider : Colors.transparent,
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      exhausted ? Icons.schedule_rounded : Icons.casino_rounded,
+                      size: 16,
+                      color: exhausted ? palette.hint : accent,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      exhausted ? '明天再来' : '点击翻牌',
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: exhausted ? palette.hint : accent,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (!exhausted) ...[
+                const SizedBox(height: 10),
+                Text(
+                  '今日剩余 $remaining 次',
+                  style: TextStyle(fontSize: 12, color: palette.hint),
+                ),
+              ],
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -340,13 +364,6 @@ class _FlipBack extends StatelessWidget {
         color: palette.surface,
         borderRadius: BorderRadius.circular(22),
         border: Border.all(color: palette.divider),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: palette.isDark ? 0.35 : 0.1),
-            blurRadius: 18,
-            offset: const Offset(0, 8),
-          ),
-        ],
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
@@ -463,6 +480,7 @@ class _FlipBack extends StatelessWidget {
                     FilledButton.tonalIcon(
                       onPressed: onOpen,
                       style: FilledButton.styleFrom(
+                        backgroundColor: canteenTintOf(palette),
                         visualDensity: VisualDensity.compact,
                         padding: const EdgeInsets.symmetric(
                           horizontal: 12,

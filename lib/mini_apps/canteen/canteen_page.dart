@@ -139,7 +139,7 @@ class _CanteenPageState extends State<CanteenPage> {
               : FloatingActionButton.extended(
                   onPressed: () => unawaited(_openSubmit()),
                   backgroundColor: accent,
-                  foregroundColor: Colors.white,
+                  foregroundColor: canteenOnAccentOf(context),
                   icon: const Icon(Icons.add_rounded),
                   label: const Text('推荐食堂'),
                 ),
@@ -420,6 +420,7 @@ class _CanteenPageState extends State<CanteenPage> {
       CanteenFlipCard(
         items: items,
         resetVersion: c.flipResetVersion,
+        remaining: c.flipRemaining,
         onPick: c.pickFlipItem,
         onOpen: (item) => unawaited(_openDetail(item)),
       ),
@@ -693,7 +694,7 @@ class _StateBox extends StatelessWidget {
               onPressed: onAction,
               style: FilledButton.styleFrom(
                 backgroundColor: accent,
-                foregroundColor: Colors.white,
+                foregroundColor: canteenOnAccentOf(context),
                 padding: const EdgeInsets.symmetric(
                   horizontal: 22,
                   vertical: 10,

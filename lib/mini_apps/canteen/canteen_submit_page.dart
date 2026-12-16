@@ -422,7 +422,7 @@ class _CanteenSubmitPageState extends State<CanteenSubmitPage> {
                 decoration: _inputDecoration(
                   context,
                   label: '食堂名称',
-                  hint: '例如：西老二楼麻辣香锅',
+                  hint: '例如：西老2层麻辣香锅',
                 ),
               ),
               const SizedBox(height: 12),
@@ -918,7 +918,7 @@ class _ReceiptView extends StatelessWidget {
           style: FilledButton.styleFrom(
             minimumSize: const Size.fromHeight(48),
             backgroundColor: accent,
-            foregroundColor: Colors.white,
+            foregroundColor: canteenOnAccentOf(context),
           ),
           child: const Text('继续推荐另一家'),
         ),
@@ -960,14 +960,14 @@ class _SubmitBar extends StatelessWidget {
               style: FilledButton.styleFrom(
                 minimumSize: const Size.fromHeight(48),
                 backgroundColor: accent,
-                foregroundColor: Colors.white,
+                foregroundColor: canteenOnAccentOf(context),
                 textStyle: const TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w700,
                 ),
               ),
               child: submitting
-                  ? const Row(
+                  ? Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         SizedBox(
@@ -975,7 +975,7 @@ class _SubmitBar extends StatelessWidget {
                           height: 18,
                           child: CircularProgressIndicator(
                             strokeWidth: 2.2,
-                            color: Colors.white,
+                            color: canteenOnAccentOf(context),
                           ),
                         ),
                         SizedBox(width: 10),
