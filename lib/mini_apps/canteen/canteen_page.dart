@@ -420,7 +420,6 @@ class _CanteenPageState extends State<CanteenPage> {
       CanteenFlipCard(
         items: items,
         resetVersion: c.flipResetVersion,
-        remaining: c.flipRemaining,
         onPick: c.pickFlipItem,
         onOpen: (item) => unawaited(_openDetail(item)),
       ),

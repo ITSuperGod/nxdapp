@@ -24,25 +24,16 @@ typedef CanteenRatingsReader = Future<Map<int, int>> Function();
 /// 保存本机已评分的函数签名。
 typedef CanteenRatingsWriter = Future<void> Function(Map<int, int> ratings);
 
-/// 读取翻牌每日额度的函数签名。
-typedef CanteenFlipQuotaReader = Future<CanteenFlipQuota?> Function();
-
-/// 保存翻牌每日额度的函数签名。
-typedef CanteenFlipQuotaWriter = Future<void> Function(CanteenFlipQuota quota);
-
 /// 「吃什么」小程序的页面状态：列表、分层筛选、搜索、排序、评分、评论与翻牌。
 class CanteenController extends ChangeNotifier {
-  /// 创建控制器；测试可注入网关、本地存储回调、随机数、时间与搜索防抖时长。
+  /// 创建控制器；测试可注入网关、本地存储回调、随机数与搜索防抖时长。
   CanteenController({
     CanteenGateway? gateway,
     CanteenSnapshotReader? readSnapshot,
     CanteenSnapshotWriter? writeSnapshot,
     CanteenRatingsReader? readRatings,
     CanteenRatingsWriter? writeRatings,
-    CanteenFlipQuotaReader? readFlipQuota,
-    CanteenFlipQuotaWriter? writeFlipQuota,
     Random? random,
-    DateTime Function()? now,
     this.searchDebounce = const Duration(milliseconds: 320),
   }) : _gateway = gateway ?? CanteenApi(),
        _ownsGateway = gateway == null,
@@ -50,10 +41,7 @@ class CanteenController extends ChangeNotifier {
        _writeSnapshot = writeSnapshot ?? _defaultWriteSnapshot,
        _readRatings = readRatings ?? CanteenStore.readSavedRatings,
        _writeRatings = writeRatings ?? CanteenStore.saveSavedRatings,
-       _readFlipQuota = readFlipQuota ?? CanteenStore.readFlipQuota,
-       _writeFlipQuota = writeFlipQuota ?? CanteenStore.saveFlipQuota,
-       _random = random ?? Random(),
-       _now = now ?? DateTime.now;
+       _random = random ?? Random();
 
   static final _log = AppLog.logger('canteen.controller');
 
@@ -69,10 +57,7 @@ class CanteenController extends ChangeNotifier {
   final CanteenSnapshotWriter _writeSnapshot;
   final CanteenRatingsReader _readRatings;
   final CanteenRatingsWriter _writeRatings;
-  final CanteenFlipQuotaReader _readFlipQuota;
-  final CanteenFlipQuotaWriter _writeFlipQuota;
   final Random _random;
-  final DateTime Function() _now;
 
   /// 搜索输入的防抖时长；设为 [Duration.zero] 可立即请求。
   final Duration searchDebounce;
@@ -90,11 +75,8 @@ class CanteenController extends ChangeNotifier {
   Map<int, int> _savedRatings = const {};
   bool _ratingBusy = false;
   bool _commentBusy = false;
-  int? _flipItemId;
   int? _lastFlipItemId;
   int _flipResetVersion = 0;
-  String _flipDay = '';
-  int _flipCount = 0;
   int _listSeq = 0;
   bool _started = false;
   Future<void>? _starting;
@@ -141,23 +123,11 @@ class CanteenController extends ChangeNotifier {
   /// 是否正在发布评论。
   bool get commentBusy => _commentBusy;
 
-  /// 当前翻牌展示的食堂编号。
-  int? get flipItemId => _flipItemId;
-
   /// 上一次翻到的食堂编号，用于避免连续翻到同一家。
   int? get lastFlipItemId => _lastFlipItemId;
 
   /// 筛选、排序变化时递增，用于让翻牌卡片重置回正面。
   int get flipResetVersion => _flipResetVersion;
-
-  /// 今天剩余的翻牌次数；跨天后自动恢复为 [kCanteenDailyFlipLimit]。
-  int get flipRemaining {
-    _syncFlipDay();
-    return max(0, kCanteenDailyFlipLimit - _flipCount);
-  }
-
-  /// 今天的翻牌次数是否已用完。
-  bool get flipLimitReached => flipRemaining == 0;
 
   /// 是否启用了搜索或地点筛选。
   bool get hasActiveFilters => _query.isNotEmpty || _area.isNotEmpty;
@@ -206,24 +176,8 @@ class CanteenController extends ChangeNotifier {
         errorKind: AppLog.errorKindFor(error),
       );
     }
-    CanteenFlipQuota? quota;
-    try {
-      quota = await _readFlipQuota();
-    } catch (error, stackTrace) {
-      _log.warning(
-        'flip_quota.read_failed',
-        error: error,
-        stackTrace: stackTrace,
-        errorKind: AppLog.errorKindFor(error),
-      );
-    }
     if (_disposed) return;
     _savedRatings = Map.unmodifiable(ratings);
-    if (quota != null) {
-      _flipDay = quota.day;
-      _flipCount = quota.count;
-      _syncFlipDay();
-    }
     if (snapshot != null) {
       _meta ??= snapshot.meta;
       if (_items.isEmpty) {
@@ -315,10 +269,6 @@ class CanteenController extends ChangeNotifier {
       _total = result.total;
       _loading = false;
       _error = null;
-      if (_flipItemId != null && itemById(_flipItemId!) == null) {
-        _flipItemId = null;
-        _flipResetVersion++;
-      }
       if (_lastFlipItemId != null && itemById(_lastFlipItemId!) == null) {
         _lastFlipItemId = null;
       }
@@ -362,7 +312,6 @@ class CanteenController extends ChangeNotifier {
   }
 
   void _resetFlipForFilterChange() {
-    _flipItemId = null;
     _lastFlipItemId = null;
     _flipResetVersion++;
   }
@@ -436,48 +385,22 @@ class CanteenController extends ChangeNotifier {
     return _loadList();
   }
 
-  /// 从当前列表随机翻出一家食堂，尽量不与上一次重复。
+  /// 从当前列表随机翻出一家食堂，尽量不与上一次结果及 [excludeIds] 中已翻开的
+  /// 食堂重复。
   ///
-  /// 每天最多成功翻 [kCanteenDailyFlipLimit] 次；候选不足四家时仍可在额度内
-  /// 重复抽到已有食堂。额度用完或列表为空时返回 `null`，且不消耗次数。
-  CanteenItem? pickFlipItem() {
-    _syncFlipDay();
+  /// 翻牌不限次数；候选不足或全部被排除时仍会返回一家，列表为空时返回 `null`。
+  CanteenItem? pickFlipItem([Set<int> excludeIds = const {}]) {
     if (_items.isEmpty) return null;
-    if (_flipCount >= kCanteenDailyFlipLimit) return null;
     final picked = canteenPickRandomCanteen(
       _items,
       lastId: _lastFlipItemId,
+      excludeIds: excludeIds,
       random: _random,
     );
     if (picked == null) return null;
-    _flipItemId = picked.id;
     _lastFlipItemId = picked.id;
-    _flipCount++;
-    unawaited(
-      _persistFlipQuota(CanteenFlipQuota(day: _flipDay, count: _flipCount)),
-    );
     _notify();
     return picked;
-  }
-
-  void _syncFlipDay() {
-    final today = canteenFlipDayKey(_now());
-    if (_flipDay == today) return;
-    _flipDay = today;
-    _flipCount = 0;
-  }
-
-  Future<void> _persistFlipQuota(CanteenFlipQuota quota) async {
-    try {
-      await _writeFlipQuota(quota);
-    } catch (error, stackTrace) {
-      _log.warning(
-        'flip_quota.write_failed',
-        error: error,
-        stackTrace: stackTrace,
-        errorKind: AppLog.errorKindFor(error),
-      );
-    }
   }
 
   /// 提交匿名评分；修改时自动带上本机上一次评分作为 `previous`。
