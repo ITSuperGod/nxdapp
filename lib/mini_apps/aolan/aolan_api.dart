@@ -125,9 +125,9 @@ class AolanApi implements AolanGateway {
               receiveTimeout: const Duration(seconds: 25),
               followRedirects: false,
               headers: const {
-                'User-Agent':
-                    'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 '
-                    '(KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36',
+                // 必须用桌面浏览器 UA：移动 UA 会让奥蓝把 LOGIN.ASPX 换成
+                // 只含 `location="/Mobile/login.aspx"` 的跳转页，拿不到验证码。
+                'User-Agent': _userAgent,
                 'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
               },
             ),
@@ -142,6 +142,9 @@ class AolanApi implements AolanGateway {
 
   static final _log = AppLog.logger('mini_apps.aolan.api');
   static const _fallbackCategories = [AolanCategory(label: '最新信息')];
+  static const _userAgent =
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+      '(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 
   final Uri _base;
   final AolanCookieStore _cookies;
@@ -149,46 +152,68 @@ class AolanApi implements AolanGateway {
   final Dio _dio;
 
   @override
-  Future<AolanLoginPageInfo> fetchLoginPage() => _log.operation(
-    'aolan.login_page',
-    () async {
-      final response = await _send(
-        'GET',
-        _base.resolve('LOGIN.ASPX'),
-        followRedirects: true,
-        headers: const {
+  Future<AolanLoginPageInfo> fetchLoginPage() =>
+      _log.operation('aolan.login_page', () async {
+        const headers = {
           'Accept':
               'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-        },
-      );
-      final html = _requireHtmlOk(response);
-      if (isAolanAuthenticatedPage(html, uri: response.uri)) {
-        throw const AolanException('当前会话仍然有效，请关闭页面后重新进入');
-      }
-      final data = parseAolanLoginPage(html);
-      final action = data.formAction;
-      final loginUrl = action == null
-          ? response.uri
-          : (_safeResolve(response.uri, action) ?? response.uri);
-      final captchaSrc = data.captchaSrc;
-      final captchaUrl = captchaSrc == null
-          ? _base.resolve('/Vcode.ASPX')
-          : (_safeResolve(response.uri, captchaSrc) ??
-                _base.resolve('/Vcode.ASPX'));
-      _log.debug(
-        'login_page.loaded',
-        fields: {
-          'has_captcha': captchaSrc != null,
-          'field_count': data.fields.length,
-        },
-      );
-      return AolanLoginPageInfo(
-        loginUrl: _allowedUri(loginUrl),
-        captchaUrl: _allowedUri(captchaUrl),
-        fields: Map.unmodifiable(data.fields),
-      );
-    },
-  );
+        };
+        var response = await _send(
+          'GET',
+          _base.resolve('LOGIN.ASPX'),
+          followRedirects: true,
+          headers: headers,
+        );
+        var html = _requireHtmlOk(response);
+        if (isAolanAuthenticatedPage(html, uri: response.uri)) {
+          throw const AolanException('当前会话仍然有效，请关闭页面后重新进入');
+        }
+        var data = parseAolanLoginPage(html);
+        // 登录页可能只是跳往手机版登录入口的脚本页（没有验证码 src），
+        // 手动跟随一次，确保拿到真实表单和验证码地址。
+        if (data.captchaSrc == null) {
+          final redirect = aolanLoginPageRedirect(html);
+          final target = redirect == null
+              ? null
+              : _safeResolve(response.uri, redirect);
+          if (target != null && target.toString() != response.uri.toString()) {
+            final followed = await _send(
+              'GET',
+              target,
+              followRedirects: true,
+              headers: headers,
+            );
+            final followedHtml = _requireHtmlOk(followed);
+            if (isAolanAuthenticatedPage(followedHtml, uri: followed.uri)) {
+              throw const AolanException('当前会话仍然有效，请关闭页面后重新进入');
+            }
+            response = followed;
+            html = followedHtml;
+            data = parseAolanLoginPage(html);
+          }
+        }
+        final action = data.formAction;
+        final loginUrl = action == null
+            ? response.uri
+            : (_safeResolve(response.uri, action) ?? response.uri);
+        final captchaSrc = data.captchaSrc;
+        final captchaUrl = captchaSrc == null
+            ? _base.resolve('/Vcode.ASPX')
+            : (_safeResolve(response.uri, captchaSrc) ??
+                  _base.resolve('/Vcode.ASPX'));
+        _log.debug(
+          'login_page.loaded',
+          fields: {
+            'has_captcha': captchaSrc != null,
+            'field_count': data.fields.length,
+          },
+        );
+        return AolanLoginPageInfo(
+          loginUrl: _allowedUri(loginUrl),
+          captchaUrl: _allowedUri(captchaUrl),
+          fields: Map.unmodifiable(data.fields),
+        );
+      });
 
   @override
   Future<Uint8List> fetchCaptcha(Uri url) =>

@@ -47,6 +47,38 @@ function load1(){
       expect(isAolanLoginHtml(html), isTrue);
     });
 
+    test('识别移动 UA 返回的手机登录跳转页，普通登录页不误判', () {
+      const redirectHtml = '''
+<html><body>
+<script language="javascript">location="/Mobile/login.aspx";</script>
+</body></html>
+''';
+      expect(aolanLoginPageRedirect(redirectHtml), '/Mobile/login.aspx');
+      expect(parseAolanLoginPage(redirectHtml).captchaSrc, isNull);
+      expect(
+        aolanLoginPageRedirect(
+          '<meta http-equiv="refresh" content="0;url=/Mobile/login.aspx" />',
+        ),
+        '/Mobile/login.aspx',
+      );
+      expect(
+        aolanLoginPageRedirect(
+          '<form><img id="Image1" src="/Vcode.ASPX" /></form>',
+        ),
+        isNull,
+      );
+      expect(
+        aolanLoginPageRedirect(
+          '<script>alert("无效验证码"); if (form1.userbh.value==""){}</script>',
+        ),
+        isNull,
+      );
+      expect(
+        aolanLoginPageRedirect('<script>location="default.aspx";</script>'),
+        isNull,
+      );
+    });
+
     test('错误提示读取 cw/wlogin，忽略静态脚本提示与强制改密提示', () {
       expect(
         extractAolanLoginError(

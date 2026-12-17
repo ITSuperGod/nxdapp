@@ -81,6 +81,37 @@ String? aolanMetaRefreshTarget(String html) {
   return target == null || target.isEmpty ? null : target;
 }
 
+/// 登录页若只是跳往另一个登录入口的过渡页，返回跳转目标（如
+/// `location="/Mobile/login.aspx"`）；普通登录页返回 `null`。
+///
+/// 奥蓝会根据 User-Agent 把移动端访问 `LOGIN.ASPX` 的响应换成这种跳转页，
+/// 它不带验证码图片，需要跟随到真正的登录表单。
+String? aolanLoginPageRedirect(String html) {
+  final candidates = <String?>[aolanMetaRefreshTarget(html)];
+  for (final pattern in <RegExp>[
+    RegExp(
+      r'''(?:window|top|self|parent)?\.?location(?:\.href)?\s*=\s*['"]([^'"]+)['"]''',
+      caseSensitive: false,
+    ),
+    RegExp(r'''location\.replace\(\s*['"]([^'"]+)['"]''', caseSensitive: false),
+  ]) {
+    for (final match in pattern.allMatches(html)) {
+      candidates.add(match[1]);
+    }
+  }
+  for (final raw in candidates) {
+    final target = (raw ?? '').trim();
+    if (target.isEmpty) continue;
+    final lower = target.toLowerCase();
+    if (lower.startsWith('javascript:') || lower.startsWith('#')) continue;
+    final uri = Uri.tryParse(target);
+    if (uri == null) continue;
+    if (!uri.path.toLowerCase().endsWith('login.aspx')) continue;
+    return target;
+  }
+  return null;
+}
+
 /// 页面是否为登录页（桌面端或手机端）。
 bool isAolanLoginHtml(String html) {
   final doc = html_parser.parse(html);
