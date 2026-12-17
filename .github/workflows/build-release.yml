@@ -18,6 +18,11 @@ on:
         description: Release tag, for example v0.0.3. 仅 release 渠道生效，tag 必须已存在且指向当前提交
         required: false
         type: string
+      build_ios:
+        description: 是否同时构建未签名 iOS IPA；默认只构建安卓 APK
+        required: false
+        default: false
+        type: boolean
 
 # 同一个 tag（或同一分支的手动运行）排队执行，不取消正在进行的构建。
 concurrency:
@@ -222,7 +227,9 @@ jobs:
           path: build/app/outputs/flutter-apk/${{ env.XINGLI_ARTIFACT_FILE }}
           if-no-files-found: error
 
+  # 苹果版先按需生成：tag 推送只构建安卓 APK，手动触发并勾选 build_ios 才构建未签名 IPA。
   build-ios:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_ios }}
     runs-on: macos-latest
     environment: release
     permissions:
@@ -465,7 +472,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    if: needs.build.outputs.publish == 'true'
+    if: ${{ always() && needs.build.result == 'success' && needs.build.outputs.publish == 'true' && (needs.build-ios.result == 'success' || needs.build-ios.result == 'skipped') }}
     needs: [build, build-ios]
     runs-on: ubuntu-latest
     permissions:
@@ -544,12 +551,14 @@ jobs:
           path: release-artifact
 
       - name: Download iOS Build Artifact
+        if: needs.build-ios.result == 'success'
         uses: actions/download-artifact@v8
         with:
           name: release-ipa
           path: release-artifact
 
       - name: Prepare Release Assets
+        id: prepare-assets
         env:
           RELEASE_TAG: ${{ steps.release-tag.outputs.release_tag }}
         run: |
@@ -559,11 +568,27 @@ jobs:
           apks=(release-artifact/*.apk)
           ipas=(release-artifact/*.ipa)
           test "${#apks[@]}" -eq 1
-          test "${#ipas[@]}" -eq 1
+          test "${#ipas[@]}" -le 1
           mv "${apks[0]}" "release-artifact/xingli-${RELEASE_TAG}-android-arm64.apk"
-          mv "${ipas[0]}" "release-artifact/xingli-${RELEASE_TAG}-ios-unsigned.ipa"
+          if [ "${#ipas[@]}" -eq 1 ]; then
+            mv "${ipas[0]}" "release-artifact/xingli-${RELEASE_TAG}-ios-unsigned.ipa"
+            echo "has_ipa=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_ipa=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Publish GitHub Release
+        if: steps.prepare-assets.outputs.has_ipa != 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.release-tag.outputs.release_tag }}
+          name: ${{ steps.release-tag.outputs.release_tag }}
+          body_path: release-notes.md
+          files: |
+            release-artifact/xingli-${{ steps.release-tag.outputs.release_tag }}-android-arm64.apk
+
+      - name: Publish GitHub Release with iOS
+        if: steps.prepare-assets.outputs.has_ipa == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.release-tag.outputs.release_tag }}
