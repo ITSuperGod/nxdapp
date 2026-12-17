@@ -178,7 +178,8 @@ val campusCleartextHosts: List<String> = listOf(
     }
     host?.takeIf { it.isNotBlank() }
         ?: throw GradleException("Failed to extract host from $key in ${campusConfigFile.name}")
-} + "meeting.${parseCampusConfigHex("_rootHex")}"
+} + "meeting.${parseCampusConfigHex("_rootHex")}" +
+    "stu.${parseCampusConfigHex("_rootHex")}"
 
 abstract class GenerateNetworkSecurityConfig : DefaultTask() {
     @get:Input

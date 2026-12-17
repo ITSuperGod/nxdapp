@@ -1,0 +1,391 @@
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:xingli/core/config/campus_config.dart';
+import 'package:xingli/core/logging/diagnostic_redactor.dart';
+import 'package:xingli/mini_apps/aolan/aolan_models.dart';
+import 'package:xingli/mini_apps/aolan/aolan_parser.dart';
+
+void main() {
+  final base = 'http://${CampusHosts.aolan}/';
+
+  group('奥蓝登录页解析', () {
+    test('提取隐藏字段、表单地址与验证码地址，且不把账号密码输入当隐藏字段', () {
+      const html = '''
+<html><body onload="load1()">
+<form name="form1" method="post" action="./LOGIN.ASPX" id="form1">
+<input type="hidden" name="__VIEWSTATE" value="vs-token" />
+<input type="hidden" name="__VIEWSTATEGENERATOR" value="C2EE9ABB" />
+<input name="userbh" type="text" id="userbh" value="old" />
+<input type="password" id="pas1s" />
+<textarea name="vcode" id="vcode"></textarea>
+<img id="Image1" src="/Vcode.ASPX" border="0" />
+<input name="cw" type="hidden" id="cw" />
+<input name="xzbz" type="hidden" id="xzbz" />
+<input name="pas2s" type="hidden" id="pas2s" />
+<input name="yxdm" type="hidden" id="yxdm" value="10300" />
+</form>
+<script>
+function load1(){
+  if (form1.cw.value>""){ alert(form1.cw.value); }
+  if (form1.userbh.value==""){ alert("无效用户名"); }
+  if (form1.vcode.value==""){ alert("无效验证码"); }
+  if (form1.yxdm.value=="10958"){ form1.pas2s.value = form1.pas1s.value; }
+  else { form1.pas2s.value = faultylabs.MD5(form1.pas1s.value); }
+}
+</script>
+</body></html>
+''';
+      final page = parseAolanLoginPage(html);
+      expect(page.formAction, './LOGIN.ASPX');
+      expect(page.captchaSrc, '/Vcode.ASPX');
+      expect(page.fields['__VIEWSTATE'], 'vs-token');
+      expect(page.fields['__VIEWSTATEGENERATOR'], 'C2EE9ABB');
+      expect(page.fields['yxdm'], '10300');
+      expect(page.fields.containsKey('userbh'), isFalse);
+      expect(page.fields.containsKey('pas1s'), isFalse);
+      expect(page.fields.containsKey('vcode'), isFalse);
+      expect(isAolanLoginHtml(html), isTrue);
+    });
+
+    test('错误提示读取 cw/wlogin，忽略静态脚本提示与强制改密提示', () {
+      expect(
+        extractAolanLoginError(
+          '<input type="hidden" name="cw" value="密码错误，请重新输入" />',
+        ),
+        '密码错误，请重新输入',
+      );
+      expect(
+        extractAolanLoginError('''
+<script>
+alert("无效用户名");
+alert("无效验证码");
+alert("您的密码为初始密码，请重新设置密码");
+</script>
+<span id="wlogin"></span>
+'''),
+        isNull,
+      );
+      expect(
+        extractAolanLoginError('<script>alert("账号已被锁定，请联系管理员");</script>'),
+        '账号已被锁定，请联系管理员',
+      );
+    });
+
+    test('登录后页面识别', () {
+      expect(
+        isAolanAuthenticatedPage(
+          '<html><body>欢迎你: 同学 <a href="logout.aspx">注销链接</a>'
+          '<a href="/message/default.aspx">信息汇总</a></body></html>',
+          uri: Uri.parse(base),
+        ),
+        isTrue,
+      );
+      expect(
+        isAolanAuthenticatedPage(
+          '<form><input name="userbh" /><img src="/Vcode.ASPX" /></form>',
+          uri: Uri.parse('${base}login.aspx'),
+        ),
+        isFalse,
+      );
+    });
+  });
+
+  group('奥蓝信息汇总解析', () {
+    test('解析公告列表、分类、年度、分页与详情链接', () {
+      const html = '''
+<html><body>
+<form>
+<input type="hidden" name="__VIEWSTATE" value="state" />
+<input type="hidden" name="ym" value="2" />
+<input type="hidden" name="y_cxy" value="最新信息" />
+<input type="hidden" name="xzbz" value="1" />
+<select name="year_xz">
+  <option value="2026" selected="selected">2026</option>
+  <option value="2025">2025</option>
+</select>
+<a href='javascript:xzdm("","","","最新信息")'>最新信息</a>
+<a href='javascript:xzdm("","1","0001","教育管理            ")'>教育管理</a>
+<a href="default.aspx?y_cxy=%E6%9C%80%E6%96%B0%E4%BF%A1%E6%81%AF">最新信息</a>
+<a href="#" onclick="__doPostBack('ctl00\$btnNext','')">下一页</a>
+<span id="PageCount">4</span>
+<div>共 100 条</div>
+<table>
+<tr><td><a onclick="xzdm('123', '关于期末考试安排的通知', '', '')">关于期末考试安排的通知</a></td><td>学生处</td><td>2026-12-01</td></tr>
+<tr><td><a href="../cxyxs.aspx?id=456">第二条公告</a></td><td>2026-11-30</td></tr>
+</table>
+</form>
+</body></html>
+''';
+      final page = parseAolanAnnouncementList(
+        html,
+        requestUrl: Uri.parse('${base}message/default.aspx'),
+      );
+      expect(page.items, hasLength(2));
+      expect(page.items.first.title, '关于期末考试安排的通知');
+      expect(page.items.first.date, '2026-12-01');
+      expect(page.items.first.detailUrl, '${base}cxyxs.aspx?id=123&year=2026');
+      expect(page.items.last.detailUrl, contains('/cxyxs.aspx?id=456'));
+      expect(page.items.last.detailUrl, isNot(contains('/message/cxyxs.aspx')));
+      expect(page.categories.map((c) => c.label), contains('最新信息'));
+      final education = page.categories.firstWhere((c) => c.label == '教育管理');
+      expect(education.xzdm, isTrue);
+      expect(education.yXdm, '');
+      expect(education.yYhdj, '1');
+      expect(education.yStfldm, '0001');
+      expect(page.years, ['2026', '2025']);
+      expect(page.selectedYear, '2026');
+      expect(page.page, 2);
+      expect(page.totalPages, 4);
+      expect(page.totalCount, 100);
+      expect(page.nextTarget, r'ctl00$btnNext');
+      expect(page.hasNext, isTrue);
+      expect(page.hasPrev, isTrue);
+    });
+
+    test('公告详情解析标题、时间、正文与附件', () {
+      const html = '''
+<html><body>
+<table>
+<tr><td><span id="bt">关于期末考试安排的通知</span></td></tr>
+<tr><td>发布时间：2026-12-01 10:00</td></tr>
+<tr><td><div>第一段正文<br/>第二行内容</div></td></tr>
+<tr><td>
+  <table id="MyDataList">
+    <tr><td><a onclick="down2('附件一.pdf')">附件一.pdf</a></td></tr>
+    <tr><td><span onclick="down2('报名表.docx')"></span></td></tr>
+  </table>
+</td></tr>
+</table>
+</body></html>
+''';
+      final detail = parseAolanAnnouncementDetail(
+        html,
+        requestUrl: Uri.parse('${base}cxyxs.aspx?id=123&year=2026'),
+      );
+      expect(detail.title, '关于期末考试安排的通知');
+      expect(detail.publishTime, '2026-12-01 10:00');
+      expect(detail.body, contains('第一段正文'));
+      expect(detail.body, contains('第二行内容'));
+      expect(detail.body, isNot(contains('附件一.pdf')));
+      expect(detail.attachments, contains('附件一.pdf'));
+    });
+
+    test('公告详情优先读取 tjsj 时间与 nr 正文，不混入页面其他信息', () {
+      const html = '''
+<html><body>
+<span id="bt">关于期末考试安排的通知</span>
+<span id="tjsj">2026-11-19</span>
+<span id="dw">学生处</span>
+<span id="ydcs">37</span>
+<span id="nr"><p>第一段正文</p><p>第二段正文</p></span>
+<table id="MyDataList"><tr><td><a onclick="down2('通知.pdf')">通知.pdf</a></td></tr></table>
+</body></html>
+''';
+      final detail = parseAolanAnnouncementDetail(
+        html,
+        requestUrl: Uri.parse('${base}cxyxs.aspx?id=106&year=2026'),
+      );
+      expect(detail.title, '关于期末考试安排的通知');
+      expect(detail.publishTime, '2026-11-19');
+      expect(detail.body, contains('第一段正文'));
+      expect(detail.body, contains('第二段正文'));
+      expect(detail.body, isNot(contains('学生处')));
+      expect(detail.body, isNot(contains('37')));
+      expect(detail.attachments, ['通知.pdf']);
+    });
+
+    test('首页我的消息解析标题、审批意见与时间', () {
+      const html = '''
+<html><body>
+<div onclick="xzdm('0','学生请假 辅导员审批意见:同意','','2026-12-01 09:30','mess_km')">学生请假</div>
+<div onclick="xzdm('9','其他通知','','2026-12-01','other_km')">其他通知</div>
+<div onclick="xzdm('0','节假日去向 辅导员审批意见:请按时返校','','2026-11-28 16:00','mess_km')"></div>
+</body></html>
+''';
+      final messages = parseAolanMessages(html);
+      expect(messages, hasLength(2));
+      expect(messages.first.title, '学生请假');
+      expect(messages.first.opinion, '同意');
+      expect(messages.first.time, '2026-12-01 09:30');
+      expect(messages.last.title, '节假日去向');
+      expect(messages.last.opinion, '请按时返校');
+    });
+  });
+
+  group('奥蓝手机版页面解析', () {
+    test('学生证字段与照片地址', () {
+      const html = '''
+<html><body>
+<span id="xdm">人工智能学院</span>
+<span id="bjhm">2023级软件工程1班</span>
+<span id="xh">202512340001</span>
+<span id="xm">测试同学</span>
+<span id="sshm">东苑1栋101</span>
+<img id="Image1" src="/tpxs_st.aspx?id=1" />
+</body></html>
+''';
+      final card = parseAolanStudentCard(
+        html,
+        requestUrl: Uri.parse('${base}mobile/dzxsz.aspx'),
+      );
+      expect(card.college, '人工智能学院');
+      expect(card.className, '2023级软件工程1班');
+      expect(card.studentId, '202512340001');
+      expect(card.name, '测试同学');
+      expect(card.dorm, '东苑1栋101');
+      expect(card.photoUrl, '${base}tpxs_st.aspx?id=1');
+    });
+
+    test('只读表单解析项目、原值与申报值', () {
+      const html = '''
+<html><body>
+<table>
+<tr id="sfybddm_xs2"><td><table>
+  <tr><td>项目：</td><td>是否已报到</td></tr>
+  <tr><td>原值：</td><td>是</td></tr>
+  <tr><td>申报值：</td><td><input type="text" readonly value="是" /><input type="hidden" name="sfybddm" value="1" /></td></tr>
+</table></td></tr>
+<tr id="fdyspyj_xs2"><td><table>
+  <tr><td>项目：</td><td>辅导员审批意见</td></tr>
+  <tr><td>原值：</td><td>同意</td></tr>
+  <tr><td>申报值：</td><td><input type="text" readonly value="" /></td></tr>
+</table></td></tr>
+<tr id="yxspyjdm_xs2"><td><table>
+  <tr><td>项目：</td><td>学院审批意见</td></tr>
+  <tr><td>状态值：</td><td><input type="text" readonly value="已审核" /><input type="hidden" name="yxspyjdm" value="1" /></td></tr>
+</table></td></tr>
+</table>
+</body></html>
+''';
+      final page = parseAolanFormPage(
+        html,
+        requestUrl: Uri.parse(
+          '${base}mobile/rsbulid/r_3_3_st_jjrqx.aspx?mobbz=1',
+        ),
+        fallbackTitle: '节假日去向',
+      );
+      expect(page.available, isTrue);
+      expect(page.title, '节假日去向');
+      expect(page.fields, hasLength(3));
+      final first = page.fields.first;
+      expect(first.key, 'sfybddm');
+      expect(first.label, '是否已报到');
+      expect(first.originalValue, '是');
+      expect(first.declaredValue, '是');
+      final second = page.fields[1];
+      expect(second.key, 'fdyspyj');
+      expect(second.label, '辅导员审批意见');
+      expect(second.originalValue, '同意');
+      expect(second.declaredValue, isEmpty);
+      expect(second.displayValue, '同意');
+      final third = page.fields.last;
+      expect(third.key, 'yxspyjdm');
+      expect(third.label, '学院审批意见');
+      expect(third.declaredValue, '已审核');
+    });
+
+    test('岗位应聘页面保留岗位招聘表前 13 列并丢弃操作列', () {
+      final html = '''
+<html><body>
+<table id="MyDataGrid_xj">
+  <tr><td>学院</td><td>用工科室</td><td>岗位名称</td><td>岗位性质</td><td>学生处工酬标准</td><td>用工单位工酬标准</td><td>工酬标准</td><td>岗位数</td><td>工时/岗</td><td>总共时</td><td>拟用工人数</td><td>申报</td><td>已批准</td><td></td><td></td></tr>
+  <tr><td>测试学院</td><td>测试科室</td><td>测试岗位</td><td>临时</td><td>20</td><td>20</td><td>20</td><td>5</td><td>8</td><td>40</td><td>5</td><td>5</td><td>5</td><td>详细</td><td>我要选择</td></tr>
+</table>
+</body></html>
+''';
+      final page = parseAolanFormPage(
+        html,
+        requestUrl: Uri.parse(
+          '${base}mobile/rsbulid/r_3_3_st_gwyp.aspx?mobbz=1',
+        ),
+        fallbackTitle: '岗位应聘',
+      );
+      expect(page.available, isTrue);
+      expect(page.tables, hasLength(1));
+      expect(page.tables.first.headers, [
+        '学院',
+        '用工科室',
+        '岗位名称',
+        '岗位性质',
+        '学生处工酬标准',
+        '用工单位工酬标准',
+        '工酬标准',
+        '岗位数',
+        '工时/岗',
+        '总共时',
+        '拟用工人数',
+        '申报',
+        '已批准',
+      ]);
+      expect(page.tables.first.rows, hasLength(1));
+      expect(page.tables.first.rows.first, [
+        '测试学院',
+        '测试科室',
+        '测试岗位',
+        '临时',
+        '20',
+        '20',
+        '20',
+        '5',
+        '8',
+        '40',
+        '5',
+        '5',
+        '5',
+      ]);
+    });
+
+    test('权限未开放页面返回不可用与提示', () {
+      final page = parseAolanFormPage(
+        '<html><body>权限没开放,不能使用</body></html>',
+        requestUrl: Uri.parse(
+          '${base}mobile/rsbulid/r_3_3_st_hjlx.aspx?mobbz=1',
+        ),
+        fallbackTitle: '寒假留校申请',
+      );
+      expect(page.available, isFalse);
+      expect(page.title, '寒假留校申请');
+      expect(page.notice, contains('权限没开放'));
+      expect(page.fields, isEmpty);
+    });
+  });
+
+  group('奥蓝日志脱敏', () {
+    test('密码哈希、验证码与账号按敏感字段脱敏', () {
+      expect(
+        DiagnosticRedactor.replacementForKey('pas1s'),
+        DiagnosticRedactor.secret,
+      );
+      expect(
+        DiagnosticRedactor.replacementForKey('pas2s'),
+        DiagnosticRedactor.secret,
+      );
+      expect(
+        DiagnosticRedactor.replacementForKey('vcode'),
+        DiagnosticRedactor.secret,
+      );
+      expect(
+        DiagnosticRedactor.replacementForKey('userbh'),
+        DiagnosticRedactor.personal,
+      );
+      expect(
+        DiagnosticRedactor.replacementForKey('xm'),
+        DiagnosticRedactor.personal,
+      );
+      expect(
+        DiagnosticRedactor.replacementForKey('xh'),
+        DiagnosticRedactor.personal,
+      );
+      expect(DiagnosticRedactor.replacementForKey('y_cxy'), isNull);
+    });
+  });
+
+  test('表单目录首期只包含可只读查看的申请', () {
+    expect(aolanForms.map((f) => f.km), contains('st_jjrqx'));
+    expect(aolanForms.map((f) => f.km), contains('st_gwyp'));
+    expect(
+      aolanForms.map((f) => f.label),
+      containsAll(['节假日去向', '学生请假', '岗位应聘']),
+    );
+  });
+}

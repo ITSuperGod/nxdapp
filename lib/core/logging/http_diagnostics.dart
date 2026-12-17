@@ -267,6 +267,11 @@ void _ensureBarrierRegistered() {
 Future<void> waitForPendingHttpDiagnostics() =>
     _finishPipeline ?? Future<void>.value();
 
+/// 请求的 `Options.extra` 置为 `true` 时，诊断只记录响应大小与状态，正文以
+/// [DiagnosticRedactor.personal] 整体遮蔽（用于包含姓名、学号、审批意见等
+/// 无法按字段可靠脱敏的学校页面）。
+const String diagnosticsPrivateResponseKey = 'diagnostics.privateResponse';
+
 /// 仅测试中模拟已收到正文、但诊断副本的后续写入失败。
 @visibleForTesting
 Future<void> Function(int written)? diagnosticSpoolWriteForTesting;
@@ -427,11 +432,13 @@ class _HttpExchange {
   late final _libraryReader =
       options.uri.host == CampusHosts.library &&
       options.uri.path.startsWith('/meta-local/opac/users/');
+  late final _privateResponse =
+      _libraryReader || options.extra[diagnosticsPrivateResponseKey] == true;
   late final requestBytes = _BodyCapture(
     privateBufferLimit: _librarySearch ? _BodyCapture.inlineLimit : null,
   );
   late final responseBytes = _BodyCapture(
-    privateBufferLimit: _libraryReader ? 0 : null,
+    privateBufferLimit: _privateResponse ? 0 : null,
   );
   final _bodyFiles = <String, DiagnosticBodyFile>{};
   Map<String, Object?> requestHeaders = {};
@@ -587,7 +594,7 @@ class _HttpExchange {
       'status': status,
       'status_message': statusMessage,
       'headers': responseHeaders,
-      if (!_libraryReader && !adapterReached)
+      if (!_privateResponse && !adapterReached)
         'logical_body': interceptedResponse,
       ...responseBody,
       if (!responseComplete)
@@ -637,11 +644,12 @@ class _HttpExchange {
             options.contentType,
             requestComplete,
           );
-    final responseBody = _libraryReader
+    final responseBody = _privateResponse
         ? _privateLibraryBody(
             responseBytes,
             responseComplete,
             logicalBody: interceptedResponse,
+            reason: _libraryReader ? 'library_loans' : 'private_response',
           )
         : _describeCapturedSync(
             responseBytes,
@@ -707,6 +715,7 @@ class _HttpExchange {
     bool complete, {
     Object? logicalBody,
     bool search = false,
+    String reason = 'library_loans',
   }) {
     final bytes = capture.peekBytes();
     final metadata = {
@@ -739,7 +748,7 @@ class _HttpExchange {
     return {
       ...metadata,
       'body': DiagnosticRedactor.personal,
-      'redaction_reason': search ? 'library_search_terms' : 'library_loans',
+      'redaction_reason': reason,
     };
   }
 
@@ -786,11 +795,12 @@ class _HttpExchange {
               options.contentType,
               requestComplete,
             );
-      final responseBody = _libraryReader
+      final responseBody = _privateResponse
           ? _privateLibraryBody(
               responseBytes,
               responseComplete,
               logicalBody: interceptedResponse,
+              reason: _libraryReader ? 'library_loans' : 'private_response',
             )
           : await _bodyAsync(
               responseBytes,

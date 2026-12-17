@@ -501,7 +501,7 @@ void main() {
       expect(() => registry.byId.clear(), throwsUnsupportedError);
     });
 
-    test('实际工具箱保持五张卡片及十二个宫格入口', () {
+    test('实际工具箱保持五张卡片及十三个宫格入口', () {
       expect(appRegistry.studyApps.map((app) => app.id), [
         'student-info',
         'academic',
@@ -509,7 +509,15 @@ void main() {
         'innovation-credit',
         'labor-score',
       ]);
-      expect(appRegistry.homeGridApps, hasLength(12));
+      expect(appRegistry.homeGridApps, hasLength(13));
+      final aolan = appRegistry.byId['aolan'];
+      expect(aolan?.label, '奥蓝');
+      expect(aolan?.hasEntry, isTrue);
+      expect(aolan?.isWeb, isFalse);
+      expect(aolan?.entry, isNotNull);
+      expect(aolan?.url, isNull);
+      expect(aolan?.requiresPortal, isFalse);
+      expect(aolan?.useCampusVpn, isFalse);
       final whatToEat = appRegistry.byId['what-to-eat'];
       expect(whatToEat?.label, '吃什么');
       expect(whatToEat?.hasEntry, isTrue);

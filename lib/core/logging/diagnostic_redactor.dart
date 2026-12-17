@@ -7,11 +7,11 @@ class DiagnosticRedactor {
   static const secret = '[REDACTED_SECRET]';
   static const personal = '[REDACTED_PERSONAL]';
   static final _secretKey = RegExp(
-    r'^(?:authorization|proxyauthorization|cookie|setcookie|castgc|jsessionid|enssessionid|password|passwd|pwd|pin|ticket|token|accesstoken|refreshtoken|idtoken|synjonesauth|secret|clientsecret|privatekey|privatekeypem|privatekeypkcs8pem|publickeycredential|signature|assertion|attestationobject|authenticatordata|clientdatajson|credentialid|credential|passkey|rawid|anonbiometricsd|execution|csrf|xsrf|ssaid|deviceid|devicefingerprint|multifactorbrowserfingerprint|androidid|xclientid|xdeviceid|xclientdeviceid|bfp)$',
+    r'^(?:authorization|proxyauthorization|cookie|setcookie|castgc|jsessionid|enssessionid|password|passwd|pwd|pin|pas1s|pas2s|vcode|yma|xma|zsma|ticket|token|accesstoken|refreshtoken|idtoken|synjonesauth|secret|clientsecret|privatekey|privatekeypem|privatekeypkcs8pem|publickeycredential|signature|assertion|attestationobject|authenticatordata|clientdatajson|credentialid|credential|passkey|rawid|anonbiometricsd|execution|csrf|xsrf|ssaid|deviceid|devicefingerprint|multifactorbrowserfingerprint|androidid|xclientid|xdeviceid|xclientdeviceid|bfp)$',
     caseSensitive: false,
   );
   static final _personalKey = RegExp(
-    r'^(?:studentid|studentno|studentnumber|username|account|userid|name|realname|fullname|studentname|teachername|coursename|course|score|grade|gpa|room|roomid|roomno|roomnumber|dorm|dormitory|phone|mobile|email|address|idcard|identitynumber|latitude|longitude|lat|lng|lon|location|query|keyword|search|searchword|searchtext|xh|xm|xsxm|xsmc|jsxm|jsmc|kcmc|cj|zcj|pscj|kscj|jxcj|sfzh|zjh|sjhm|lxdh|sno|cardno|cardnumber|cardname|fromaccount|orderid|resume|学号|姓名|学生姓名|教师姓名|课程名称|课程名|成绩|总评成绩|平时成绩|考试成绩|绩点|宿舍|宿舍号|房间|房间号|手机号|联系电话|身份证号|搜索词|地址)$',
+    r'^(?:studentid|studentno|studentnumber|username|account|userid|userbh|name|realname|fullname|studentname|teachername|coursename|course|score|grade|gpa|room|roomid|roomno|roomnumber|dorm|dormitory|phone|mobile|email|address|idcard|identitynumber|latitude|longitude|lat|lng|lon|location|query|keyword|search|searchword|searchtext|xh|xm|xsxm|xsmc|jsxm|jsmc|kcmc|cj|zcj|pscj|kscj|jxcj|sfzh|zjh|sjhm|lxdh|sno|cardno|cardnumber|cardname|fromaccount|orderid|resume|学号|姓名|学生姓名|教师姓名|课程名称|课程名|成绩|总评成绩|平时成绩|考试成绩|绩点|宿舍|宿舍号|房间|房间号|手机号|联系电话|身份证号|搜索词|地址)$',
     caseSensitive: false,
   );
 

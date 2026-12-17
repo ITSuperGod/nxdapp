@@ -1,6 +1,7 @@
 import '../core/app_registry.dart';
 import 'academic/academic_manifest.dart';
 import 'academic_plan/academic_plan_manifest.dart';
+import 'aolan/aolan_manifest.dart';
 import 'bulletin/bulletin_manifest.dart';
 import 'campus_card/campus_card_manifest.dart';
 import 'canteen/canteen_manifest.dart';
@@ -32,6 +33,7 @@ final appRegistry = AppRegistry([
   // 考试安排：课表考试在主页的直观入口（issue #30），数据复用课表。
   examScheduleManifest,
   studentInfoManifest,
+  aolanManifest,
   academicManifest,
   creditCategoriesManifest,
   academicPlanManifest,

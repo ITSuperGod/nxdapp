@@ -405,6 +405,7 @@ class AppLog {
     CampusHosts.cxcyjy: 'innovation',
     CampusHosts.cxxf: 'innovation',
     CampusHosts.meeting: 'meeting',
+    CampusHosts.aolan: 'aolan',
     CampusHosts.vpnController: 'vpn',
     CampusHosts.shuttleApi: 'shuttle',
     Uri.tryParse(kCampusShuttlePageUrl)?.host: 'shuttle',

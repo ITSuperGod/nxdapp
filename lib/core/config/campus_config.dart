@@ -56,5 +56,6 @@ abstract final class CampusHosts {
   static final cxcyjy = 'cxcyjy.$kCampusRootDomain';
   static final cxxf = 'cxxf.$kCampusRootDomain';
   static final meeting = 'meeting.$kCampusRootDomain';
+  static final aolan = 'stu.$kCampusRootDomain';
   static final vpnController = 'client.vpn.$kCampusRootDomain';
 }

@@ -46,6 +46,9 @@ enum AppToolGlyph {
 
   /// 场馆预约：球拍与羽毛球。
   venue,
+
+  /// 奥蓝系统：带印章的学生档案文档。
+  aolan,
 }
 
 /// 按 [glyph] 绘制一个 [AppToolGlyph]。
@@ -116,6 +119,8 @@ class _ToolGlyphPainter extends CustomPainter {
         _sunshineRun(canvas, stroke);
       case AppToolGlyph.venue:
         _venue(canvas, stroke);
+      case AppToolGlyph.aolan:
+        _aolan(canvas, stroke, fill);
     }
     canvas.restore();
   }
@@ -364,6 +369,27 @@ class _ToolGlyphPainter extends CustomPainter {
       ..lineTo(18.2, 11.0)
       ..lineTo(19.4, 7.4);
     canvas.drawPath(skirt, stroke);
+  }
+
+  void _aolan(Canvas canvas, Paint stroke, Paint fill) {
+    // 学生档案：折角文档 + 两行文字 + 右下角印章。
+    final doc = Path()
+      ..moveTo(6.0, 3.4)
+      ..lineTo(14.0, 3.4)
+      ..lineTo(18.8, 8.2)
+      ..lineTo(18.8, 20.6)
+      ..lineTo(6.0, 20.6)
+      ..close();
+    canvas.drawPath(doc, stroke);
+    final fold = Path()
+      ..moveTo(14.0, 3.4)
+      ..lineTo(14.0, 8.2)
+      ..lineTo(18.8, 8.2);
+    canvas.drawPath(fold, stroke);
+    canvas.drawLine(const Offset(8.6, 11.0), const Offset(13.6, 11.0), stroke);
+    canvas.drawLine(const Offset(8.6, 13.8), const Offset(13.0, 13.8), stroke);
+    canvas.drawCircle(const Offset(14.6, 17.0), 2.0, stroke);
+    canvas.drawCircle(const Offset(14.6, 17.0), 0.7, fill);
   }
 
   @override
