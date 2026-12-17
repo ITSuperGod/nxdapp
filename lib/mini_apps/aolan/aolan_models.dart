@@ -167,6 +167,60 @@ class AolanAnnouncementPage {
   }
 }
 
+const _aolanArchiveExtensions = {
+  'zip',
+  'rar',
+  '7z',
+  'tar',
+  'gz',
+  'gzip',
+  'bz2',
+  'xz',
+  'zst',
+  'tgz',
+  'tbz2',
+  'txz',
+  'cab',
+  'iso',
+  'lzh',
+  'lz',
+  'lzma',
+};
+
+/// 取文件名里的最后一段小写扩展名；没有扩展名或不是字母数字时返回 `null`。
+String? aolanAttachmentExtension(String name) {
+  final cleaned = name.trim();
+  final dot = cleaned.lastIndexOf('.');
+  if (dot <= 0 || dot == cleaned.length - 1) return null;
+  final extension = cleaned.substring(dot + 1).toLowerCase();
+  if (!RegExp(r'^[a-z0-9]{1,10}$').hasMatch(extension)) return null;
+  return extension;
+}
+
+/// 文件名或下载地址是否指向压缩包（压缩包不在 App 内解压或打开）。
+bool isAolanArchiveName(String name) {
+  final extension = aolanAttachmentExtension(name);
+  return extension != null && _aolanArchiveExtensions.contains(extension);
+}
+
+/// 公告正文里的一个附件。
+@immutable
+class AolanAttachment {
+  const AolanAttachment({required this.name, this.downloadUrl});
+
+  /// 页面显示的附件名称。
+  final String name;
+
+  /// 奥蓝下载地址；页面未给出可解析的下载参数时为 `null`。
+  final String? downloadUrl;
+
+  /// 是否已解析出下载地址。
+  bool get canDownload => downloadUrl != null && downloadUrl!.isNotEmpty;
+
+  /// 是否是压缩包（只提示不支持，不下载也不打开）。
+  bool get isArchive => isAolanArchiveName(name);
+}
+
 /// 公告正文详情。
 @immutable
 class AolanAnnouncementDetail {
@@ -186,8 +240,8 @@ class AolanAnnouncementDetail {
   /// 正文纯文本，保留段落与表格行的换行。
   final String body;
 
-  /// 附件名称列表（首期只读展示，不提供下载）。
-  final List<String> attachments;
+  /// 附件列表（含当前登录态下的下载地址）。
+  final List<AolanAttachment> attachments;
 }
 
 /// 首页「我的消息」中的一条消息。
@@ -317,13 +371,14 @@ class AolanFormPage {
   final List<AolanFormTable> tables;
 }
 
-/// 申请表单目录项的静态描述。
+/// 只读查看的服务项静态描述。
 @immutable
 class AolanFormDefinition {
   const AolanFormDefinition({
     required this.km,
     required this.label,
     required this.description,
+    required this.section,
   });
 
   /// 学校手机版菜单标识，对应 `/mobile/rsbulid/r_3_3_<km>.aspx`。
@@ -334,41 +389,161 @@ class AolanFormDefinition {
 
   /// 说明文字。
   final String description;
+
+  /// 所属学校菜单分组，如「个人信息」「辅导员评测」。
+  final String section;
 }
 
-/// 首期只读查看的申请表单列表。
+/// 首期只读查看的服务项列表，按学校手机版菜单顺序分组。
 const List<AolanFormDefinition> aolanForms = [
+  AolanFormDefinition(
+    km: 'st_jbxg',
+    label: '我的基本信息',
+    description: '查看学籍、联系方式等基本信息',
+    section: '个人信息',
+  ),
+  AolanFormDefinition(
+    km: 'st_jbjt',
+    label: '家庭成员信息',
+    description: '查看家庭成员登记信息',
+    section: '个人信息',
+  ),
+  AolanFormDefinition(
+    km: 'st_jkxxdjb',
+    label: '健康信息登记表',
+    description: '查看健康信息登记内容',
+    section: '个人信息',
+  ),
+  AolanFormDefinition(
+    km: 'st_grqxjl',
+    label: '个人求学经历',
+    description: '查看个人求学经历记录',
+    section: '个人信息',
+  ),
+  AolanFormDefinition(
+    km: 'st_jtda',
+    label: '家庭档案',
+    description: '查看家庭结构与家庭情况',
+    section: '个人信息',
+  ),
   AolanFormDefinition(
     km: 'st_jjrqx',
     label: '节假日去向',
     description: '查看节假日去向登记与审批意见',
+    section: '事务大厅',
   ),
-  AolanFormDefinition(km: 'st_xsqj', label: '学生请假', description: '查看请假申请与审批进度'),
   AolanFormDefinition(
-    km: 'st_knrd',
-    label: '困难生认定',
-    description: '查看困难生认定申请状态',
+    km: 'st_xsqj',
+    label: '学生请假',
+    description: '查看请假申请与审批进度',
+    section: '事务大厅',
   ),
-  AolanFormDefinition(km: 'st_mzpy', label: '民主评议', description: '查看民主评议填写状态'),
-  AolanFormDefinition(
-    km: 'st_qzsq',
-    label: '勤助申请',
-    description: '查看勤工助学申请与审批状态',
-  ),
-  AolanFormDefinition(km: 'st_gwyp', label: '岗位应聘', description: '查看已发布的岗位信息'),
   AolanFormDefinition(
     km: 'st_hjlx',
     label: '寒假留校申请',
     description: '查看寒假留校申请状态',
+    section: '事务大厅',
   ),
   AolanFormDefinition(
     km: 'st_sjlxsq',
     label: '暑假留校申请',
     description: '查看暑假留校申请状态',
+    section: '事务大厅',
+  ),
+  AolanFormDefinition(
+    km: 'st_knrd',
+    label: '困难生认定',
+    description: '查看困难生认定申请状态',
+    section: '资助',
+  ),
+  AolanFormDefinition(
+    km: 'st_mzpy',
+    label: '民主评议',
+    description: '查看民主评议填写状态',
+    section: '资助',
   ),
   AolanFormDefinition(
     km: 'st_fzxzz',
     label: '发展型资助',
     description: '查看发展型资助申请状态',
+    section: '资助',
+  ),
+  AolanFormDefinition(
+    km: 'st_qzsq',
+    label: '勤助申请',
+    description: '查看勤工助学申请与审批状态',
+    section: '勤工助学',
+  ),
+  AolanFormDefinition(
+    km: 'st_gwyp',
+    label: '岗位应聘',
+    description: '查看已发布的岗位信息',
+    section: '勤工助学',
+  ),
+  AolanFormDefinition(
+    km: 'st_hp_zh',
+    label: '同学互评',
+    description: '查看综合测评同学互评填写状态',
+    section: '学业学风',
+  ),
+  AolanFormDefinition(
+    km: 'st_xscgdj',
+    label: '学生成果登记',
+    description: '查看学生成果登记与审批状态',
+    section: '学业学风',
+  ),
+  AolanFormDefinition(
+    km: 'st_xskyjz',
+    label: '学生考研进展',
+    description: '查看考研意向与报名进展',
+    section: '学业学风',
+  ),
+  AolanFormDefinition(
+    km: 'st_xsgb',
+    label: '学生工作',
+    description: '查看学生工作任职与经历',
+    section: '成长记录',
+  ),
+  AolanFormDefinition(
+    km: 'st_jnzc',
+    label: '技能专长',
+    description: '查看技能证书与专长登记',
+    section: '成长记录',
+  ),
+  AolanFormDefinition(
+    km: 'st_kcjl',
+    label: '科技创新记录',
+    description: '查看科技创新奖项记录',
+    section: '成长记录',
+  ),
+  AolanFormDefinition(
+    km: 'st_zsjsjl',
+    label: '知识竞赛记录',
+    description: '查看知识竞赛获奖记录',
+    section: '成长记录',
+  ),
+  AolanFormDefinition(
+    km: 'st_wtjsjl',
+    label: '文体竞赛记录',
+    description: '查看文体竞赛获奖记录',
+    section: '成长记录',
+  ),
+  AolanFormDefinition(
+    km: 'st_rcgldj',
+    label: '日常管理登记',
+    description: '查看日常管理登记内容',
+    section: '成长记录',
+  ),
+  AolanFormDefinition(
+    km: 'st_fdyue',
+    label: '辅导员评测',
+    description: '查看辅导员测评指标与已填评分',
+    section: '辅导员评测',
+  ),
+  AolanFormDefinition(
+    km: 'st_bzrcp',
+    label: '班主任测评',
+    description: '查看班主任测评指标与已填评分',
+    section: '辅导员评测',
   ),
 ];

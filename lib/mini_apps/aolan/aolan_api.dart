@@ -62,6 +62,17 @@ class AolanLoginOutcome {
   final String? message;
 }
 
+/// 一次附件下载的结果：原始字节与可选的服务器文件名。
+class AolanAttachmentDownload {
+  const AolanAttachmentDownload({required this.bytes, this.fileName});
+
+  /// 附件内容。
+  final Uint8List bytes;
+
+  /// 服务器在 `Content-Disposition` 中给出的文件名；未提供时为 `null`。
+  final String? fileName;
+}
+
 /// 奥蓝只读接口抽象，便于控制器测试替换。
 abstract interface class AolanGateway {
   Future<AolanLoginPageInfo> fetchLoginPage();
@@ -97,6 +108,9 @@ abstract interface class AolanGateway {
   });
 
   Future<AolanAnnouncementDetail> fetchAnnouncementDetail(String url);
+
+  /// 携带奥蓝会话下载附件；返回文件字节及可选的服务器文件名。
+  Future<AolanAttachmentDownload> downloadAttachment(String url);
 
   Future<AolanStudentCard> fetchStudentCard();
 
@@ -504,6 +518,62 @@ class AolanApi implements AolanGateway {
       });
 
   @override
+  Future<AolanAttachmentDownload> downloadAttachment(String url) =>
+      _log.operation('aolan.attachment', () async {
+        final Uri uri;
+        try {
+          uri = _allowedUri(Uri.parse(url));
+        } on FormatException {
+          throw const AolanException('附件下载地址格式无效');
+        }
+        final response = await _send(
+          'GET',
+          uri,
+          followRedirects: true,
+          receiveTimeout: const Duration(minutes: 3),
+          headers: {'Accept': '*/*', 'Referer': '${_base.origin}/'},
+        );
+        if (response.statusCode < 200 || response.statusCode >= 300) {
+          throw AolanException('附件下载失败（HTTP ${response.statusCode}）');
+        }
+        final bytes = response.bytes;
+        if (bytes.isEmpty) {
+          throw const AolanException('附件内容为空');
+        }
+        final contentType =
+            (response.headers.value(HttpHeaders.contentTypeHeader) ?? '')
+                .toLowerCase();
+        final looksHtml =
+            contentType.contains('text/html') ||
+            contentType.contains('application/xhtml') ||
+            _looksLikeHtmlBytes(bytes);
+        if (looksHtml) {
+          final text = _decodeHtml(response);
+          final path = response.uri.path.toLowerCase();
+          if (isAolanLoginHtml(text) ||
+              path.endsWith('/login.aspx') ||
+              path.endsWith('/mobile/login.aspx')) {
+            throw const AolanException('登录状态已失效，请重新登录', sessionExpired: true);
+          }
+          if (text.contains('已不存在') || text.contains('不存在')) {
+            throw const AolanException('附件已不存在或已被删除');
+          }
+          throw const AolanException('附件下载失败：服务器未返回文件');
+        }
+        _log.debug(
+          'attachment.downloaded',
+          fields: {
+            'size_bytes': bytes.length,
+            'content_type': contentType.isEmpty ? 'unknown' : contentType,
+          },
+        );
+        return AolanAttachmentDownload(
+          bytes: bytes,
+          fileName: _attachmentFileName(response.headers),
+        );
+      });
+
+  @override
   Future<AolanStudentCard> fetchStudentCard() =>
       _log.operation('aolan.student_card', () async {
         final response = await _send(
@@ -588,6 +658,7 @@ class AolanApi implements AolanGateway {
     Map<String, String>? form,
     Map<String, String>? headers,
     bool followRedirects = true,
+    Duration? receiveTimeout,
     // 奥蓝登录后的每个页面顶部都含「欢迎你: 姓名」，公告/消息/学生证/表单
     // 也都带个人信息，因此默认整条响应正文只记录脱敏占位。
     bool privateResponse = true,
@@ -614,6 +685,7 @@ class AolanApi implements AolanGateway {
             followRedirects: false,
             validateStatus: (status) => status != null && status < 600,
             contentType: contentType,
+            receiveTimeout: receiveTimeout,
             headers: currentHeaders.isEmpty ? null : currentHeaders,
             extra: privateResponse
                 ? const {diagnosticsPrivateResponseKey: true}
@@ -785,6 +857,48 @@ class AolanApi implements AolanGateway {
       _ => '请求失败，请稍后重试',
     };
   }
+}
+
+/// 从 `Content-Disposition` 中提取文件名，支持普通 `filename` 与 `filename*`。
+///
+/// 奥蓝返回的文件名是百分号编码（如 `%E9%80%9A%E7%9F%A5.pdf`），这里尽力解码；
+/// 无法解码或路径部分异常时回退为 `null`，由调用方使用页面上的显示名称。
+String? _attachmentFileName(Headers headers) {
+  final raw = headers.value('content-disposition');
+  if (raw == null || raw.isEmpty) return null;
+  String? candidate;
+  final starMatch = RegExp(
+    r'''filename\*\s*=\s*[^']*'[^']*'([^;]+)''',
+    caseSensitive: false,
+  ).firstMatch(raw);
+  if (starMatch != null) {
+    candidate = starMatch[1]?.trim();
+  }
+  if (candidate == null || candidate.isEmpty) {
+    final plainMatch = RegExp(
+      r'''filename\s*=\s*(?:"([^"]*)"|([^;]+))''',
+      caseSensitive: false,
+    ).firstMatch(raw);
+    candidate = (plainMatch?[1] ?? plainMatch?[2])?.trim();
+  }
+  if (candidate == null || candidate.isEmpty) return null;
+  var fileName = candidate;
+  if (fileName.contains('%')) {
+    try {
+      final decoded = Uri.decodeComponent(fileName);
+      if (!decoded.contains('\uFFFD')) fileName = decoded;
+    } catch (_) {
+      // 保留原始文件名，后续由调用方清洗。
+    }
+  }
+  final last = fileName
+      .replaceAll('\\', '/')
+      .split('/')
+      .last
+      .replaceAll(RegExp(r'[\x00-\x1f\x7f]'), '')
+      .trim();
+  if (last.isEmpty || last == '.' || last == '..') return null;
+  return last;
 }
 
 class _AolanResponse {

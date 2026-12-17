@@ -1,7 +1,10 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 
+import '../../core/app_directories.dart';
 import 'aolan_api.dart';
 import 'aolan_cookie_store.dart';
 import 'aolan_models.dart';
@@ -355,6 +358,84 @@ class AolanController extends ChangeNotifier {
     announcementTotalCount = page.totalCount;
   }
 
+  /// 下载公告附件到应用缓存目录，返回可直接交给系统应用打开的文件。
+  ///
+  /// 压缩包会被拒绝；下载过程沿用奥蓝独立会话，登录态失效时自动退回登录页。
+  Future<File> downloadAttachment(AolanAttachment attachment) async {
+    if (attachment.isArchive) {
+      throw const AolanException('压缩包暂不支持在线打开');
+    }
+    final url = attachment.downloadUrl;
+    if (url == null || url.isEmpty) {
+      throw const AolanException('该附件暂不支持下载');
+    }
+    try {
+      final download = await _api.downloadAttachment(url);
+      final rawServerName = download.fileName?.trim();
+      final serverName = rawServerName == null || rawServerName.isEmpty
+          ? null
+          : rawServerName;
+      if ((serverName != null && isAolanArchiveName(serverName)) ||
+          isAolanArchiveName(attachment.name)) {
+        throw const AolanException('压缩包暂不支持在线打开');
+      }
+      return await _saveAttachment(attachment, download, serverName);
+    } on AolanException catch (error) {
+      if (error.sessionExpired) _handleSessionExpired(error.message);
+      rethrow;
+    }
+  }
+
+  Future<File> _saveAttachment(
+    AolanAttachment attachment,
+    AolanAttachmentDownload download,
+    String? serverName,
+  ) async {
+    final cache = await AppDirectories.temporary();
+    final separator = Platform.pathSeparator;
+    final directory = Directory('${cache.path}${separator}aolan_attachments');
+    await directory.create(recursive: true);
+    final target = await directory.createTemp('attachment-');
+    try {
+      var name = _sanitizeAttachmentName(serverName ?? attachment.name);
+      if (aolanAttachmentExtension(name) == null) {
+        final extension =
+            aolanAttachmentExtension(attachment.name) ??
+            aolanAttachmentExtension(serverName ?? '');
+        if (extension != null) name = '$name.$extension';
+      }
+      final file = File('${target.path}$separator$name');
+      await file.writeAsBytes(download.bytes, flush: true);
+      await _trimAttachmentCache(directory, preserve: target);
+      return file;
+    } catch (_) {
+      try {
+        await target.delete(recursive: true);
+      } on FileSystemException {
+        // 清理失败时保留原始写入错误。
+      }
+      rethrow;
+    }
+  }
+
+  /// 调用原生通道把已下载的附件交给系统应用选择器打开。
+  Future<void> openDownloadedAttachment(File file) async {
+    final mimeType = _mimeTypeForName(file.path);
+    try {
+      await const MethodChannel(
+        'com.itsupergod.xingli/attachment_actions',
+      ).invokeMethod<void>('open', {'path': file.path, 'mimeType': ?mimeType});
+    } on MissingPluginException {
+      throw const AolanException('当前平台暂不支持调用系统应用打开附件');
+    } on PlatformException catch (error) {
+      final message = switch (error.code) {
+        'no_app' => '本机没有可打开此附件的应用',
+        _ => '无法用其他应用打开此附件，请重试',
+      };
+      throw AolanException(message);
+    }
+  }
+
   /// 打开公告详情；登录态失效时自动退回登录页。
   Future<AolanAnnouncementDetail> fetchAnnouncementDetail(String url) async {
     try {
@@ -531,4 +612,138 @@ class AolanController extends ChangeNotifier {
     if (_ownsApi) _api.close();
     super.dispose();
   }
+}
+
+String _sanitizeAttachmentName(String raw) {
+  var name = raw.trim().split(RegExp(r'[/\\]')).last.trim();
+  name = name.replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1f\x7f]'), '_');
+  while (name.startsWith('.')) {
+    name = name.substring(1);
+  }
+  name = name.trim();
+  if (name.isEmpty) name = '奥蓝附件';
+  if (name.length > 120) {
+    final extension = aolanAttachmentExtension(name);
+    if (extension != null && extension.length + 1 < 120) {
+      final base = name.substring(0, name.length - extension.length - 1);
+      name = '${base.substring(0, 120 - extension.length - 1)}.$extension';
+    } else {
+      name = name.substring(0, 120);
+    }
+  }
+  return name;
+}
+
+Future<void> _trimAttachmentCache(
+  Directory directory, {
+  required Directory preserve,
+  Duration maxAge = const Duration(days: 7),
+  int maxBytes = 128 * 1024 * 1024,
+}) async {
+  try {
+    final cutoff = DateTime.now().subtract(maxAge);
+    final entries =
+        <({FileSystemEntity entity, int bytes, DateTime modified})>[];
+    await for (final entity in directory.list(followLinks: false)) {
+      try {
+        if (await FileSystemEntity.identical(entity.path, preserve.path)) {
+          continue;
+        }
+      } on FileSystemException {
+        continue;
+      }
+      final info = await _cacheEntryInfo(entity);
+      if (info == null) continue;
+      entries.add((entity: entity, bytes: info.bytes, modified: info.modified));
+    }
+    entries.sort((a, b) => b.modified.compareTo(a.modified));
+    final preserved = await _cacheEntryInfo(preserve);
+    var keptBytes = preserved?.bytes ?? 0;
+    for (final entry in entries) {
+      final expired = entry.modified.isBefore(cutoff);
+      final overBudget = keptBytes + entry.bytes > maxBytes;
+      if (expired || overBudget) {
+        try {
+          await entry.entity.delete(recursive: true);
+        } on FileSystemException {
+          // 单个缓存清理失败不影响当前附件。
+        }
+      } else {
+        keptBytes += entry.bytes;
+      }
+    }
+  } on FileSystemException {
+    // 缓存清理失败不影响当前附件下载结果。
+  }
+}
+
+Future<({int bytes, DateTime modified})?> _cacheEntryInfo(
+  FileSystemEntity entity,
+) async {
+  try {
+    if (entity is File) {
+      final stat = await entity.stat();
+      return (bytes: stat.size, modified: stat.modified);
+    }
+    if (entity is Directory) {
+      var bytes = 0;
+      DateTime? newest;
+      await for (final child in entity.list(
+        recursive: true,
+        followLinks: false,
+      )) {
+        if (child is! File) continue;
+        final stat = await child.stat();
+        bytes += stat.size;
+        if (newest == null || stat.modified.isAfter(newest)) {
+          newest = stat.modified;
+        }
+      }
+      final modified = newest ?? (await entity.stat()).modified;
+      return (bytes: bytes, modified: modified);
+    }
+  } on FileSystemException {
+    return null;
+  }
+  return null;
+}
+
+String? _mimeTypeForName(String name) {
+  final extension = aolanAttachmentExtension(name);
+  if (extension == null) return null;
+  return switch (extension) {
+    'pdf' => 'application/pdf',
+    'doc' => 'application/msword',
+    'docx' =>
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'xls' => 'application/vnd.ms-excel',
+    'xlsx' =>
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'ppt' => 'application/vnd.ms-powerpoint',
+    'pptx' => 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    'txt' => 'text/plain',
+    'rtf' => 'application/rtf',
+    'csv' => 'text/csv',
+    'md' => 'text/markdown',
+    'png' => 'image/png',
+    'jpg' || 'jpeg' => 'image/jpeg',
+    'gif' => 'image/gif',
+    'webp' => 'image/webp',
+    'bmp' => 'image/bmp',
+    'mp4' || 'm4v' => 'video/mp4',
+    'mov' => 'video/quicktime',
+    'webm' => 'video/webm',
+    'mkv' => 'video/x-matroska',
+    'avi' => 'video/x-msvideo',
+    '3gp' => 'video/3gpp',
+    'flv' => 'video/x-flv',
+    'wmv' => 'video/x-ms-wmv',
+    'mp3' => 'audio/mpeg',
+    'wav' => 'audio/wav',
+    'm4a' => 'audio/mp4',
+    'aac' => 'audio/aac',
+    'ogg' => 'audio/ogg',
+    'flac' => 'audio/flac',
+    _ => null,
+  };
 }

@@ -13,11 +13,11 @@ import 'aolan_models.dart';
 import 'aolan_student_card_view.dart';
 import 'aolan_widgets.dart';
 
-/// 奥蓝学生管理系统原生小程序（首期只读）。
+/// 奥蓝学生管理系统原生小程序（只读）。
 ///
 /// 独立账号密码 + 图形验证码登录，只保存会话 Cookie；登录后直接进入主界面，
 /// 忽略学校的强制修改密码提示。四个板块：公告通知、我的消息、学生证、
-/// 申请表单只读状态。
+/// 事务（个人信息、申请与测评只读状态）。
 class AolanPage extends StatefulWidget {
   const AolanPage({super.key, this.controller});
 
@@ -180,7 +180,7 @@ class _AolanHomeTabsState extends State<_AolanHomeTabs>
               Tab(text: '公告'),
               Tab(text: '消息'),
               Tab(text: '学生证'),
-              Tab(text: '申请'),
+              Tab(text: '事务'),
             ],
           ),
         ),

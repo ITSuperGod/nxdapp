@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../core/app_snack_bar.dart';
 import '../../core/colors.dart';
 import 'aolan_api.dart';
 import 'aolan_controller.dart';
@@ -27,11 +28,44 @@ class AolanAnnouncementDetailPage extends StatefulWidget {
 class _AolanAnnouncementDetailPageState
     extends State<AolanAnnouncementDetailPage> {
   late Future<AolanAnnouncementDetail> _future;
+  String? _openingName;
 
   @override
   void initState() {
     super.initState();
     _load();
+  }
+
+  Future<void> _openAttachment(AolanAttachment attachment) async {
+    if (_openingName != null) return;
+    final messenger = ScaffoldMessenger.of(context);
+    void showHint(String message) {
+      if (!mounted) return;
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(AppSnackBar(content: Text(message)));
+    }
+
+    if (attachment.isArchive) {
+      showHint('压缩包暂不支持在线打开');
+      return;
+    }
+    if (!attachment.canDownload) {
+      showHint('该附件暂不支持下载');
+      return;
+    }
+    setState(() => _openingName = attachment.name);
+    try {
+      final file = await widget.controller.downloadAttachment(attachment);
+      if (!mounted) return;
+      await widget.controller.openDownloadedAttachment(file);
+    } on AolanException catch (error) {
+      showHint(error.message);
+    } catch (_) {
+      showHint('附件打开失败，请稍后重试');
+    } finally {
+      if (mounted) setState(() => _openingName = null);
+    }
   }
 
   void _load() {
@@ -129,38 +163,20 @@ class _AolanAnnouncementDetailPageState
                     if (detail.attachments.isNotEmpty) ...[
                       const SizedBox(height: 18),
                       Text(
-                        '附件（仅展示，本版本不提供下载）',
+                        '附件（点击文档、视频等可用系统应用打开，压缩包暂不支持）',
                         style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
                           color: palette.labelText,
                         ),
                       ),
-                      const SizedBox(height: 8),
-                      for (final name in detail.attachments)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 5),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Icon(
-                                Icons.attach_file_rounded,
-                                size: 17,
-                                color: palette.hint,
-                              ),
-                              const SizedBox(width: 6),
-                              Expanded(
-                                child: Text(
-                                  name,
-                                  style: TextStyle(
-                                    fontSize: 13.5,
-                                    height: 1.4,
-                                    color: palette.titleText,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
+                      const SizedBox(height: 6),
+                      for (final attachment in detail.attachments)
+                        _AttachmentTile(
+                          attachment: attachment,
+                          opening: _openingName == attachment.name,
+                          enabled: _openingName == null,
+                          onTap: () => unawaited(_openAttachment(attachment)),
                         ),
                     ],
                   ],
@@ -169,6 +185,96 @@ class _AolanAnnouncementDetailPageState
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+class _AttachmentTile extends StatelessWidget {
+  const _AttachmentTile({
+    required this.attachment,
+    required this.opening,
+    required this.enabled,
+    required this.onTap,
+  });
+
+  final AolanAttachment attachment;
+  final bool opening;
+  final bool enabled;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    final unsupported = attachment.isArchive || !attachment.canDownload;
+    return InkWell(
+      onTap: enabled && !unsupported ? onTap : null,
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 7),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 1),
+              child: Icon(
+                unsupported
+                    ? Icons.lock_outline_rounded
+                    : Icons.attach_file_rounded,
+                size: 17,
+                color: unsupported ? palette.hint : palette.accent,
+              ),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    attachment.name,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      height: 1.4,
+                      color: unsupported
+                          ? palette.labelText
+                          : palette.titleText,
+                    ),
+                  ),
+                  if (attachment.isArchive)
+                    Text(
+                      '压缩包暂不支持在线打开',
+                      style: TextStyle(fontSize: 11.5, color: palette.hint),
+                    )
+                  else if (!attachment.canDownload)
+                    Text(
+                      '暂不支持下载',
+                      style: TextStyle(fontSize: 11.5, color: palette.hint),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Padding(
+              padding: const EdgeInsets.only(top: 1),
+              child: opening
+                  ? SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: palette.accent,
+                      ),
+                    )
+                  : Icon(
+                      unsupported
+                          ? Icons.block_rounded
+                          : Icons.open_in_new_rounded,
+                      size: 15,
+                      color: palette.hint,
+                    ),
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -76,12 +76,12 @@ class _AolanFormDetailPageState extends State<AolanFormDetailPage> {
     final palette = AppPalette.of(context);
     if (page == null) {
       if (loading) {
-        return const AolanLoadingView(label: '正在加载申请状态…');
+        return const AolanLoadingView(label: '正在加载只读内容…');
       }
       if (error != null) {
         return AolanStateView(
           icon: Icons.cloud_off_rounded,
-          title: '申请状态加载失败',
+          title: '内容加载失败',
           message: error,
           actionLabel: '重试',
           onAction: () =>
@@ -183,7 +183,7 @@ class _AolanFormDetailPageState extends State<AolanFormDetailPage> {
         const AolanStateView(
           icon: Icons.inbox_outlined,
           title: '暂无可展示内容',
-          message: '可能尚未填写或提交该申请。',
+          message: '可能尚未填写或提交，或学校暂未开放填写。',
         ),
       Padding(
         padding: const EdgeInsets.fromLTRB(4, 2, 4, 0),

@@ -61,6 +61,21 @@ String normalizeAolanText(String? raw) => (raw ?? '')
     .replaceAll(RegExp(r'\s+'), ' ')
     .trim();
 
+/// 把奥蓝 `down2(...)` 里的百分号编码文件名还原为可读名称；编码不完整时保留原文。
+String _decodeAolanAttachmentFileName(String raw) {
+  var value = raw.trim();
+  if (value.isEmpty) return '';
+  if (value.contains('%')) {
+    try {
+      final decoded = Uri.decodeComponent(value);
+      if (!decoded.contains('\uFFFD')) value = decoded;
+    } catch (_) {
+      // 不完整的百分号编码或非 UTF-8 字节时保留原字符串。
+    }
+  }
+  return normalizeAolanText(value);
+}
+
 /// 从 `<meta http-equiv="refresh">` 中解析跳转目标。
 String? aolanMetaRefreshTarget(String html) {
   final meta = RegExp(
@@ -636,32 +651,107 @@ AolanAnnouncementDetail parseAolanAnnouncementDetail(
     title = _cleanDocumentTitle(doc.querySelector('title')?.text);
   }
 
-  final attachments = <String>[];
-  void addAttachment(String name) {
-    final cleaned = normalizeAolanText(name);
-    if (cleaned.isNotEmpty && !attachments.contains(cleaned)) {
-      attachments.add(cleaned);
+  final attachmentDrafts =
+      <({String name, String? fileArgument, String? directUrl})>[];
+  final seenAttachmentDrafts = <String>{};
+  void addAttachmentDraft(
+    String rawName, {
+    String? fileArgument,
+    String? directUrl,
+  }) {
+    final cleaned = normalizeAolanText(rawName);
+    if (cleaned.isEmpty) return;
+    final key = '$cleaned\u0000${fileArgument ?? ''}\u0000${directUrl ?? ''}';
+    if (!seenAttachmentDrafts.add(key)) return;
+    attachmentDrafts.add((
+      name: cleaned,
+      fileArgument: fileArgument,
+      directUrl: directUrl,
+    ));
+  }
+
+  final downloadPattern = RegExp(r'''down2\(\s*(['"])(.*?)\1''', dotAll: true);
+  String? resolveDirectAttachment(String rawHref) {
+    final trimmed = rawHref.trim();
+    if (trimmed.isEmpty) return null;
+    final lower = trimmed.toLowerCase();
+    if (lower.startsWith('#') || lower.startsWith('javascript:')) return null;
+    try {
+      final resolved = requestUrl.resolve(trimmed);
+      if ((resolved.scheme != 'http' && resolved.scheme != 'https') ||
+          resolved.host.toLowerCase() != requestUrl.host.toLowerCase() ||
+          resolved.port != requestUrl.port) {
+        return null;
+      }
+      final pathLower = resolved.path.toLowerCase();
+      if (pathLower.endsWith('.aspx') && !pathLower.endsWith('/aldfdnf.aspx')) {
+        return null;
+      }
+      return resolved.toString();
+    } on FormatException {
+      return null;
     }
   }
 
   if (dataList != null) {
-    for (final anchor in dataList.querySelectorAll('a')) {
-      addAttachment(anchor.text);
-    }
-    for (final element in dataList.querySelectorAll('[onclick]')) {
+    for (final element in dataList.querySelectorAll('a, [onclick]')) {
       final onclick = element.attributes['onclick'] ?? '';
-      if (!onclick.contains('down2(')) continue;
-      final label = normalizeAolanText(element.text);
-      if (label.isNotEmpty) {
-        addAttachment(label);
-        continue;
+      final match = downloadPattern.firstMatch(onclick);
+      final fileArgument = match?[2];
+      final directUrl = fileArgument == null
+          ? resolveDirectAttachment(element.attributes['href'] ?? '')
+          : null;
+      var label = normalizeAolanText(element.text);
+      if (label.isEmpty && fileArgument != null) {
+        label = _decodeAolanAttachmentFileName(fileArgument);
       }
-      final match = RegExp(
-        r'''down2\(\s*(['"])(.*?)\1''',
-        dotAll: true,
-      ).firstMatch(onclick);
-      if (match != null) addAttachment(match[2] ?? '');
+      if (label.isEmpty && directUrl != null) {
+        final segments = Uri.tryParse(directUrl)?.pathSegments ?? const [];
+        if (segments.isNotEmpty) {
+          label = _decodeAolanAttachmentFileName(segments.last);
+        }
+      }
+      addAttachmentDraft(
+        label,
+        fileArgument: fileArgument,
+        directUrl: directUrl,
+      );
     }
+  }
+
+  List<AolanAttachment> buildAttachments(String? publishTime) {
+    final rawYear =
+        RegExp(r'(20\d{2})').firstMatch(timeElement)?[1] ??
+        RegExp(r'(20\d{2})').firstMatch(publishTime ?? '')?[1] ??
+        requestUrl.queryParameters['year'];
+    final year = rawYear != null && RegExp(r'^20\d{2}$').hasMatch(rawYear)
+        ? rawYear
+        : null;
+    final result = <AolanAttachment>[];
+    final seen = <String>{};
+    for (final draft in attachmentDrafts) {
+      String? downloadUrl;
+      final fileArgument = draft.fileArgument;
+      if (fileArgument != null && fileArgument.isNotEmpty && year != null) {
+        try {
+          final resolved = requestUrl.resolve(
+            '/aldfdnf.aspx?lx=st&ylx=$year&file=$fileArgument',
+          );
+          if (resolved.host.toLowerCase() == requestUrl.host.toLowerCase() &&
+              resolved.port == requestUrl.port) {
+            downloadUrl = resolved.toString();
+          }
+        } on FormatException {
+          downloadUrl = null;
+        }
+      } else if (draft.directUrl != null) {
+        downloadUrl = draft.directUrl;
+      }
+      final key = '${draft.name}\u0000${downloadUrl ?? ''}';
+      if (!seen.add(key)) continue;
+      result.add(AolanAttachment(name: draft.name, downloadUrl: downloadUrl));
+    }
+    return result;
   }
 
   dom.Element? root;
@@ -686,7 +776,7 @@ AolanAnnouncementDetail parseAolanAnnouncementDetail(
       title: title.isEmpty ? '公告详情' : title,
       publishTime: '',
       body: '',
-      attachments: attachments,
+      attachments: buildAttachments(null),
     );
   }
 
@@ -745,7 +835,7 @@ AolanAnnouncementDetail parseAolanAnnouncementDetail(
     title: title.isEmpty ? '公告详情' : title,
     publishTime: publishTime,
     body: lines.join('\n'),
-    attachments: attachments,
+    attachments: buildAttachments(publishTime),
   );
 }
 
@@ -1102,18 +1192,16 @@ AolanFormPage parseAolanFormPage(
   String? fallbackTitle,
 }) {
   final doc = html_parser.parse(html);
-  final pageText = normalizeAolanText(doc.body?.text ?? '');
-  final unavailable =
-      pageText.contains('权限没开放') ||
-      pageText.contains('权限未开放') ||
-      pageText.contains('没有权限') ||
-      pageText.contains('无权使用');
+  final body = doc.body ?? doc.documentElement;
+  final pageText = body == null ? '' : _textWithoutControls(body);
+  // 有的页面底部会固定输出「权限没开放,不能使用」（例如限制填写/提交），
+  // 但上方仍会展示已填内容或测评指标，因此不能据此丢弃整页数据。
+  final permissionMatch = RegExp(r'(?:权限没开放|权限未开放|没有权限|无权使用)[^。；;\n]{0,40}')
+      .firstMatch(pageText);
+  final unavailable = permissionMatch != null;
   String? notice;
-  if (unavailable) {
-    final match = RegExp(
-      r'[^。；;\n]{0,30}(?:权限没开放|权限未开放|没有权限|无权使用)[^。；;\n]{0,40}',
-    ).firstMatch(pageText);
-    notice = normalizeAolanText(match?[0] ?? '');
+  if (permissionMatch != null) {
+    notice = normalizeAolanText(permissionMatch[0]);
     if (notice.isEmpty) notice = '学校暂未开放该功能';
   }
   final rawTitle = normalizeAolanText(
@@ -1126,15 +1214,6 @@ AolanFormPage parseAolanFormPage(
             : _cleanDocumentTitle(doc.querySelector('title')?.text));
 
   final fields = <AolanFormField>[];
-  if (unavailable) {
-    return AolanFormPage(
-      title: title.isEmpty ? '申请状态' : title,
-      available: false,
-      notice: notice,
-      fields: const [],
-      tables: const [],
-    );
-  }
   final seenKeys = <String>{};
   for (final block in doc.querySelectorAll('tr[id]')) {
     final id = block.attributes['id'] ?? '';
@@ -1171,7 +1250,29 @@ AolanFormPage parseAolanFormPage(
         }
       }
     }
-    if (label.isEmpty) continue;
+    if (label.isEmpty) {
+      // 「我的基本信息」等页面有「学院: 测试学院」这样的单行头字段，
+      // 没有「项目 / 申报值」子行，按首个冒号拆成标签与当前值。
+      final inline = RegExp(r'^([^:：]{1,20})[:：]\s*(.+)$')
+          .firstMatch(_textWithoutControls(block));
+      if (inline != null) {
+        final inlineLabel = normalizeAolanText(inline[1]);
+        final inlineValue = normalizeAolanText(inline[2]);
+        if (inlineLabel.isNotEmpty &&
+            !inlineLabel.contains('>>') &&
+            !inlineLabel.contains('权限')) {
+          fields.add(
+            AolanFormField(
+              key: key,
+              label: inlineLabel,
+              originalValue: '',
+              declaredValue: inlineValue,
+            ),
+          );
+        }
+      }
+      continue;
+    }
     fields.add(
       AolanFormField(
         key: key,
@@ -1185,11 +1286,24 @@ AolanFormPage parseAolanFormPage(
   if (fields.isEmpty) {
     _parseLooseFormFields(doc, fields);
   }
+  if (fields.isEmpty) {
+    _parseEvaluationFields(doc, fields);
+  }
 
   final tables = <AolanFormTable>[
     if (fields.isEmpty) ..._parseFallbackTables(doc),
     ?_parseJobTable(doc),
   ];
+
+  if (unavailable && fields.isEmpty && tables.isEmpty) {
+    return AolanFormPage(
+      title: title.isEmpty ? '申请状态' : title,
+      available: false,
+      notice: notice,
+      fields: const [],
+      tables: const [],
+    );
+  }
 
   String? emptyNotice = notice;
   if (fields.isEmpty && tables.isEmpty && emptyNotice == null) {
@@ -1202,6 +1316,93 @@ AolanFormPage parseAolanFormPage(
     fields: List.unmodifiable(fields),
     tables: List.unmodifiable(tables),
   );
+}
+
+/// 解析辅导员评测、班主任测评这类「序号 / 测评要点 / 评分」打分页。
+///
+/// 页面每项指标是直接三列的 `tr[id$="_xs2"]`，评分在嵌套输入框中；
+/// 末尾还包含「意见与建议」文本域和「总分」只读输入框，一并转为只读字段。
+void _parseEvaluationFields(dom.Document doc, List<AolanFormField> output) {
+  final rows = <(String, dom.Element)>[];
+  for (final row in doc.querySelectorAll(r'tr[id$="_xs2"]')) {
+    final id = row.attributes['id'] ?? '';
+    final key = id.substring(0, id.length - 4);
+    if (key.isEmpty) continue;
+    final cells = _directCells(row);
+    if (cells.length < 3) continue;
+    final serial = _textWithoutControls(cells[0]);
+    final label = _textWithoutControls(cells[1]);
+    if (label.isEmpty || !RegExp(r'^\d+$').hasMatch(serial)) continue;
+    final control = cells[2];
+    if (control.querySelector('input, textarea, select') == null) continue;
+    rows.add((key, row));
+  }
+  if (rows.isEmpty) return;
+
+  final teacher = _parseEvaluationTeacher(doc);
+  if (teacher != null) output.add(teacher);
+
+  for (final (key, row) in rows) {
+    final cells = _directCells(row);
+    final serial = _textWithoutControls(cells[0]);
+    final label = _textWithoutControls(cells[1]);
+    final value = _dedupeValues(_controlValues(cells[2])).join(' ');
+    output.add(
+      AolanFormField(
+        key: key,
+        label: '$serial $label',
+        originalValue: '',
+        declaredValue: value,
+      ),
+    );
+  }
+}
+
+AolanFormField? _parseEvaluationTeacher(dom.Document doc) {
+  final select = doc.querySelector('select#fdyxm');
+  if (select != null) {
+    final options = select.querySelectorAll('option');
+    dom.Element? selected;
+    for (final option in options) {
+      if (option.attributes.containsKey('selected')) {
+        selected = option;
+        break;
+      }
+    }
+    selected ??= options.isNotEmpty ? options.first : null;
+    final name = selected == null
+        ? ''
+        : normalizeAolanText(
+            (selected.text).isNotEmpty
+                ? selected.text
+                : (selected.attributes['value'] ?? ''),
+          );
+    if (name.isNotEmpty) {
+      return AolanFormField(
+        key: 'fdyxm',
+        label: '辅导员',
+        originalValue: '',
+        declaredValue: name,
+      );
+    }
+  }
+  for (final element in doc.querySelectorAll('td, span, div')) {
+    final text = _textWithoutControls(element);
+    final match = RegExp(r'^(辅导员|班主任)\s*[:：]\s*(\S+)$').firstMatch(text);
+    if (match == null) continue;
+    final role = match[1]!;
+    final name = normalizeAolanText(
+      match[2]!.replaceAll(RegExp(r'[,，。;；]+$'), ''),
+    );
+    if (name.isEmpty || name.length > 20) continue;
+    return AolanFormField(
+      key: role == '辅导员' ? 'fdyxm' : 'bzrxm',
+      label: role,
+      originalValue: '',
+      declaredValue: name,
+    );
+  }
+  return null;
 }
 
 void _parseLooseFormFields(dom.Document doc, List<AolanFormField> output) {

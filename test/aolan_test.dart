@@ -199,7 +199,10 @@ alert("您的密码为初始密码，请重新设置密码");
       expect(detail.body, contains('第一段正文'));
       expect(detail.body, contains('第二行内容'));
       expect(detail.body, isNot(contains('附件一.pdf')));
-      expect(detail.attachments, contains('附件一.pdf'));
+      expect(
+        detail.attachments.map((attachment) => attachment.name),
+        containsAll(['附件一.pdf', '报名表.docx']),
+      );
     });
 
     test('公告详情优先读取 tjsj 时间与 nr 正文，不混入页面其他信息', () {
@@ -223,7 +226,67 @@ alert("您的密码为初始密码，请重新设置密码");
       expect(detail.body, contains('第二段正文'));
       expect(detail.body, isNot(contains('学生处')));
       expect(detail.body, isNot(contains('37')));
-      expect(detail.attachments, ['通知.pdf']);
+      expect(detail.attachments.map((attachment) => attachment.name), [
+        '通知.pdf',
+      ]);
+      expect(
+        detail.attachments.single.downloadUrl,
+        '${base}aldfdnf.aspx?lx=st&ylx=2026&file=%E9%80%9A%E7%9F%A5.pdf',
+      );
+    });
+
+    test('公告附件保留原始百分号编码，不二次编码', () {
+      const html = '''
+<html><body>
+<span id="bt">测试公告</span>
+<span id="tjsj">2026-12-01</span>
+<span id="nr"><p>正文</p></span>
+<table id="MyDataList"><tr><td>
+<a onclick="down2('2026%E5%B9%B4%E6%B5%8B%E8%AF%95%E6%96%87%E6%A1%A3.pdf')"></a>
+</td></tr></table>
+</body></html>
+''';
+      final detail = parseAolanAnnouncementDetail(
+        html,
+        requestUrl: Uri.parse('${base}cxyxs.aspx?id=200'),
+      );
+      final attachment = detail.attachments.single;
+      expect(attachment.name, '2026年测试文档.pdf');
+      expect(
+        attachment.downloadUrl,
+        '${base}aldfdnf.aspx?lx=st&ylx=2026&file=2026%E5%B9%B4%E6%B5%8B%E8%AF%95%E6%96%87%E6%A1%A3.pdf',
+      );
+      expect(attachment.canDownload, isTrue);
+      expect(attachment.isArchive, isFalse);
+    });
+
+    test('公告附件缺少年度时不可下载，直链与压缩包识别正确', () {
+      const directHtml = '''
+<html><body>
+<span id="bt">测试公告</span>
+<span id="nr"><p>正文</p></span>
+<table id="MyDataList">
+  <tr><td><a href="/upload/2026/sample.zip">材料.zip</a></td></tr>
+  <tr><td><a href="javascript:void(0)" onclick="down2('说明.docx')">说明.docx</a></td></tr>
+</table>
+</body></html>
+''';
+      final detail = parseAolanAnnouncementDetail(
+        directHtml,
+        requestUrl: Uri.parse('${base}cxyxs.aspx?id=201'),
+      );
+      expect(detail.attachments, hasLength(2));
+      final archive = detail.attachments.first;
+      expect(archive.name, '材料.zip');
+      expect(archive.isArchive, isTrue);
+      expect(archive.downloadUrl, '${base}upload/2026/sample.zip');
+      final document = detail.attachments.last;
+      expect(document.name, '说明.docx');
+      expect(document.canDownload, isFalse);
+
+      expect(isAolanArchiveName('材料.ZIP'), isTrue);
+      expect(isAolanArchiveName('演示.mp4'), isFalse);
+      expect(isAolanArchiveName('说明.pdf'), isFalse);
     });
 
     test('首页我的消息解析标题、审批意见与时间', () {
@@ -367,6 +430,121 @@ alert("您的密码为初始密码，请重新设置密码");
       ]);
     });
 
+    test('基本信息页的「学院: 测试学院」头字段解析为只读字段', () {
+      const html = '''
+<html><body>
+<table>
+<tr id="xdm_xs2"><td class="TDP" id="xdm_xs">学院:<span id="y_xdm">测试学院</span></td></tr>
+<tr id="xh_xs2"><td class="TDP" id="xh_xs">学号:<span id="y_xh">202512340001</span></td></tr>
+<tr id="sfybddm_xs2"><td><table>
+  <tr><td>项目：</td><td>是否已报到</td></tr>
+  <tr><td>申报值：</td><td><input type="text" readonly value="是" /></td></tr>
+</table></td></tr>
+</table>
+</body></html>
+''';
+      final page = parseAolanFormPage(
+        html,
+        requestUrl: Uri.parse(
+          '${base}mobile/rsbulid/r_3_3_st_jbxg.aspx?mobbz=1',
+        ),
+        fallbackTitle: '我的基本信息',
+      );
+      expect(page.available, isTrue);
+      expect(page.fields, hasLength(3));
+      expect(page.fields[0].key, 'xdm');
+      expect(page.fields[0].label, '学院');
+      expect(page.fields[0].declaredValue, '测试学院');
+      expect(page.fields[1].label, '学号');
+      expect(page.fields[1].declaredValue, '202512340001');
+      expect(page.fields[2].label, '是否已报到');
+    });
+
+    test('辅导员评测页解析测评要点、评分、建议与总分', () {
+      const html = '''
+<html><body>
+<table>
+<tr><td>辅导员:<select name="fdyxm" id="fdyxm"><option selected="selected" value="T001">测试辅导员</option></select></td></tr>
+<tr id="cp1_xs2"><td style="text-align:center" class="TDP">1</td><td class="TDP">政治思想坚定（5分）</td><td><table><tr><td><input name="cp1" type="text" value="5.0" /></td></tr></table></td></tr>
+<tr id="cp2_xs2"><td style="text-align:center" class="TDP">2</td><td class="TDP">工作责任心强（5分）</td><td><table><tr><td><input name="cp2" type="text" value="" /></td></tr></table></td></tr>
+<tr id="yjjy_xs2"><td class="TDP">3</td><td class="TDP">对于辅导员的工作，你还有何意见和好的建议？</td><td><table><tr><td><textarea name="yjjy">测试建议</textarea></td></tr></table></td></tr>
+<tr id="cpzf_xs2"><td class="TDP">4</td><td class="TDP">总分</td><td><table><tr><td><input name="cpzf" type="text" readonly value="5.0" /></td></tr></table></td></tr>
+</table>
+</body></html>
+''';
+      final page = parseAolanFormPage(
+        html,
+        requestUrl: Uri.parse(
+          '${base}mobile/rsbulid/r_3_3_st_fdyue.aspx?mobbz=1',
+        ),
+        fallbackTitle: '辅导员评测',
+      );
+      expect(page.available, isTrue);
+      expect(page.title, '辅导员评测');
+      expect(page.fields, hasLength(5));
+      expect(page.fields[0].label, '辅导员');
+      expect(page.fields[0].declaredValue, '测试辅导员');
+      expect(page.fields[1].key, 'cp1');
+      expect(page.fields[1].label, '1 政治思想坚定（5分）');
+      expect(page.fields[1].declaredValue, '5.0');
+      expect(page.fields[2].declaredValue, isEmpty);
+      expect(page.fields[3].label, contains('意见和好的建议'));
+      expect(page.fields[3].declaredValue, '测试建议');
+      expect(page.fields[4].label, '4 总分');
+      expect(page.fields[4].declaredValue, '5.0');
+    });
+
+    test('班主任测评页从页面头部解析班主任姓名', () {
+      const html = '''
+<html><body>
+<table><tr><td>班主任: 测试教师</td></tr></table>
+<table>
+<tr id="cp1_xs2"><td>1</td><td>政治素质高（4分）</td><td><input name="cp1" value="4.0" /></td></tr>
+<tr id="cpzf_xs2"><td>2</td><td>总分</td><td><input name="cpzf" readonly value="4.0" /></td></tr>
+</table>
+</body></html>
+''';
+      final page = parseAolanFormPage(
+        html,
+        requestUrl: Uri.parse(
+          '${base}mobile/rsbulid/r_3_3_st_bzrcp.aspx?mobbz=1',
+        ),
+        fallbackTitle: '班主任测评',
+      );
+      expect(page.fields.first.label, '班主任');
+      expect(page.fields.first.declaredValue, '测试教师');
+      expect(
+        page.fields.where((f) => f.label == '2 总分').single.declaredValue,
+        '4.0',
+      );
+    });
+
+    test('含权限提示但仍有表单内容时保留只读字段并展示提示', () {
+      const html = '''
+<html><body>
+<table>
+<tr id="sqly_xs2"><td><table>
+  <tr><td>项目：</td><td>申请理由</td></tr>
+  <tr><td>申报值：</td><td><input type="text" readonly value="测试理由" /></td></tr>
+</table></td></tr>
+</table>
+<div>权限没开放,不能使用</div>
+</body></html>
+''';
+      final page = parseAolanFormPage(
+        html,
+        requestUrl: Uri.parse(
+          '${base}mobile/rsbulid/r_3_3_st_fzxzz.aspx?mobbz=1',
+        ),
+        fallbackTitle: '发展型资助',
+      );
+      expect(page.available, isTrue);
+      expect(page.notice, contains('权限没开放'));
+      expect(page.fields, hasLength(1));
+      expect(page.fields.first.label, '申请理由');
+      expect(page.fields.first.declaredValue, '测试理由');
+    });
+
     test('权限未开放页面返回不可用与提示', () {
       final page = parseAolanFormPage(
         '<html><body>权限没开放,不能使用</body></html>',
@@ -412,12 +590,36 @@ alert("您的密码为初始密码，请重新设置密码");
     });
   });
 
-  test('表单目录首期只包含可只读查看的申请', () {
-    expect(aolanForms.map((f) => f.km), contains('st_jjrqx'));
-    expect(aolanForms.map((f) => f.km), contains('st_gwyp'));
+  test('事务目录覆盖各只读板块且不包含问卷、投票与在线考试', () {
+    final kms = aolanForms.map((f) => f.km).toList();
+    final labels = aolanForms.map((f) => f.label).toList();
     expect(
-      aolanForms.map((f) => f.label),
-      containsAll(['节假日去向', '学生请假', '岗位应聘']),
+      kms,
+      containsAll([
+        'st_jbxg',
+        'st_jjrqx',
+        'st_gwyp',
+        'st_hp_zh',
+        'st_xscgdj',
+        'st_xsgb',
+        'st_fdyue',
+        'st_bzrcp',
+      ]),
+    );
+    expect(labels, containsAll(['我的基本信息', '节假日去向', '岗位应聘', '辅导员评测', '班主任测评']));
+    expect(
+      aolanForms.map((f) => f.section).toSet(),
+      containsAll(['个人信息', '事务大厅', '资助', '勤工助学', '学业学风', '成长记录', '辅导员评测']),
+    );
+    expect(
+      kms,
+      isNot(
+        anyOf(
+          contains('st_tp_fdy'),
+          contains('tm_wj_jy'),
+          contains('tm_ks_jy'),
+        ),
+      ),
     );
   });
 }

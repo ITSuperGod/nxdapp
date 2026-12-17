@@ -8,7 +8,7 @@ import 'aolan_controller.dart';
 import 'aolan_form_detail_page.dart';
 import 'aolan_models.dart';
 
-/// 申请表单目录：只读查看各申请的状态与审批进度。
+/// 事务目录：只读查看个人信息、各申请状态与测评结果。
 class AolanFormsView extends StatelessWidget {
   const AolanFormsView({super.key, required this.controller});
 
@@ -25,6 +25,10 @@ class AolanFormsView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
+    final grouped = <String, List<AolanFormDefinition>>{};
+    for (final form in aolanForms) {
+      grouped.putIfAbsent(form.section, () => []).add(form);
+    }
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 28),
       children: [
@@ -41,7 +45,7 @@ class AolanFormsView extends StatelessWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  '首期仅支持查看各申请的已填内容与审批状态，本版本不提供填写、修改或提交。',
+                  '仅支持只读查看个人信息、各申请状态与测评结果，本版本不提供填写、修改或提交。',
                   style: TextStyle(
                     fontSize: 13,
                     height: 1.5,
@@ -52,32 +56,45 @@ class AolanFormsView extends StatelessWidget {
             ],
           ),
         ),
-        const SizedBox(height: 12),
-        Container(
-          clipBehavior: Clip.antiAlias,
-          decoration: BoxDecoration(
-            color: palette.surface,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: palette.divider),
+        for (final entry in grouped.entries) ...[
+          const SizedBox(height: 16),
+          Padding(
+            padding: const EdgeInsets.only(left: 4, bottom: 8),
+            child: Text(
+              entry.key,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: palette.labelText,
+              ),
+            ),
           ),
-          child: Column(
-            children: [
-              for (var i = 0; i < aolanForms.length; i++) ...[
-                if (i > 0)
-                  Divider(
-                    height: 1,
-                    indent: 14,
-                    endIndent: 14,
-                    color: palette.rowDivider,
+          Container(
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(
+              color: palette.surface,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: palette.divider),
+            ),
+            child: Column(
+              children: [
+                for (var i = 0; i < entry.value.length; i++) ...[
+                  if (i > 0)
+                    Divider(
+                      height: 1,
+                      indent: 14,
+                      endIndent: 14,
+                      color: palette.rowDivider,
+                    ),
+                  _FormTile(
+                    form: entry.value[i],
+                    onTap: () => unawaited(_openForm(context, entry.value[i])),
                   ),
-                _FormTile(
-                  form: aolanForms[i],
-                  onTap: () => unawaited(_openForm(context, aolanForms[i])),
-                ),
+                ],
               ],
-            ],
+            ),
           ),
-        ),
+        ],
       ],
     );
   }

@@ -18,6 +18,7 @@ class BulletinAttachmentFileProvider : FileProvider()
 internal object BulletinAttachmentActions {
     private const val CHANNEL = "com.itsupergod.xingli/attachment_actions"
     private const val ATTACHMENT_DIRECTORY = "bulletin_attachments"
+    private const val AOLAN_ATTACHMENT_DIRECTORY = "aolan_attachments"
 
     fun register(activity: Activity, messenger: BinaryMessenger) {
         MethodChannel(messenger, CHANNEL).setMethodCallHandler { call, result ->
@@ -28,8 +29,10 @@ internal object BulletinAttachmentActions {
 
             try {
                 val file = File(requireNotNull(call.argument<String>("path"))).canonicalFile
-                val root = File(activity.cacheDir, ATTACHMENT_DIRECTORY).canonicalPath
-                require(file.path.startsWith(root + File.separator) && file.isFile)
+                val allowedRoots = listOf(ATTACHMENT_DIRECTORY, AOLAN_ATTACHMENT_DIRECTORY).map {
+                    File(activity.cacheDir, it).canonicalPath + File.separator
+                }
+                require(allowedRoots.any { file.path.startsWith(it) } && file.isFile)
 
                 val uri = FileProvider.getUriForFile(
                     activity,
