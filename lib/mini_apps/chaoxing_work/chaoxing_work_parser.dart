@@ -1,0 +1,676 @@
+import 'chaoxing_work_models.dart';
+
+/// 学习通登录入口。
+final Uri chaoxingLoginUri = Uri.parse(
+  'https://passport2.chaoxing.com/login?fid=&refer=https%3A%2F%2Fi.chaoxing.com',
+);
+
+/// 学习通个人空间；未登录时会跳转到登录页，用于确认会话。
+final Uri chaoxingHomeUri = Uri.parse('https://i.chaoxing.com/base');
+
+/// 学习通未完成作业聚合页。
+final Uri chaoxingWorkListUri = Uri.parse(
+  'https://mooc1-api.chaoxing.com/work/stu-work',
+);
+
+/// 学习通页面分类结果。
+enum ChaoxingPageKind { normal, login, riskControl, blocked }
+
+/// 是否属于学习通域（`chaoxing.com` 或其子域）。
+bool isChaoxingHost(String host) {
+  final value = host.toLowerCase();
+  return value == 'chaoxing.com' || value.endsWith('.chaoxing.com');
+}
+
+/// 是否为允许在学习通内部读取作业的地址：仅 HTTPS、学习通域、无用户信息。
+bool isAllowedChaoxingUrl(Uri uri) {
+  if (uri.scheme != 'https') return false;
+  if (uri.userInfo.isNotEmpty) return false;
+  return isChaoxingHost(uri.host);
+}
+
+/// 判断当前页面是否仍停留在学习通登录页。
+bool looksLikeChaoxingLoginPage(String html, [String? pageUrl]) {
+  final url = pageUrl ?? '';
+  if (RegExp(
+    r'passport2\.chaoxing\.com/login|/fanyalogin',
+    caseSensitive: false,
+  ).hasMatch(url)) {
+    return true;
+  }
+  return RegExp(
+    r'''<title>\s*用户登录\s*</title>|id=["']loginBtn["']''',
+    caseSensitive: false,
+  ).hasMatch(html);
+}
+
+/// 是否返回了平台风控/安全验证页。
+bool looksLikeChaoxingRiskControlPage(String html) => RegExp(
+  r'antispiderShowVerify\.ac|processVerifyPng\.ac',
+  caseSensitive: false,
+).hasMatch(html);
+
+/// 是否返回了无权限/访问受限页。
+bool looksLikeChaoxingBlockedPage(String html) =>
+    RegExp(r'无权限|没有此页面访问权限|enc校验失败|权限不足|访问受限')
+        .hasMatch(_collapseWhitespace(_stripTagsForCheck(html)));
+
+/// 综合判断抓取到的页面状态。
+ChaoxingPageKind classifyChaoxingPage(String html, [String? pageUrl]) {
+  if (looksLikeChaoxingLoginPage(html, pageUrl)) {
+    return ChaoxingPageKind.login;
+  }
+  if (looksLikeChaoxingRiskControlPage(html)) {
+    return ChaoxingPageKind.riskControl;
+  }
+  if (looksLikeChaoxingBlockedPage(html)) {
+    return ChaoxingPageKind.blocked;
+  }
+  return ChaoxingPageKind.normal;
+}
+
+/// 解析学习通相对/绝对时间文本为 UTC 时间。
+///
+/// 学习通所有时间均按北京时间（UTC+8）解析，不依赖系统时区。
+DateTime? parseChaoxingBeijingTime(String text, {required DateTime nowUtc}) {
+  final value = text.trim();
+  if (value.isEmpty) return null;
+  final full = RegExp(
+    r'(\d{4})\s*[-\/年]\s*(\d{1,2})\s*[-\/月]\s*(\d{1,2})\s*日?\s*(\d{1,2})\s*[:：]\s*(\d{2})',
+  ).firstMatch(value);
+  if (full != null) {
+    return _beijingUtc(
+      int.parse(full[1]!),
+      int.parse(full[2]!),
+      int.parse(full[3]!),
+      int.parse(full[4]!),
+      int.parse(full[5]!),
+    );
+  }
+  final short = RegExp(
+    r'(\d{1,2})\s*[-\/月]\s*(\d{1,2})\s*日?\s*(\d{1,2})\s*[:：]\s*(\d{2})',
+  ).firstMatch(value);
+  if (short == null) return null;
+  final month = int.parse(short[1]!);
+  final day = int.parse(short[2]!);
+  final hour = int.parse(short[3]!);
+  final minute = int.parse(short[4]!);
+  return _inferBeijingYear(month, day, hour, minute, nowUtc);
+}
+
+/// 解析相对剩余时间，如「剩余2天3小时」「5分钟」。
+Duration? parseChaoxingRemaining(String text) {
+  final value = text.trim();
+  if (value.isEmpty) return null;
+  final days = RegExp(r'(\d+)\s*天').firstMatch(value);
+  final hours = RegExp(r'(\d+)\s*(?:小时|时)').firstMatch(value);
+  final minutes = RegExp(r'(\d+)\s*分').firstMatch(value);
+  final seconds = RegExp(r'(\d+)\s*秒').firstMatch(value);
+  if (days == null && hours == null && minutes == null && seconds == null) {
+    return null;
+  }
+  return Duration(
+    days: days == null ? 0 : int.parse(days[1]!),
+    hours: hours == null ? 0 : int.parse(hours[1]!),
+    minutes: minutes == null ? 0 : int.parse(minutes[1]!),
+    seconds: seconds == null ? 0 : int.parse(seconds[1]!),
+  );
+}
+
+/// 将 UTC 时间格式化为北京时间 `yyyy-MM-dd HH:mm`。
+String formatChaoxingBeijingTime(DateTime utc) {
+  final beijing = utc.toUtc().add(const Duration(hours: 8));
+  String two(int value) => value.toString().padLeft(2, '0');
+  return '${beijing.year}-${two(beijing.month)}-${two(beijing.day)} '
+      '${two(beijing.hour)}:${two(beijing.minute)}';
+}
+
+/// 以北京时间展示剩余时间；已到期返回「已截止」。
+String chaoxingRelativeDeadlineLabel(DateTime dueUtc, DateTime nowUtc) {
+  final diff = dueUtc.difference(nowUtc);
+  if (diff <= Duration.zero) return '已截止';
+  if (diff.inDays >= 1) {
+    return '剩余 ${diff.inDays} 天 ${diff.inHours % 24} 小时';
+  }
+  if (diff.inHours >= 1) {
+    return '剩余 ${diff.inHours} 小时 ${diff.inMinutes % 60} 分钟';
+  }
+  if (diff.inMinutes >= 1) return '剩余 ${diff.inMinutes} 分钟';
+  return '即将截止';
+}
+
+/// 解析 `work/stu-work` 聚合页的 HTML 列表。
+ChaoxingWorkListResult parseChaoxingWorkList(
+  String html, {
+  required Uri pageUrl,
+  required DateTime nowUtc,
+}) {
+  final items = <ChaoxingWorkItem>[];
+  final seenIds = <String>{};
+  final rowPattern = RegExp(
+    r'''<li([^>]*\bdata=["']([^"']+)["'][^>]*)>([\s\S]{0,8000}?)</li>''',
+    caseSensitive: false,
+  );
+  var rowCount = 0;
+  for (final match in rowPattern.allMatches(html)) {
+    rowCount += 1;
+    final openingTag = match[1]!;
+    final body = match[3]!;
+    final dataUrl = _decodeHtml(match[2]!);
+    final ariaMatch =
+        RegExp(
+          r'''aria-label=["']([^"']*)["']''',
+          caseSensitive: false,
+        ).firstMatch(openingTag) ??
+        RegExp(
+          r'''aria-label=["']([^"']*)["']''',
+          caseSensitive: false,
+        ).firstMatch(body);
+    final aria = ariaMatch == null ? '' : _decodeHtml(ariaMatch[1]!);
+
+    var title = '';
+    final titleAria = RegExp(r'作业名称[：:]?\s*([\s\S]*?)作业状态').firstMatch(aria);
+    if (titleAria != null) title = _collapseWhitespace(titleAria[1]!);
+    if (title.isEmpty) {
+      final titleHtml = RegExp(
+        r'''<p[^>]*class=["'][^"']*\boverHidden2\b[^"']*["'][^>]*>([\s\S]*?)</p>''',
+        caseSensitive: false,
+      ).firstMatch(body);
+      if (titleHtml != null) {
+        title = _collapseWhitespace(_stripHtmlText(titleHtml[1]!));
+      }
+    }
+    if (title.isEmpty) continue;
+
+    var status = '';
+    final statusAria = RegExp(r'作业状态[：:]?\s*([\s\S]*?)所属课程').firstMatch(aria);
+    if (statusAria != null) status = _collapseWhitespace(statusAria[1]!);
+    if (status.isEmpty) {
+      final statusHtml = RegExp(
+        r'''<p[^>]*class=["'][^"']*\bstatus\b[^"']*["'][^>]*>([\s\S]*?)</p>''',
+        caseSensitive: false,
+      ).firstMatch(body);
+      if (statusHtml != null) {
+        status = _collapseWhitespace(_stripHtmlText(statusHtml[1]!));
+      }
+    }
+
+    var course = '';
+    final courseAria = RegExp(r'所属课程[：:]?\s*《?([^》]*?)》?(?=\s*(?:[;；]|剩余时间|$))')
+        .firstMatch(aria);
+    if (courseAria != null) course = _collapseWhitespace(courseAria[1]!);
+    if (course.isEmpty) {
+      final courseHtml = RegExp('《([^》]{1,120})》').firstMatch(body);
+      if (courseHtml != null) {
+        course = _collapseWhitespace(_decodeHtml(courseHtml[1]!));
+      }
+    }
+
+    var remainingText = '';
+    final remainingAria = RegExp(r'''剩余时间[：:]?\s*([^;；"'<]*)''')
+        .firstMatch(aria);
+    if (remainingAria != null) {
+      remainingText = _collapseWhitespace(remainingAria[1]!);
+    }
+    if (remainingText.isEmpty) {
+      final remainingHtml = RegExp(
+        r'''<div[^>]*class=["'][^"']*\btime\b[^"']*["'][^>]*>([\s\S]*?)</div>''',
+        caseSensitive: false,
+      ).firstMatch(body);
+      if (remainingHtml != null) {
+        remainingText = _collapseWhitespace(_stripHtmlText(remainingHtml[1]!));
+      }
+    }
+    final bodyText = _collapseWhitespace(_stripHtmlText(body));
+    if (remainingText.isEmpty) {
+      final left = RegExp(r'剩余[^\s<]{0,24}').firstMatch(bodyText);
+      if (left != null) remainingText = left[0]!;
+    }
+    final remaining = parseChaoxingRemaining(remainingText);
+    var closed =
+        isChaoxingClosedText(status) ||
+        isChaoxingClosedText(remainingText) ||
+        (!isChaoxingCompletedStatus(status) &&
+            remaining == null &&
+            RegExp(
+              r'''<img[^>]*\bsrc=["']?[^"'\s>]*-gray\.[a-z]+''',
+              caseSensitive: false,
+            ).hasMatch(body));
+    final completed = isChaoxingCompletedStatus(status);
+
+    final rawHref = _resolveChaoxingHref(pageUrl, dataUrl);
+    final href = rawHref?.toString();
+    final courseId = _queryParam(rawHref, const ['courseId', 'courseid']) ?? '';
+    final workId =
+        _queryParam(rawHref, const [
+          'workId',
+          'workid',
+          'taskrefId',
+          'workRelationId',
+        ]) ??
+        '';
+    final id = workId.isNotEmpty
+        ? 'work:${courseId.isEmpty ? '0' : courseId}:$workId'
+        : 'work:${_fnv1a('$courseId|$title|$href')}';
+    if (!seenIds.add(id)) continue;
+
+    items.add(
+      ChaoxingWorkItem(
+        id: id,
+        title: title,
+        course: course,
+        status: status,
+        completed: completed,
+        detailUrl: rawHref,
+        remaining: remaining,
+        fetchedAt: nowUtc.toUtc(),
+        closed: closed,
+      ),
+    );
+  }
+
+  final recognized =
+      rowCount > 0 ||
+      RegExp(r'stu-work|work-list|作业列表|暂无作业|没有作业|未完成|已完成|我的作业').hasMatch(html);
+  return ChaoxingWorkListResult(
+    recognized: recognized,
+    items: List.unmodifiable(items),
+  );
+}
+
+/// 解析学习通作业详情页，得到标题、课程、状态、作答时间、截止时间与说明。
+ChaoxingWorkDetail parseChaoxingWorkDetail(
+  String html, {
+  required Uri pageUrl,
+  required DateTime nowUtc,
+  String fallbackTitle = '',
+  String fallbackCourse = '',
+}) {
+  final singleLine = _collapseWhitespace(_stripHtmlText(html));
+  final rawTitleMatch = RegExp(
+    r'<title[^>]*>([\s\S]*?)</title>',
+    caseSensitive: false,
+  ).firstMatch(html);
+  final rawTitle = rawTitleMatch == null
+      ? ''
+      : _collapseWhitespace(_stripHtmlText(rawTitleMatch[1]!))
+            .replaceFirst(RegExp(r'\s*[-_]\s*学习通\s*$'), '')
+            .trim();
+
+  final headingMatch =
+      RegExp(
+        r'''<h2[^>]*class=["'][^"']*mark_title[^"']*["'][^>]*>([\s\S]*?)</h2>''',
+        caseSensitive: false,
+      ).firstMatch(html) ??
+      RegExp(
+        r'<h[12][^>]*>([\s\S]*?)</h[12]>',
+        caseSensitive: false,
+      ).firstMatch(html);
+  final heading = headingMatch == null
+      ? ''
+      : _collapseWhitespace(_stripHtmlText(headingMatch[1]!));
+  final genericTitles = {
+    '',
+    '作业',
+    '作业详情',
+    '查看详情',
+    '学习通',
+    '作业详情-学习通',
+    '作业详情 - 学习通',
+  };
+  var title = '';
+  if (!genericTitles.contains(heading) && heading.length <= 200) {
+    title = heading;
+  } else if (!genericTitles.contains(rawTitle) && rawTitle.length <= 200) {
+    title = rawTitle;
+  } else if (fallbackTitle.trim().isNotEmpty) {
+    title = fallbackTitle.trim();
+  } else {
+    title = '作业详情';
+  }
+
+  var course = '';
+  final courseMatch = RegExp(r'《([^》]{1,120})》').firstMatch(singleLine);
+  if (courseMatch != null) {
+    course = _collapseWhitespace(courseMatch[1]!);
+  }
+  if (course.isEmpty) {
+    final courseLabel = RegExp(r'所属课程[：:]?\s*([^\s，,。;；]{1,120})')
+        .firstMatch(singleLine);
+    if (courseLabel != null) {
+      course = _collapseWhitespace(courseLabel[1]!);
+    }
+  }
+  if (course.isEmpty) course = fallbackCourse.trim();
+
+  var status = '';
+  final statusMatch = RegExp(
+    r'(?:作业状态|作答状态|状态)\s*[：:]\s*(未提交|未开始|未完成|进行中|待提交|已完成|已提交|待批阅|已批阅|已批改|已评分|已打分|已交)',
+  ).firstMatch(singleLine);
+  if (statusMatch != null) {
+    status = statusMatch[1]!;
+  } else if (RegExp(r'已提交|已交').hasMatch(rawTitle) &&
+      !RegExp(r'重新提交|修改答案').hasMatch(html)) {
+    status = '已提交';
+  }
+
+  final dateToken =
+      r'((?:\d{4}\s*[-\/年]\s*)?\d{1,2}\s*[-\/月]\s*\d{1,2}\s*日?\s*\d{1,2}\s*[:：]\s*\d{2})';
+  DateTime? startsAt;
+  DateTime? dueAt;
+  var yearInferred = false;
+  final rangeMatch = RegExp(
+    '(?:作答时间|作答题时间|作业时间|答题时间|考试时间)\\s*[：:]\\s*$dateToken\\s*(?:至|~|到|—|–)\\s*$dateToken',
+  ).firstMatch(singleLine);
+  if (rangeMatch != null) {
+    final startText = rangeMatch[1]!;
+    final endText = rangeMatch[2]!;
+    startsAt = parseChaoxingBeijingTime(startText, nowUtc: nowUtc);
+    dueAt = parseChaoxingBeijingTime(endText, nowUtc: nowUtc);
+    yearInferred = !RegExp(r'\d{4}').hasMatch(endText);
+    if (startsAt != null &&
+        dueAt != null &&
+        !dueAt.isAfter(startsAt) &&
+        yearInferred &&
+        !RegExp(r'\d{4}').hasMatch(startText)) {
+      final shifted = _shiftBeijingYear(dueAt, 1);
+      if (shifted != null && shifted.isAfter(startsAt)) dueAt = shifted;
+    }
+  }
+  if (dueAt == null) {
+    final singleMatch = RegExp(
+      '(?:提交截止时间|截止时间|结束时间|作业截止时间|答题截止时间)\\s*[：:]\\s*$dateToken',
+    ).firstMatch(singleLine);
+    if (singleMatch != null) {
+      final dueText = singleMatch[1]!;
+      dueAt = parseChaoxingBeijingTime(dueText, nowUtc: nowUtc);
+      yearInferred = !RegExp(r'\d{4}').hasMatch(dueText);
+    }
+  }
+
+  double? fullScore;
+  final scoreMatch = RegExp(r'满分\s*[：:]?\s*(\d+(?:\.\d+)?)\s*分?')
+      .firstMatch(singleLine);
+  if (scoreMatch != null) {
+    final value = double.tryParse(scoreMatch[1]!);
+    if (value != null && value > 0 && value <= 10000) fullScore = value;
+  }
+
+  final summary = _buildSummary(html, title: title, course: course);
+  return ChaoxingWorkDetail(
+    title: title,
+    course: course,
+    status: status,
+    startsAt: startsAt,
+    dueAt: dueAt,
+    yearInferred: yearInferred,
+    summary: summary,
+    fullScore: fullScore,
+  );
+}
+
+/// 详情页只写了月日时，用列表里的倒计时修正跨年：列表显示仍在校内且详情推断已过期时，年份 +1。
+ChaoxingWorkDetail adjustChaoxingDetailYear(
+  ChaoxingWorkDetail detail, {
+  required DateTime nowUtc,
+  DateTime? listEstimatedDueAt,
+}) {
+  final due = detail.dueAt;
+  if (!detail.yearInferred || due == null) return detail;
+  if (due.isAfter(nowUtc)) return detail;
+  if (listEstimatedDueAt == null || !listEstimatedDueAt.isAfter(nowUtc)) {
+    return detail;
+  }
+  final shiftedDue = _shiftBeijingYear(due, 1);
+  if (shiftedDue == null || !shiftedDue.isAfter(nowUtc)) return detail;
+  final shiftedStart = detail.startsAt == null
+      ? null
+      : _shiftBeijingYear(detail.startsAt!, 1);
+  return ChaoxingWorkDetail(
+    title: detail.title,
+    course: detail.course,
+    status: detail.status,
+    startsAt: shiftedStart ?? detail.startsAt,
+    dueAt: shiftedDue,
+    yearInferred: true,
+    summary: detail.summary,
+    fullScore: detail.fullScore,
+  );
+}
+
+/// 按截止时间排序未完成作业：未截止的在前并按截止时间升序，其余在后。
+List<ChaoxingWorkItem> sortChaoxingWorks(
+  List<ChaoxingWorkItem> items, {
+  required DateTime nowUtc,
+}) {
+  final sorted = List<ChaoxingWorkItem>.of(items);
+  sorted.sort((a, b) {
+    final aOver = a.isOverdueAt(nowUtc);
+    final bOver = b.isOverdueAt(nowUtc);
+    if (aOver != bOver) return aOver ? 1 : -1;
+    final aDue = a.displayDueAt;
+    final bDue = b.displayDueAt;
+    if (aDue == null && bDue == null) return a.id.compareTo(b.id);
+    if (aDue == null) return 1;
+    if (bDue == null) return -1;
+    final compare = aOver ? bDue.compareTo(aDue) : aDue.compareTo(bDue);
+    if (compare != 0) return compare;
+    return a.id.compareTo(b.id);
+  });
+  return sorted;
+}
+
+DateTime? _beijingUtc(int year, int month, int day, int hour, int minute) {
+  if (year < 2000 || year > 2100) return null;
+  if (month < 1 || month > 12) return null;
+  if (day < 1 || day > 31) return null;
+  if (hour < 0 || hour > 23) return null;
+  if (minute < 0 || minute > 59) return null;
+  final check = DateTime.utc(year, month, day, hour, minute);
+  if (check.year != year ||
+      check.month != month ||
+      check.day != day ||
+      check.hour != hour ||
+      check.minute != minute) {
+    return null;
+  }
+  return check.subtract(const Duration(hours: 8));
+}
+
+DateTime? _inferBeijingYear(
+  int month,
+  int day,
+  int hour,
+  int minute,
+  DateTime nowUtc,
+) {
+  final beijingNow = nowUtc.toUtc().add(const Duration(hours: 8));
+  final year = beijingNow.year;
+  DateTime? best;
+  var bestDiff = 1 << 62;
+  for (var offset = -1; offset <= 1; offset++) {
+    final candidate = _beijingUtc(year + offset, month, day, hour, minute);
+    if (candidate == null) continue;
+    final diff = candidate.difference(nowUtc.toUtc()).inMilliseconds.abs();
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      best = candidate;
+    }
+  }
+  return best;
+}
+
+DateTime? _shiftBeijingYear(DateTime utc, int delta) {
+  final beijing = utc.toUtc().add(const Duration(hours: 8));
+  return _beijingUtc(
+    beijing.year + delta,
+    beijing.month,
+    beijing.day,
+    beijing.hour,
+    beijing.minute,
+  );
+}
+
+Uri? _resolveChaoxingHref(Uri pageUrl, String raw) {
+  final value = raw.trim();
+  if (value.isEmpty) return null;
+  Uri target;
+  try {
+    target = pageUrl.resolve(value);
+  } catch (_) {
+    return null;
+  }
+  if (isChaoxingHost(target.host) && target.scheme == 'http') {
+    target = target.replace(scheme: 'https');
+  }
+  if (!isAllowedChaoxingUrl(target)) return null;
+  return target;
+}
+
+String? _queryParam(Uri? uri, List<String> names) {
+  if (uri == null) return null;
+  final params = uri.queryParameters;
+  for (final name in names) {
+    final value = params[name];
+    if (value != null && value.trim().isNotEmpty) return value.trim();
+    for (final entry in params.entries) {
+      if (entry.key.toLowerCase() == name.toLowerCase() &&
+          entry.value.trim().isNotEmpty) {
+        return entry.value.trim();
+      }
+    }
+  }
+  return null;
+}
+
+String _buildSummary(
+  String html, {
+  required String title,
+  required String course,
+}) {
+  final multiline = _htmlToLines(html);
+  final lines = <String>[];
+  final seen = <String>{};
+  for (final raw in multiline) {
+    final line = raw.trim();
+    if (line.isEmpty || seen.contains(line)) continue;
+    if (line == title || line == course || line == '《$course》') continue;
+    if (RegExp(
+      r'^(?:作答时间|作答题时间|作业时间|提交截止时间|截止时间|结束时间|作业截止时间|作业状态|状态|满分)\s*[：:]',
+    ).hasMatch(line)) {
+      continue;
+    }
+    if (RegExp(r'^(?:首页|课程|作业|返回|提交|上一页|下一页|登录|学习通|操作|提示|查看模式)$')
+        .hasMatch(line)) {
+      continue;
+    }
+    seen.add(line);
+    lines.add(line);
+    if (lines.length >= 60) break;
+  }
+  var summary = lines.join('\n').trim();
+  if (summary.isEmpty) {
+    summary = _stripHtmlText(html);
+    summary = _collapseWhitespace(summary);
+  }
+  if (summary.length > 900) {
+    summary = '${summary.substring(0, 900)}…';
+  }
+  return summary;
+}
+
+bool _isWhitespaceCode(int code) =>
+    code == 0x20 ||
+    code == 0x09 ||
+    code == 0x0a ||
+    code == 0x0d ||
+    code == 0xa0 ||
+    code == 0x3000;
+
+String _collapseWhitespace(String input) {
+  final buffer = StringBuffer();
+  var pendingSpace = false;
+  for (final rune in input.runes) {
+    if (_isWhitespaceCode(rune)) {
+      if (buffer.isNotEmpty) pendingSpace = true;
+      continue;
+    }
+    if (pendingSpace) {
+      buffer.write(' ');
+      pendingSpace = false;
+    }
+    buffer.writeCharCode(rune);
+  }
+  return buffer.toString().trim();
+}
+
+String _decodeHtml(String input) {
+  var text = input;
+  text = text.replaceAllMapped(RegExp(r'&#x([0-9a-fA-F]+);'), (match) {
+    final code = int.tryParse(match[1]!, radix: 16);
+    return code == null ? match[0]! : String.fromCharCode(code);
+  });
+  text = text.replaceAllMapped(RegExp(r'&#(\d+);'), (match) {
+    final code = int.tryParse(match[1]!);
+    return code == null ? match[0]! : String.fromCharCode(code);
+  });
+  return text
+      .replaceAll(RegExp(r'&nbsp;', caseSensitive: false), ' ')
+      .replaceAll(RegExp(r'&lt;', caseSensitive: false), '<')
+      .replaceAll(RegExp(r'&gt;', caseSensitive: false), '>')
+      .replaceAll(RegExp(r'&quot;', caseSensitive: false), '"')
+      .replaceAll(RegExp(r'&apos;', caseSensitive: false), "'")
+      .replaceAll(RegExp(r'&ldquo;', caseSensitive: false), '“')
+      .replaceAll(RegExp(r'&rdquo;', caseSensitive: false), '”')
+      .replaceAll(RegExp(r'&hellip;', caseSensitive: false), '…')
+      .replaceAll(RegExp(r'&mdash;', caseSensitive: false), '—')
+      .replaceAll(RegExp(r'&amp;', caseSensitive: false), '&');
+}
+
+String _stripScriptsAndStyles(String html) => html
+    .replaceAll(RegExp(r'<script[\s\S]*?</script>', caseSensitive: false), ' ')
+    .replaceAll(RegExp(r'<style[\s\S]*?</style>', caseSensitive: false), ' ');
+
+String _stripTagsForCheck(String html) =>
+    _stripScriptsAndStyles(html).replaceAll(RegExp(r'<[^>]*>'), ' ');
+
+String _stripHtmlText(String html) => _decodeHtml(
+  _stripScriptsAndStyles(html).replaceAll(RegExp(r'<[^>]*>'), ' '),
+);
+
+List<String> _htmlToLines(String html) {
+  var text = _stripScriptsAndStyles(html);
+  text = text
+      .replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n')
+      .replaceAll(
+        RegExp(
+          r'</(?:p|div|li|tr|h[1-6]|section|article)>',
+          caseSensitive: false,
+        ),
+        '\n',
+      )
+      .replaceAll(
+        RegExp(
+          r'<(?:p|div|li|tr|h[1-6]|section|article)[^>]*>',
+          caseSensitive: false,
+        ),
+        '\n',
+      )
+      .replaceAll(RegExp(r'<[^>]*>'), ' ');
+  final decoded = _decodeHtml(text);
+  final result = <String>[];
+  for (final raw in decoded.split('\n')) {
+    final line = _collapseWhitespace(raw);
+    if (line.isNotEmpty) result.add(line);
+  }
+  return result;
+}
+
+int _fnv1a(String input) {
+  var hash = 0x811c9dc5;
+  for (final unit in input.codeUnits) {
+    hash ^= unit;
+    hash = (hash * 0x01000193) & 0xffffffff;
+  }
+  return hash;
+}
