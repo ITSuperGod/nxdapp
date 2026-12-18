@@ -1202,7 +1202,21 @@ void main() {
             'datas': {
               'kzcx': {
                 'rows': [
-                  {'KZM': '专业必修'},
+                  {
+                    'KZH': 'G1',
+                    'KZM': '专业必修',
+                    'ZSXDXF': '3.5',
+                    'KZLXDM_DISPLAY': '必修课组',
+                    'PX': '1',
+                  },
+                  {
+                    'KZH': 'G2',
+                    'FKZH': 'G1',
+                    'KZM': '四史教育',
+                    'ZSXDXF': '1',
+                    'KZLXDM_DISPLAY': '选修课组',
+                    'PX': '2',
+                  },
                 ],
               },
             },
@@ -1245,6 +1259,13 @@ void main() {
       expect(plan.name, '合成专业培养方案');
       expect(plan.major, '合成专业');
       expect(plan.durationYears, 4);
+      expect(plan.groups, hasLength(2));
+      expect(plan.groups.first.parentKey, isEmpty);
+      expect(plan.groups.first.requiredCredits, 3.5);
+      expect(plan.groups.last.key, 'G2');
+      expect(plan.groups.last.parentKey, 'G1');
+      expect(plan.groups.last.name, '四史教育');
+      expect(plan.groups.last.requiredCredits, 1);
       expect(plan.terms.single.courses.single.name, '合成课程A');
 
       // 方案详情与课组返回 503 / 缺数据列表：降级但计划课程仍正常返回。
@@ -1445,6 +1466,138 @@ void main() {
         ]),
         AcademicPlanCourseCreditStatus.earned,
       );
+    });
+
+    test('培养计划课组进度：同一课组达到学分要求即完成，已获学分按子树去重汇总', () {
+      AcademicPlan build(List<Map<String, dynamic>> groups) =>
+          AcademicPlan.fromApi(
+            personal: const {'PYFADM': 'PLAN-1', 'PYFAMC': '合成培养方案'},
+            detail: null,
+            groups: groups,
+            courses: const [
+              {
+                'KCM': '合成四史一',
+                'KCH': 'H1',
+                'XF': '1',
+                'XNXQ': '2025-2026-1',
+                'XNXQ_DISPLAY': '2025-2026-1',
+                'KZH': 'G2',
+                'KZM': '四史教育',
+              },
+              {
+                'KCM': '合成四史二',
+                'KCH': 'H2',
+                'XF': '1',
+                'XNXQ': '2025-2026-1',
+                'XNXQ_DISPLAY': '2025-2026-1',
+                'KZH': 'G2',
+                'KZM': '四史教育',
+              },
+              {
+                'KCM': '合成四史三',
+                'KCH': 'H3',
+                'XF': '1',
+                'XNXQ': '2025-2026-1',
+                'XNXQ_DISPLAY': '2025-2026-1',
+                'KZH': 'G2',
+                'KZM': '四史教育',
+              },
+              {
+                'KCM': '合成四史四',
+                'KCH': 'H4',
+                'XF': '1',
+                'XNXQ': '2025-2026-2',
+                'XNXQ_DISPLAY': '2025-2026-2',
+                'KZH': 'G2',
+                'KZM': '四史教育',
+              },
+            ],
+            fetchedAt: DateTime(2026, 12, 1),
+          );
+
+      const groups = [
+        {'KZH': 'G1', 'KZM': '通识选修', 'ZSXDXF': 2},
+        {'KZH': 'G2', 'FKZH': 'G1', 'KZM': '四史教育', 'ZSXDXF': 1},
+      ];
+      final plan = build(
+        groups.map((row) => Map<String, dynamic>.from(row)).toList(),
+      );
+      final courses = [for (final term in plan.terms) ...term.courses];
+      final first = courses.first;
+      expect(plan.groups, hasLength(2));
+      expect(plan.groupForCourse(first)?.name, '四史教育');
+
+      // 只通过四选一中的一门，四史教育 1 学分即满足；通识父课组累计到 1/2。
+      const earnedOne = [EarnedCourse(code: 'H2', name: '成绩表里的别名')];
+      final groupProgress = plan.groupProgressForCourse(first, earnedOne)!;
+      expect(groupProgress.group.key, 'G2');
+      expect(groupProgress.earnedCredits, 1);
+      expect(groupProgress.completed, isTrue);
+      expect(groupProgress.unknown, isFalse);
+      expect(groupProgress.remainingCredits, 0);
+      expect(
+        first.creditStatus(earnedOne),
+        AcademicPlanCourseCreditStatus.notEarned,
+      );
+
+      final parentProgress = plan.groupProgressForCourse(first, const [
+        EarnedCourse(code: 'H3', name: '合成四史三'),
+      ])!;
+      expect(parentProgress.group.key, 'G2');
+      expect(parentProgress.completed, isTrue);
+
+      // 课组没有学分要求时沿父课组检查；同一课程重复出现在计划里只计一次。
+      final parentRequired = build([
+        {'KZH': 'G1', 'KZM': '通识选修', 'ZSXDXF': 2},
+        {'KZH': 'G2', 'FKZH': 'G1', 'KZM': '四史教育', 'ZSXDXF': 0},
+      ]);
+      final parentPlan = parentRequired.groupProgressForCourse(
+        parentRequired.terms.first.courses.first,
+        const [
+          EarnedCourse(code: 'H1', name: '合成四史一'),
+          EarnedCourse(code: 'H1', name: '合成四史一'),
+        ],
+      )!;
+      expect(parentPlan.group.key, 'G1');
+      expect(parentPlan.earnedCredits, 1);
+      expect(parentPlan.completed, isFalse);
+      expect(parentPlan.remainingCredits, 1);
+
+      // 成绩不可用时进度未知，不能误判为完成。
+      final unknown = plan.groupProgressForCourse(first, null)!;
+      expect(unknown.unknown, isTrue);
+      expect(unknown.completed, isFalse);
+
+      // 没有课组信息或课组没有要求时返回 null。
+      final noGroups = AcademicPlan.fromApi(
+        personal: const {'PYFADM': 'PLAN-1', 'PYFAMC': '合成培养方案'},
+        detail: null,
+        courses: const [
+          {
+            'KCM': '合成课程A',
+            'KCH': 'A',
+            'XF': '2',
+            'XNXQ': '2025-2026-1',
+            'XNXQ_DISPLAY': '2025-2026-1',
+          },
+        ],
+        fetchedAt: DateTime(2026, 12, 1),
+      );
+      expect(
+        noGroups.groupProgressForCourse(
+          noGroups.terms.single.courses.single,
+          const [],
+        ),
+        isNull,
+      );
+
+      final restored = AcademicPlan.fromJson(
+        plan.toJson(),
+        fetchedAt: plan.fetchedAt,
+      );
+      expect(restored.groups.map((g) => g.key), ['G1', 'G2']);
+      expect(restored.groups.last.parentKey, 'G1');
+      expect(restored.terms.first.courses.first.groupKey, 'G2');
     });
 
     test('ScoreCourseCreditSource 只返回及格课程，成绩不可用时返回 null', () async {

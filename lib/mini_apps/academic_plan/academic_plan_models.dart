@@ -13,6 +13,114 @@ enum AcademicPlanCourseCreditStatus {
   unknown,
 }
 
+/// 培养计划里的课组要求（对应 `kzcx` 的一行）。
+class AcademicPlanGroup {
+  const AcademicPlanGroup({
+    required this.key,
+    required this.parentKey,
+    required this.name,
+    required this.requiredCredits,
+    required this.type,
+    required this.category,
+    required this.nature,
+    required this.order,
+  });
+
+  /// 课组号（`KZH`）。
+  final String key;
+
+  /// 父课组号（`FKZH`），为空表示顶层课组。
+  final String parentKey;
+
+  /// 课组名称（`KZM`）。
+  final String name;
+
+  /// 课组要求学分（`ZSXDXF`）。
+  final double? requiredCredits;
+
+  /// 课组类型（`KZLXDM_DISPLAY`）。
+  final String type;
+
+  /// 课程类别（`KCLBDM_DISPLAY`）。
+  final String category;
+
+  /// 课程性质（`KCXZDM_DISPLAY`）。
+  final String nature;
+
+  /// 排序号（`PX`）。
+  final int? order;
+
+  /// 是否设置了有效的课组学分要求。
+  bool get hasCreditRequirement =>
+      requiredCredits != null && requiredCredits! > 0;
+
+  factory AcademicPlanGroup.fromApi(Map<String, dynamic> json) {
+    String text(Object? value) => value == null ? '' : value.toString().trim();
+    return AcademicPlanGroup(
+      key: text(json['KZH']),
+      parentKey: text(json['FKZH']),
+      name: text(json['KZM']),
+      requiredCredits: parseCreditValue(json['ZSXDXF']),
+      type: text(json['KZLXDM_DISPLAY']),
+      category: text(json['KCLBDM_DISPLAY']),
+      nature: text(json['KCXZDM_DISPLAY']),
+      order: int.tryParse(text(json['PX'])),
+    );
+  }
+
+  factory AcademicPlanGroup.fromJson(Map<String, dynamic> json) =>
+      AcademicPlanGroup(
+        key: (json['key'] ?? '').toString(),
+        parentKey: (json['parentKey'] ?? '').toString(),
+        name: (json['name'] ?? '').toString(),
+        requiredCredits: parseCreditValue(json['requiredCredits']),
+        type: (json['type'] ?? '').toString(),
+        category: (json['category'] ?? '').toString(),
+        nature: (json['nature'] ?? '').toString(),
+        order: int.tryParse('${json['order'] ?? ''}'),
+      );
+
+  Map<String, dynamic> toJson() => {
+    'key': key,
+    'parentKey': parentKey,
+    'name': name,
+    'requiredCredits': requiredCredits,
+    'type': type,
+    'category': category,
+    'nature': nature,
+    'order': order,
+  };
+}
+
+/// 一个课组对照已获学分后的完成进度。
+class AcademicPlanGroupProgress {
+  const AcademicPlanGroupProgress({
+    required this.group,
+    required this.earnedCredits,
+    required this.completed,
+    required this.unknown,
+  });
+
+  /// 对应的课组。
+  final AcademicPlanGroup group;
+
+  /// 课组内已获得的学分。
+  final double earnedCredits;
+
+  /// 是否已达到课组最低学分要求。
+  final bool completed;
+
+  /// 成绩数据不可用，无法判断。
+  final bool unknown;
+
+  /// 距离满足课组要求还差的学分（已满足时为 0）。
+  double get remainingCredits {
+    final required = group.requiredCredits ?? 0;
+    final remaining = required - earnedCredits;
+    return remaining > 0 ? remaining : 0;
+  }
+}
+
 /// 培养计划里的一门课程（对应 `kzkccx` 的一行）。
 class AcademicPlanCourse {
   const AcademicPlanCourse({
@@ -22,6 +130,7 @@ class AcademicPlanCourse {
     required this.termCode,
     required this.termDisplay,
     required this.studyTerm,
+    this.groupKey = '',
     required this.groupName,
     required this.nature,
     required this.category,
@@ -43,6 +152,9 @@ class AcademicPlanCourse {
 
   /// 建议修读学期（`XDXQ`），1~8。
   final int? studyTerm;
+
+  /// 课组号（`KZH`）。
+  final String groupKey;
 
   /// 课组名称（`KZM`）。
   final String groupName;
@@ -103,6 +215,7 @@ class AcademicPlanCourse {
       termCode: text(json['XNXQ']),
       termDisplay: text(json['XNXQ_DISPLAY']),
       studyTerm: int.tryParse(text(json['XDXQ'])),
+      groupKey: text(json['KZH']),
       groupName: text(json['KZM']),
       nature: text(json['KCXZDM_DISPLAY']),
       category: text(json['KCLBDM_DISPLAY']),
@@ -121,6 +234,7 @@ class AcademicPlanCourse {
         termCode: (json['termCode'] ?? '').toString(),
         termDisplay: (json['termDisplay'] ?? '').toString(),
         studyTerm: int.tryParse('${json['studyTerm'] ?? ''}'),
+        groupKey: (json['groupKey'] ?? '').toString(),
         groupName: (json['groupName'] ?? '').toString(),
         nature: (json['nature'] ?? '').toString(),
         category: (json['category'] ?? '').toString(),
@@ -137,6 +251,7 @@ class AcademicPlanCourse {
     'termCode': termCode,
     'termDisplay': termDisplay,
     'studyTerm': studyTerm,
+    'groupKey': groupKey,
     'groupName': groupName,
     'nature': nature,
     'category': category,
@@ -201,6 +316,7 @@ class AcademicPlan {
     required this.minCredits,
     required this.completedCredits,
     required this.terms,
+    this.groups = const [],
     required this.fetchedAt,
   });
 
@@ -223,6 +339,10 @@ class AcademicPlan {
   final double? completedCredits;
 
   final List<AcademicPlanTerm> terms;
+
+  /// 方案课组要求（`kzcx`）；补充接口失败时为空列表。
+  final List<AcademicPlanGroup> groups;
+
   final DateTime fetchedAt;
 
   int get courseCount =>
@@ -246,6 +366,7 @@ class AcademicPlan {
     required Map<String, dynamic> personal,
     required Map<String, dynamic>? detail,
     required List<Map<String, dynamic>> courses,
+    List<Map<String, dynamic>> groups = const [],
     required DateTime fetchedAt,
   }) {
     String text(Object? value) => value == null ? '' : value.toString().trim();
@@ -331,6 +452,11 @@ class AcademicPlan {
       minCredits: parseCreditValue(personal['ZSYQXF'] ?? detail?['ZSYQXF']),
       completedCredits: parseCreditValue(personal['YWCXF'] ?? detail?['YWCXF']),
       terms: List.unmodifiable(terms),
+      groups: List.unmodifiable(
+        groups
+            .map(AcademicPlanGroup.fromApi)
+            .where((group) => group.key.isNotEmpty),
+      ),
       fetchedAt: fetchedAt,
     );
   }
@@ -340,6 +466,7 @@ class AcademicPlan {
     required DateTime fetchedAt,
   }) {
     final termsRaw = json['terms'];
+    final groupsRaw = json['groups'];
     return AcademicPlan(
       planId: (json['planId'] ?? '').toString(),
       name: (json['name'] ?? '').toString(),
@@ -356,7 +483,95 @@ class AcademicPlan {
             if (item is Map)
               AcademicPlanTerm.fromJson(Map<String, dynamic>.from(item)),
       ]),
+      groups: List.unmodifiable([
+        if (groupsRaw is List)
+          for (final item in groupsRaw)
+            if (item is Map)
+              AcademicPlanGroup.fromJson(Map<String, dynamic>.from(item)),
+      ]),
       fetchedAt: fetchedAt,
+    );
+  }
+
+  /// 查找课程所属课组，优先使用课组号，缺号时退化为课组名称。
+  AcademicPlanGroup? groupForCourse(AcademicPlanCourse course) {
+    final key = course.groupKey.trim();
+    if (key.isNotEmpty) {
+      for (final group in groups) {
+        if (group.key == key) return group;
+      }
+    }
+    final name = course.groupName.trim();
+    if (name.isEmpty) return null;
+    for (final group in groups) {
+      if (group.name == name) return group;
+    }
+    return null;
+  }
+
+  /// 计算课程所属课组的完成进度。
+  ///
+  /// 若当前课组没有学分要求，则沿父课组向上找最近的带要求课组。
+  /// 已获学分按该课组及其子课组下所有已通过课程汇总；同一门课程只计一次。
+  AcademicPlanGroupProgress? groupProgressForCourse(
+    AcademicPlanCourse course,
+    Iterable<EarnedCourse>? earnedCourses,
+  ) {
+    var group = groupForCourse(course);
+    final byKey = {for (final item in groups) item.key: item};
+    final visited = <String>{};
+    while (group != null && !group.hasCreditRequirement) {
+      if (!visited.add(group.key)) {
+        group = null;
+        break;
+      }
+      final parentKey = group.parentKey.trim();
+      if (parentKey.isEmpty || parentKey == group.key) {
+        group = null;
+        break;
+      }
+      group = byKey[parentKey];
+    }
+    if (group == null) return null;
+    final targetKey = group.key;
+    final subtreeKeys = <String>{targetKey};
+    var changed = true;
+    while (changed) {
+      changed = false;
+      for (final item in groups) {
+        if (subtreeKeys.contains(item.key)) continue;
+        if (subtreeKeys.contains(item.parentKey.trim())) {
+          subtreeKeys.add(item.key);
+          changed = true;
+        }
+      }
+    }
+    final counted = <String>{};
+    var earnedCredits = 0.0;
+    for (final term in terms) {
+      for (final item in term.courses) {
+        final itemGroup = groupForCourse(item);
+        if (itemGroup == null || !subtreeKeys.contains(itemGroup.key)) {
+          continue;
+        }
+        if (item.creditStatus(earnedCourses) !=
+            AcademicPlanCourseCreditStatus.earned) {
+          continue;
+        }
+        final identity =
+            '${_normalizeCourseCode(item.code)}|${_normalizeCourseName(item.name)}';
+        if (!counted.add(identity)) continue;
+        earnedCredits += item.credit ?? 0;
+      }
+    }
+    final unknown = earnedCourses == null;
+    final completed =
+        !unknown && earnedCredits + 0.0001 >= (group.requiredCredits ?? 0);
+    return AcademicPlanGroupProgress(
+      group: group,
+      earnedCredits: earnedCredits,
+      completed: completed,
+      unknown: unknown,
     );
   }
 
@@ -371,6 +586,7 @@ class AcademicPlan {
     'minCredits': minCredits,
     'completedCredits': completedCredits,
     'terms': terms.map((term) => term.toJson()).toList(),
+    'groups': groups.map((group) => group.toJson()).toList(),
     'fetchedAt': fetchedAt.toIso8601String(),
   };
 }

@@ -70,13 +70,13 @@ class AcademicPlanApi {
       );
     }
     final encodedPlan = 'PYFADM=${Uri.encodeComponent(planId)}';
-    final detailFuture = _optionalDetail(
+    final detailFuture = _optionalRows(
       _detailUrl,
       section: 'qxpyfacx',
       endpoint: 'academic_plan.detail',
       body: encodedPlan,
     );
-    final groupsFuture = _optionalDetail(
+    final groupsFuture = _optionalRows(
       _groupUrl,
       section: 'kzcx',
       endpoint: 'academic_plan.groups',
@@ -100,13 +100,17 @@ class AcademicPlanApi {
     final courses = [
       for (final row in rows) Map<String, dynamic>.from(row as Map),
     ];
-    final detail = await detailFuture;
-    await groupsFuture;
+    final detailRows = await detailFuture;
+    final detail = detailRows == null || detailRows.isEmpty
+        ? null
+        : detailRows.first;
+    final groups = await groupsFuture ?? const <Map<String, dynamic>>[];
     try {
       return AcademicPlan.fromApi(
         personal: personal,
         detail: detail,
         courses: courses,
+        groups: groups,
         fetchedAt: DateTime.now(),
       );
     } on FormatException catch (error, stackTrace) {
@@ -147,7 +151,7 @@ class AcademicPlanApi {
     unawaited(future.then<void>((_) {}, onError: (Object _, StackTrace _) {}));
   }
 
-  static Future<Map<String, dynamic>?> _optionalDetail(
+  static Future<List<Map<String, dynamic>>?> _optionalRows(
     Uri url, {
     required String section,
     required String endpoint,
@@ -161,10 +165,10 @@ class AcademicPlanApi {
         section: section,
       );
       final rows = _rowsOf(datas, section: section, endpoint: endpoint);
-      for (final row in rows) {
-        if (row is Map) return Map<String, dynamic>.from(row);
-      }
-      return null;
+      return [
+        for (final row in rows)
+          if (row is Map) Map<String, dynamic>.from(row),
+      ];
     } on PortalLoginError catch (error, stackTrace) {
       if (error.code == 'session_generation_changed') rethrow;
       _degradeSection(endpoint, error, stackTrace);

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/academic/course_credits.dart';
 import '../../core/colors.dart';
+import '../../core/credit_format.dart';
 import '../../core/navigation/app_navigation.dart';
 import '../../core/time_format.dart';
 import 'academic_plan_controller.dart';
@@ -56,6 +57,7 @@ class _AcademicPlanPageState extends State<AcademicPlanPage> {
                     if (i > 0) const SizedBox(height: 10),
                     _Card(
                       child: _TermBlock(
+                        plan: plan,
                         term: plan.terms[i],
                         initiallyExpanded: false,
                         earnedCourses: c.earnedCourses,
@@ -273,11 +275,13 @@ class _SummaryStat extends StatelessWidget {
 /// 一个学期的课程列表，默认折叠。
 class _TermBlock extends StatefulWidget {
   const _TermBlock({
+    required this.plan,
     required this.term,
     required this.initiallyExpanded,
     required this.earnedCourses,
   });
 
+  final AcademicPlan plan;
   final AcademicPlanTerm term;
   final bool initiallyExpanded;
   final List<EarnedCourse>? earnedCourses;
@@ -334,7 +338,11 @@ class _TermBlockState extends State<_TermBlock> {
         if (_expanded)
           for (final course in term.courses) ...[
             Divider(height: 1, indent: 16, color: palette.rowDivider),
-            _CourseRow(course: course, earnedCourses: widget.earnedCourses),
+            _CourseRow(
+              plan: widget.plan,
+              course: course,
+              earnedCourses: widget.earnedCourses,
+            ),
           ],
       ],
     );
@@ -342,8 +350,13 @@ class _TermBlockState extends State<_TermBlock> {
 }
 
 class _CourseRow extends StatelessWidget {
-  const _CourseRow({required this.course, required this.earnedCourses});
+  const _CourseRow({
+    required this.plan,
+    required this.course,
+    required this.earnedCourses,
+  });
 
+  final AcademicPlan plan;
   final AcademicPlanCourse course;
   final List<EarnedCourse>? earnedCourses;
 
@@ -354,11 +367,20 @@ class _CourseRow extends StatelessWidget {
     final courseColor = status == AcademicPlanCourseCreditStatus.earned
         ? palette.success
         : status == AcademicPlanCourseCreditStatus.notEarned
-        ? palette.danger
+        ? palette.hint
         : palette.titleText;
     final creditColor = status == AcademicPlanCourseCreditStatus.unknown
         ? palette.labelText
         : courseColor;
+    final groupProgress = plan.groupProgressForCourse(course, earnedCourses);
+    final groupText = _groupProgressText(groupProgress);
+    final groupColor = groupProgress == null
+        ? palette.hint
+        : groupProgress.unknown
+        ? palette.hint
+        : groupProgress.completed
+        ? palette.success
+        : palette.hint;
     final meta = [
       course.nature.isEmpty ? course.category : course.nature,
       if (course.groupName.isNotEmpty) course.groupName,
@@ -411,6 +433,13 @@ class _CourseRow extends StatelessWidget {
                     style: TextStyle(fontSize: 11, color: palette.hint),
                   ),
                 ],
+                if (groupText != null) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    groupText,
+                    style: TextStyle(fontSize: 11, color: groupColor),
+                  ),
+                ],
                 if (course.note.isNotEmpty) ...[
                   const SizedBox(height: 2),
                   Text(
@@ -448,6 +477,18 @@ class _CourseRow extends StatelessWidget {
       ),
     );
   }
+}
+
+String? _groupProgressText(AcademicPlanGroupProgress? progress) {
+  if (progress == null) return null;
+  final required = formatCreditValue(progress.group.requiredCredits ?? 0);
+  if (progress.unknown) {
+    return '课组要求 $required 学分 · 成绩数据不可用';
+  }
+  if (progress.completed) {
+    return '课组要求已满足（${formatCreditValue(progress.earnedCredits)} / $required 学分）';
+  }
+  return '课组进度 ${formatCreditValue(progress.earnedCredits)} / $required 学分';
 }
 
 class _Placeholder extends StatelessWidget {
