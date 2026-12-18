@@ -371,7 +371,25 @@ class AolanFormPage {
   final List<AolanFormTable> tables;
 }
 
-/// 只读查看的服务项静态描述。
+/// 支持在专用 WebView 评分页中填写并提交的测评类型。
+enum AolanEvaluationKind {
+  counselor('辅导员评测', '辅导员', '/mobile/rsbulid/r_3_3_st_fdyue.aspx'),
+  adviser('班主任测评', '班主任', '/mobile/rsbulid/r_3_3_st_bzrcp.aspx'),
+  peer('同学互评', '同学', '/txxm/sthp.aspx');
+
+  const AolanEvaluationKind(this.label, this.role, this.pagePath);
+
+  /// 展示名称。
+  final String label;
+
+  /// 评分对象角色。
+  final String role;
+
+  /// 奥蓝评分页相对路径。
+  final String pagePath;
+}
+
+/// 只读查看（测评类也支持进入专用页面打分）的服务项静态描述。
 @immutable
 class AolanFormDefinition {
   const AolanFormDefinition({
@@ -379,6 +397,7 @@ class AolanFormDefinition {
     required this.label,
     required this.description,
     required this.section,
+    this.evaluation,
   });
 
   /// 学校手机版菜单标识，对应 `/mobile/rsbulid/r_3_3_<km>.aspx`。
@@ -392,6 +411,12 @@ class AolanFormDefinition {
 
   /// 所属学校菜单分组，如「个人信息」「辅导员评测」。
   final String section;
+
+  /// 非空表示该表单需要打分，可进入专用评分页修改并提交；其余表单保持只读。
+  final AolanEvaluationKind? evaluation;
+
+  /// 是否支持打分或重新打分。
+  bool get supportsScoring => evaluation != null;
 }
 
 /// 首期只读查看的服务项列表，按学校手机版菜单顺序分组。
@@ -483,8 +508,9 @@ const List<AolanFormDefinition> aolanForms = [
   AolanFormDefinition(
     km: 'st_hp_zh',
     label: '同学互评',
-    description: '查看综合测评同学互评填写状态',
+    description: '查看综合测评同学互评，进入专用页面填写并提交',
     section: '学业学风',
+    evaluation: AolanEvaluationKind.peer,
   ),
   AolanFormDefinition(
     km: 'st_xscgdj',
@@ -537,13 +563,15 @@ const List<AolanFormDefinition> aolanForms = [
   AolanFormDefinition(
     km: 'st_fdyue',
     label: '辅导员评测',
-    description: '查看辅导员测评指标与已填评分',
+    description: '查看辅导员测评指标，进入专用页面打分或重新打分',
     section: '辅导员评测',
+    evaluation: AolanEvaluationKind.counselor,
   ),
   AolanFormDefinition(
     km: 'st_bzrcp',
     label: '班主任测评',
-    description: '查看班主任测评指标与已填评分',
+    description: '查看班主任测评指标，进入专用页面打分或重新打分',
     section: '辅导员评测',
+    evaluation: AolanEvaluationKind.adviser,
   ),
 ];

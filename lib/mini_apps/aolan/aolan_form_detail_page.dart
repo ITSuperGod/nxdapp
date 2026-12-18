@@ -3,11 +3,13 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../core/colors.dart';
+import '../../core/navigation/app_page.dart';
 import 'aolan_controller.dart';
+import 'aolan_evaluation_page.dart';
 import 'aolan_models.dart';
 import 'aolan_widgets.dart';
 
-/// 单个申请表单的只读详情页。
+/// 单个申请表单的只读详情页；需要打分的测评类可进入专用评分页。
 class AolanFormDetailPage extends StatefulWidget {
   const AolanFormDetailPage({
     super.key,
@@ -65,6 +67,17 @@ class _AolanFormDetailPageState extends State<AolanFormDetailPage> {
     );
   }
 
+  Future<void> _openEvaluation() async {
+    final kind = widget.form.evaluation;
+    if (kind == null) return;
+    await Navigator.of(context).push<void>(
+      AppPageRoute<void>(
+        builder: (_) =>
+            AolanEvaluationPage(controller: widget.controller, kind: kind),
+      ),
+    );
+  }
+
   Widget _buildBody(
     BuildContext context,
     AolanController controller,
@@ -97,10 +110,23 @@ class _AolanFormDetailPageState extends State<AolanFormDetailPage> {
       );
     }
     if (!page.available) {
-      return AolanStateView(
+      final unavailable = AolanStateView(
         icon: Icons.lock_outline_rounded,
         title: '${page.title}暂未开放',
         message: page.notice ?? '学校暂未开放该功能，当前无法查看。',
+      );
+      if (!form.supportsScoring) return unavailable;
+      return Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 14, 14, 0),
+            child: _ScoringEntryCard(
+              form: form,
+              onTap: () => unawaited(_openEvaluation()),
+            ),
+          ),
+          Expanded(child: unavailable),
+        ],
       );
     }
     final children = <Widget>[
@@ -122,6 +148,13 @@ class _AolanFormDetailPageState extends State<AolanFormDetailPage> {
               unawaited(controller.ensureFormLoaded(form, force: true)),
         ),
         const SizedBox(height: 10),
+      ],
+      if (form.supportsScoring) ...[
+        _ScoringEntryCard(
+          form: form,
+          onTap: () => unawaited(_openEvaluation()),
+        ),
+        const SizedBox(height: 12),
       ],
       if (page.notice != null && page.notice!.isNotEmpty) ...[
         Container(
@@ -188,7 +221,9 @@ class _AolanFormDetailPageState extends State<AolanFormDetailPage> {
       Padding(
         padding: const EdgeInsets.fromLTRB(4, 2, 4, 0),
         child: Text(
-          '以上内容仅支持只读查看，本版本不提供修改或提交。',
+          form.supportsScoring
+              ? '下方内容仅支持只读查看；打分与重新打分请进入奥蓝专用评分页完成。'
+              : '以上内容仅支持只读查看，本版本不提供修改或提交。',
           style: TextStyle(fontSize: 12, height: 1.5, color: palette.hint),
         ),
       ),
@@ -196,6 +231,64 @@ class _AolanFormDetailPageState extends State<AolanFormDetailPage> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 28),
       children: children,
+    );
+  }
+}
+
+class _ScoringEntryCard extends StatelessWidget {
+  const _ScoringEntryCard({required this.form, required this.onTap});
+
+  final AolanFormDefinition form;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    final kind = form.evaluation;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      decoration: BoxDecoration(
+        color: palette.accent.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: palette.accent.withValues(alpha: 0.25)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.edit_note_rounded, size: 22, color: palette.accent),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  kind == null ? '支持打分' : '${kind.label}打分',
+                  style: TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w600,
+                    color: palette.titleText,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '进入奥蓝专用评分页填写并提交，支持打分或重新打分；其余事务仍仅支持只读查看。',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    height: 1.45,
+                    color: palette.labelText,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                FilledButton.icon(
+                  onPressed: onTap,
+                  icon: const Icon(Icons.rate_review_outlined, size: 18),
+                  label: const Text('开始打分'),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

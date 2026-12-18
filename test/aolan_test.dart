@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:xingli/core/config/campus_config.dart';
 import 'package:xingli/core/logging/diagnostic_redactor.dart';
+import 'package:xingli/mini_apps/aolan/aolan_evaluation.dart';
 import 'package:xingli/mini_apps/aolan/aolan_models.dart';
 import 'package:xingli/mini_apps/aolan/aolan_parser.dart';
 
@@ -621,5 +622,65 @@ alert("您的密码为初始密码，请重新设置密码");
         ),
       ),
     );
+  });
+
+  group('奥蓝评分表模型', () {
+    test('按各项满分比例分配总分且校验总分边界', () {
+      const form = AolanEvaluationForm(
+        signature: 'sig',
+        kind: AolanEvaluationKind.counselor,
+        term: '2026-2027-1',
+        target: '示例对象',
+        canSubmit: true,
+        criteria: [
+          AolanEvaluationCriterion(title: '项目一', max: 2),
+          AolanEvaluationCriterion(title: '项目二', max: 3),
+        ],
+      );
+      expect(form.maximum, 5);
+      expect(form.distribute(0), [0, 0]);
+      expect(form.distribute(3), [1, 2]);
+      expect(form.distribute(5), [2, 3]);
+      expect(() => form.distribute(6), throwsRangeError);
+    });
+
+    test('校验评分表与互评进度 JSON 字段', () {
+      final form = AolanEvaluationForm.fromJson({
+        'signature': 'sig',
+        'kind': 'adviser',
+        'term': '2026-2027-1',
+        'target': '示例对象',
+        'canSubmit': true,
+        'criteria': [
+          {'title': '项目一', 'max': 10, 'current': 8},
+          {'title': '项目二', 'max': 5, 'current': null},
+        ],
+      });
+      expect(form.kind, AolanEvaluationKind.adviser);
+      expect(form.currentTotal, isNull);
+      expect(
+        () => AolanEvaluationForm.fromJson({
+          'signature': 'sig',
+          'kind': 'adviser',
+          'criteria': [
+            {'title': '项目一', 'max': 10, 'current': 11},
+          ],
+        }),
+        throwsFormatException,
+      );
+      final peer = AolanPeerProgress.fromJson({
+        'term': '2026-2027-1',
+        'count': 2,
+        'total': 20,
+        'signature': 'peer:hash',
+        'filled': true,
+        'ready': true,
+      });
+      expect(peer.count, 2);
+      expect(
+        () => AolanPeerProgress.fromJson({'term': 'x', 'count': 0}),
+        throwsFormatException,
+      );
+    });
   });
 }

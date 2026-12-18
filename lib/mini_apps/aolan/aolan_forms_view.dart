@@ -45,7 +45,7 @@ class AolanFormsView extends StatelessWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  '仅支持只读查看个人信息、各申请状态与测评结果，本版本不提供填写、修改或提交。',
+                  '个人信息与事务申请仅支持只读查看；辅导员评测、班主任测评与同学互评可进入专用页面打分或重新打分。',
                   style: TextStyle(
                     fontSize: 13,
                     height: 1.5,

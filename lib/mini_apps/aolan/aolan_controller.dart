@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/app_directories.dart';
+import '../../core/config/campus_config.dart';
 import 'aolan_api.dart';
 import 'aolan_cookie_store.dart';
 import 'aolan_models.dart';
@@ -255,6 +256,25 @@ class AolanController extends ChangeNotifier {
     _resetData();
     _notify();
     unawaited(refreshCaptcha());
+  }
+
+  /// 读取本机保存的奥蓝会话 Cookie，只用于注入奥蓝同主机 WebView。
+  ///
+  /// 分别按 http/https 读取，避免 secure Cookie 被 scheme 过滤掉。
+  Future<List<Cookie>> sessionCookiesForWebView() async {
+    final merged = <String, Cookie>{};
+    for (final scheme in const ['http', 'https']) {
+      final uri = Uri(scheme: scheme, host: CampusHosts.aolan);
+      for (final cookie in await _cookies.loadForRequest(uri)) {
+        merged[cookie.name] = cookie;
+      }
+    }
+    return merged.values.toList(growable: false);
+  }
+
+  /// 专用 WebView 发现登录页时，通知控制器退回登录状态。
+  void reportSessionExpired([String? message]) {
+    _handleSessionExpired(message);
   }
 
   /// 加载公告第一页（下拉刷新时 [force] 为 true）。
