@@ -10,6 +10,7 @@ import '../../core/logging/app_log.dart';
 import '../../core/navigation/app_page.dart';
 import '../../core/network/campus_web_vpn.dart';
 import '../../core/network/web_diagnostics.dart';
+import '../../core/schedule/external_calendar_todos.dart';
 import 'chaoxing_work_detail_page.dart';
 import 'chaoxing_work_models.dart';
 import 'chaoxing_work_parser.dart';
@@ -19,16 +20,44 @@ enum _ChaoxingStage { preparing, login, ready, loadingList, list, error }
 enum _ErrorRetry { bootstrap, fetch, openWeb }
 
 class _FetchedPage {
-  const _FetchedPage(this.url, this.html);
+  const _FetchedPage(this.url, this.html, {this.frameUrls = const <String>[]});
 
   final String url;
   final String html;
+
+  /// 页面中跨域 iframe 的地址，供详情页二次读取。
+  final List<String> frameUrls;
+}
+
+class _PageBundle {
+  const _PageBundle({
+    required this.href,
+    required this.html,
+    required this.frameUrls,
+  });
+
+  final String href;
+  final String html;
+  final List<String> frameUrls;
 }
 
 class _PendingLoad {
-  _PendingLoad(this.completer);
+  _PendingLoad({
+    required this.requestUri,
+    required this.completer,
+    required this.previousHref,
+  });
 
+  final Uri requestUri;
   final Completer<_FetchedPage> completer;
+  final String? previousHref;
+  final DateTime startedAt = DateTime.now();
+  Timer? pollTimer;
+  bool checking = false;
+  bool done = false;
+  bool sawLoading = false;
+  String? lastHref;
+  int stablePolls = 0;
 }
 
 class _PageLoadException implements Exception {
@@ -59,8 +88,90 @@ class _ChaoxingWorkPageState extends State<ChaoxingWorkPage> {
   static const _desktopUserAgent =
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
       '(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
-  static const _readHtmlScript =
-      'document.documentElement ? document.documentElement.outerHTML : ""';
+  static const _readPageBundleScript = r'''(() => {
+  const collect = (doc, depth) => {
+    let html = "";
+    const frames = [];
+    if (!doc || !doc.documentElement) return { html, frames };
+    html = doc.documentElement.outerHTML;
+    if (depth >= 2) return { html, frames };
+    for (const frame of doc.querySelectorAll("iframe, frame")) {
+      try {
+        const child = frame.contentDocument;
+        if (child && child.documentElement) {
+          const part = collect(child, depth + 1);
+          html += "\n" + part.html;
+          for (const item of part.frames) frames.push(item);
+        } else {
+          const src = String(frame.src || frame.getAttribute("src") || "").trim();
+          if (src) frames.push(src);
+        }
+      } catch (_) {
+        const src = String(frame.src || frame.getAttribute("src") || "").trim();
+        if (src) frames.push(src);
+      }
+    }
+    return { html, frames };
+  };
+  const bundle = collect(document, 0);
+  return JSON.stringify({
+    href: String(location.href || ""),
+    html: bundle.html,
+    frames: bundle.frames,
+  });
+})()''';
+  static const _loadProbeScript = r'''(() => {
+  const read = (doc) => {
+    const html = doc.documentElement ? String(doc.documentElement.innerHTML || "") : "";
+    const text = doc.body
+      ? String(doc.body.innerText || doc.body.textContent || "")
+      : (doc.documentElement ? String(doc.documentElement.textContent || "") : "");
+    return { html, text };
+  };
+  const collect = (doc, depth) => {
+    const part = read(doc);
+    let html = part.html;
+    let text = part.text;
+    const frames = [];
+    if (depth >= 2) return { html, text, frames };
+    for (const frame of doc.querySelectorAll("iframe, frame")) {
+      try {
+        const child = frame.contentDocument;
+        if (child && child.documentElement) {
+          const nested = collect(child, depth + 1);
+          html += "\n" + nested.html;
+          text += "\n" + nested.text;
+          for (const item of nested.frames) frames.push(item);
+        } else {
+          const src = String(frame.src || frame.getAttribute("src") || "").trim();
+          if (src) frames.push(src);
+        }
+      } catch (_) {
+        const src = String(frame.src || frame.getAttribute("src") || "").trim();
+        if (src) frames.push(src);
+      }
+    }
+    return { html, text, frames };
+  };
+  const page = collect(document, 0);
+  const href = String(location.href || "");
+  const ready = String(document.readyState || "");
+  const title = String(document.title || "").trim();
+  const login = /passport2\.chaoxing\.com\/login|\/fanyalogin/i.test(href) ||
+    title === "用户登录" || /id=["']loginBtn["']/i.test(page.html);
+  const risk = /antispiderShowVerify\.ac|processVerifyPng\.ac/i.test(page.html);
+  const blocked = /无权限|没有此页面访问权限|enc校验失败|权限不足|访问受限/.test(page.text);
+  const markers = /mark_title|作业详情|作答时间|作答题时间|提交截止时间|作业截止时间|作业列表|stu-work|work-list|overHidden2|暂无作业|没有作业|未完成|已完成|我的作业/.test(page.html);
+  return JSON.stringify({
+    href,
+    ready,
+    login,
+    risk,
+    blocked,
+    markers,
+    frameCount: page.frames.length
+  });
+})()''';
   static const _probeScript = r'''(() => {
   const title = String(document.title || '').trim();
   const host = String(location.hostname || '').toLowerCase();
@@ -103,6 +214,8 @@ class _ChaoxingWorkPageState extends State<ChaoxingWorkPage> {
   String? _inFlightDetailId;
   _PendingLoad? _pendingLoad;
   Future<void>? _workerFuture;
+  Timer? _calendarSyncTimer;
+  String? _lastKnownPageUrl;
 
   @override
   void initState() {
@@ -123,6 +236,7 @@ class _ChaoxingWorkPageState extends State<ChaoxingWorkPage> {
           onPageStarted: (url) {
             _diagnostics.pageStarted(url);
             if (_disposed || !mounted) return;
+            _lastKnownPageUrl = url;
             if (_stage == _ChaoxingStage.login && !_loginLoading) {
               setState(() => _loginLoading = true);
             }
@@ -186,6 +300,18 @@ class _ChaoxingWorkPageState extends State<ChaoxingWorkPage> {
   void dispose() {
     _disposed = true;
     _generation++;
+    _calendarSyncTimer?.cancel();
+    _calendarSyncTimer = null;
+    final pending = _pendingLoad;
+    if (pending != null) {
+      pending.done = true;
+      pending.pollTimer?.cancel();
+      pending.pollTimer = null;
+      if (!pending.completer.isCompleted) {
+        pending.completer.completeError(const _PageLoadException('页面已关闭'));
+      }
+    }
+    _pendingLoad = null;
     _completeWaiters(null);
     _diagnostics.dispose();
     unawaited(_vpn.release());
@@ -262,57 +388,200 @@ class _ChaoxingWorkPageState extends State<ChaoxingWorkPage> {
     if (_disposed || !mounted) return;
     final pending = _pendingLoad;
     if (pending != null) {
+      // 超时或重新发起加载后，上一页迟到的回调不能污染当前请求。
+      if (_isStalePageUrl(url, pending)) return;
       await _completePending(pending, url);
       return;
     }
+    _lastKnownPageUrl = url;
     if (_stage == _ChaoxingStage.preparing || _stage == _ChaoxingStage.login) {
       await _probeLoginState();
     }
   }
 
+  bool _isStalePageUrl(String url, _PendingLoad pending) {
+    final normalized = _urlKey(url);
+    if (normalized.isEmpty || normalized == 'about:blank') return true;
+    final request = _urlKey(pending.requestUri.toString());
+    if (normalized == request) return false;
+    final previous = pending.previousHref;
+    if (previous != null && normalized == _urlKey(previous)) return true;
+    return false;
+  }
+
   Future<void> _completePending(_PendingLoad pending, String url) async {
-    if (!identical(_pendingLoad, pending)) return;
+    if (!identical(_pendingLoad, pending) || pending.done) return;
+    pending.done = true;
+    pending.pollTimer?.cancel();
+    pending.pollTimer = null;
     _pendingLoad = null;
     if (pending.completer.isCompleted) return;
     try {
-      final html = await _readDocumentHtml();
-      var finalUrl = url;
-      try {
-        final current = await _web.currentUrl();
-        if (current != null && current.isNotEmpty) finalUrl = current;
-      } catch (_) {
-        // 取不到最终地址时使用回调里的 URL。
+      final bundle = await _readPageBundle();
+      if (pending.completer.isCompleted) return;
+      final html = bundle.html;
+      if (html.trim().isEmpty) {
+        throw const _PageLoadException('无法读取页面内容');
       }
+      final bundleHref = bundle.href.trim();
+      final finalUrl = bundleHref.isNotEmpty && bundleHref != 'about:blank'
+          ? bundleHref
+          : (url.isNotEmpty ? url : pending.requestUri.toString());
+      _lastKnownPageUrl = finalUrl;
+      pending.completer.complete(
+        _FetchedPage(finalUrl, html, frameUrls: bundle.frameUrls),
+      );
+    } catch (error) {
       if (!pending.completer.isCompleted) {
-        pending.completer.complete(_FetchedPage(finalUrl, html));
-      }
-    } catch (_) {
-      if (!pending.completer.isCompleted) {
-        pending.completer.completeError(const _PageLoadException('无法读取页面内容'));
+        pending.completer.completeError(
+          error is _PageLoadException
+              ? error
+              : const _PageLoadException('无法读取页面内容'),
+        );
       }
     }
   }
 
-  Future<String> _readDocumentHtml() async {
+  Future<_PageBundle> _readPageBundle() async {
     final raw = await _web
-        .runJavaScriptReturningResult(_readHtmlScript)
+        .runJavaScriptReturningResult(_readPageBundleScript)
         .timeout(const Duration(seconds: 12));
-    return _decodeJsString(raw);
+    final map = _decodeJsMap(raw);
+    if (map == null) {
+      throw const _PageLoadException('无法读取页面内容');
+    }
+    final frames = <String>[];
+    final rawFrames = map['frames'];
+    if (rawFrames is List) {
+      for (final entry in rawFrames) {
+        if (entry is! String) continue;
+        final value = entry.trim();
+        if (value.isNotEmpty) frames.add(value);
+      }
+    }
+    return _PageBundle(
+      href: (map['href'] ?? '').toString(),
+      html: (map['html'] ?? '').toString(),
+      frameUrls: frames,
+    );
+  }
+
+  void _startPendingPolling(_PendingLoad pending) {
+    pending.pollTimer?.cancel();
+    pending.pollTimer = Timer.periodic(const Duration(milliseconds: 250), (_) {
+      if (_disposed || pending.done || !identical(_pendingLoad, pending)) {
+        pending.pollTimer?.cancel();
+        pending.pollTimer = null;
+        return;
+      }
+      unawaited(_pollPending(pending));
+    });
+  }
+
+  Future<void> _pollPending(_PendingLoad pending) async {
+    if (_disposed ||
+        pending.done ||
+        pending.checking ||
+        !identical(_pendingLoad, pending)) {
+      return;
+    }
+    pending.checking = true;
+    try {
+      final raw = await _web
+          .runJavaScriptReturningResult(_loadProbeScript)
+          .timeout(const Duration(seconds: 3));
+      if (_disposed || pending.done || !identical(_pendingLoad, pending)) {
+        return;
+      }
+      final map = _decodeJsMap(raw);
+      if (map == null) return;
+      final href = (map['href'] ?? '').toString().trim();
+      if (href.isEmpty || href == 'about:blank') return;
+      final ready = (map['ready'] ?? '').toString();
+      final login = map['login'] == true;
+      final risk = map['risk'] == true;
+      final blocked = map['blocked'] == true;
+      final markers = map['markers'] == true;
+      final frameCount = (map['frameCount'] as num?)?.toInt() ?? 0;
+      final finalish = login || risk || blocked || markers || frameCount > 0;
+      final previous = pending.previousHref;
+      final hrefKey = _urlKey(href);
+      final requestKey = _urlKey(pending.requestUri.toString());
+      final previousKey = previous == null ? null : _urlKey(previous);
+      if (previousKey != null &&
+          hrefKey == previousKey &&
+          requestKey != hrefKey) {
+        pending.stablePolls = 0;
+        pending.lastHref = null;
+        return;
+      }
+      if (ready == 'loading') {
+        pending.sawLoading = true;
+        pending.stablePolls = 0;
+        pending.lastHref = href;
+        return;
+      }
+      if (requestKey == previousKey &&
+          !pending.sawLoading &&
+          DateTime.now().difference(pending.startedAt) <
+              const Duration(seconds: 3)) {
+        // 重试同一地址时，等新导航真正开始加载再接受结果，避免读到旧页面。
+        return;
+      }
+      if (!finalish) {
+        pending.stablePolls = 0;
+        pending.lastHref = href;
+        return;
+      }
+      if (pending.lastHref == href) {
+        pending.stablePolls += 1;
+      } else {
+        pending.lastHref = href;
+        pending.stablePolls = 1;
+      }
+      if (pending.stablePolls >= 2) {
+        await _completePending(pending, href);
+      }
+    } catch (_) {
+      // 页面切换期间脚本可能暂时不可用，交给 onPageFinished 或下一次轮询。
+    } finally {
+      pending.checking = false;
+    }
+  }
+
+  String _urlKey(String value) {
+    final trimmed = value.trim();
+    return trimmed.endsWith('/')
+        ? trimmed.substring(0, trimmed.length - 1)
+        : trimmed;
+  }
+
+  void _cancelPending(_PendingLoad pending) {
+    pending.done = true;
+    pending.pollTimer?.cancel();
+    pending.pollTimer = null;
+    if (identical(_pendingLoad, pending)) _pendingLoad = null;
   }
 
   Future<_FetchedPage> _loadPage(
     Uri uri, {
     Duration timeout = const Duration(seconds: 20),
+    Map<String, String> headers = const <String, String>{},
   }) async {
     if (_pendingLoad != null) {
       throw const _PageLoadException('上一次页面加载尚未结束');
     }
-    final pending = _PendingLoad(Completer<_FetchedPage>());
+    final pending = _PendingLoad(
+      requestUri: uri,
+      completer: Completer<_FetchedPage>(),
+      previousHref: _lastKnownPageUrl,
+    );
     _pendingLoad = pending;
+    _startPendingPolling(pending);
     try {
-      await _web.loadRequest(uri);
+      await _web.loadRequest(uri, headers: headers);
     } catch (error) {
-      if (identical(_pendingLoad, pending)) _pendingLoad = null;
+      _cancelPending(pending);
       if (!pending.completer.isCompleted) {
         pending.completer.completeError(error);
       }
@@ -321,16 +590,18 @@ class _ChaoxingWorkPageState extends State<ChaoxingWorkPage> {
     try {
       return await pending.completer.future.timeout(timeout);
     } on TimeoutException {
-      if (identical(_pendingLoad, pending)) _pendingLoad = null;
+      _cancelPending(pending);
       rethrow;
     }
   }
 
   void _handleResourceError(WebResourceError error) {
     if (error.isForMainFrame != true) return;
+    final description = error.description.toLowerCase();
+    if (description.contains('err_aborted')) return;
     final pending = _pendingLoad;
     if (pending != null) {
-      _pendingLoad = null;
+      _cancelPending(pending);
       if (!pending.completer.isCompleted) {
         pending.completer.completeError(const _PageLoadException('网络连接失败'));
       }
@@ -519,6 +790,10 @@ class _ChaoxingWorkPageState extends State<ChaoxingWorkPage> {
         page = await _loadPage(
           chaoxingWorkListUri,
           timeout: const Duration(seconds: 20),
+          headers: const <String, String>{
+            'Referer': 'https://mooc1-api.chaoxing.com/',
+            'Accept-Language': 'zh-CN,zh;q=0.9',
+          },
         );
       } on TimeoutException {
         if (_disposed || !mounted || generation != _generation) return;
@@ -589,6 +864,7 @@ class _ChaoxingWorkPageState extends State<ChaoxingWorkPage> {
         _errorMessage = null;
         _listNotice = null;
       });
+      _scheduleCalendarSync();
       _log.info(
         'list.fetched',
         fields: {
@@ -607,11 +883,17 @@ class _ChaoxingWorkPageState extends State<ChaoxingWorkPage> {
 
   void _startEnrichment(int generation) {
     if (_disposed || !mounted) return;
-    final queue = <String>[];
+    final open = <String>[];
+    final closed = <String>[];
     for (final item in _items) {
-      if (item.closed || item.detailUrl == null) continue;
-      queue.add(item.id);
+      if (item.detail != null || item.detailUrl == null) continue;
+      if (item.closed) {
+        closed.add(item.id);
+      } else {
+        open.add(item.id);
+      }
     }
+    final queue = <String>[...open, ...closed];
     if (queue.isEmpty) return;
     const maxDetails = 30;
     if (queue.length > maxDetails) {
@@ -740,7 +1022,14 @@ class _ChaoxingWorkPageState extends State<ChaoxingWorkPage> {
     if (url == null) return item.withDetailError('未提供详情链接');
     _FetchedPage page;
     try {
-      page = await _loadPage(url, timeout: const Duration(seconds: 12));
+      page = await _loadPage(
+        url,
+        timeout: const Duration(seconds: 15),
+        headers: const <String, String>{
+          'Referer': 'https://mooc1-api.chaoxing.com/',
+          'Accept-Language': 'zh-CN,zh;q=0.9',
+        },
+      );
     } on TimeoutException {
       return item.withDetailError('详情读取超时，请点击重试');
     } on _PageLoadException catch (error) {
@@ -750,7 +1039,10 @@ class _ChaoxingWorkPageState extends State<ChaoxingWorkPage> {
       return item.withDetailError('详情读取失败，请点击重试');
     }
     if (_disposed || !mounted || generation != _generation) return null;
-    final kind = classifyChaoxingPage(page.html, page.url);
+    var html = page.html;
+    var currentUrl = page.url;
+    var frameUrls = page.frameUrls;
+    var kind = classifyChaoxingPage(html, currentUrl);
     if (kind == ChaoxingPageKind.login) {
       throw const _SessionExpiredDuringFetch();
     }
@@ -761,32 +1053,142 @@ class _ChaoxingWorkPageState extends State<ChaoxingWorkPage> {
       return item.withDetailError('详情链接无效或已失效');
     }
     final now = DateTime.now().toUtc();
+    ChaoxingWorkDetail parsed;
     try {
-      final parsed = parseChaoxingWorkDetail(
-        page.html,
-        pageUrl: Uri.tryParse(page.url) ?? url,
+      parsed = parseChaoxingWorkDetail(
+        html,
+        pageUrl: Uri.tryParse(currentUrl) ?? url,
         nowUtc: now,
         fallbackTitle: item.title,
         fallbackCourse: item.course,
       );
-      final adjusted = adjustChaoxingDetailYear(
-        parsed,
-        nowUtc: now,
-        listEstimatedDueAt: item.estimatedDueAt,
-      );
-      _log.info(
-        'detail.fetched',
-        fields: {
-          'has_due': adjusted.dueAt != null,
-          'year_inferred': adjusted.yearInferred,
-          'has_status': adjusted.status.isNotEmpty,
-        },
-      );
-      return item.withDetail(adjusted);
     } catch (error, stackTrace) {
       _log.warning('detail.parse_failed', error: error, stackTrace: stackTrace);
       return item.withDetailError('详情解析失败，请点击重试');
     }
+    bool needsMore(ChaoxingWorkDetail value) =>
+        !chaoxingDetailHasContent(
+          value,
+          fallbackTitle: item.title,
+          fallbackCourse: item.course,
+        ) ||
+        (value.dueAt == null && value.summary.trim().isEmpty);
+    // 部分详情页在加载完成后才由脚本或同源 iframe 填充内容，稍等后重读一次。
+    for (var attempt = 0; attempt < 2 && needsMore(parsed); attempt++) {
+      await Future<void>.delayed(Duration(milliseconds: 600 + attempt * 300));
+      if (_disposed || !mounted || generation != _generation) return null;
+      try {
+        final bundle = await _readPageBundle();
+        final bundleHref = bundle.href.trim();
+        if (bundleHref.isNotEmpty && bundleHref != 'about:blank') {
+          currentUrl = bundleHref;
+        }
+        if (bundle.html.trim().isNotEmpty) html = bundle.html;
+        frameUrls = bundle.frameUrls;
+        kind = classifyChaoxingPage(html, currentUrl);
+        if (kind == ChaoxingPageKind.login) {
+          throw const _SessionExpiredDuringFetch();
+        }
+        if (kind == ChaoxingPageKind.riskControl) {
+          throw const _RiskControlDuringFetch();
+        }
+        if (kind == ChaoxingPageKind.blocked) {
+          return item.withDetailError('详情链接无效或已失效');
+        }
+        parsed = parseChaoxingWorkDetail(
+          html,
+          pageUrl: Uri.tryParse(currentUrl) ?? url,
+          nowUtc: now,
+          fallbackTitle: item.title,
+          fallbackCourse: item.course,
+        );
+      } on _SessionExpiredDuringFetch {
+        rethrow;
+      } on _RiskControlDuringFetch {
+        rethrow;
+      } catch (error, stackTrace) {
+        _log.warning(
+          'detail.reread_failed',
+          error: error,
+          stackTrace: stackTrace,
+        );
+        break;
+      }
+    }
+    if (_disposed || !mounted || generation != _generation) return null;
+    var usedFrame = false;
+    final pageUri = Uri.tryParse(currentUrl) ?? url;
+    final frameCandidates = chaoxingDetailFrameCandidates(pageUri, frameUrls);
+    if (frameCandidates.isNotEmpty &&
+        (parsed.dueAt == null ||
+            parsed.summary.trim().isEmpty ||
+            !chaoxingDetailHasContent(
+              parsed,
+              fallbackTitle: item.title,
+              fallbackCourse: item.course,
+            ))) {
+      for (final frameUrl in frameCandidates.take(2)) {
+        if (_disposed || !mounted || generation != _generation) return null;
+        try {
+          final framePage = await _loadPage(
+            frameUrl,
+            timeout: const Duration(seconds: 12),
+            headers: <String, String>{
+              'Referer': currentUrl,
+              'Accept-Language': 'zh-CN,zh;q=0.9',
+            },
+          );
+          if (_disposed || !mounted || generation != _generation) return null;
+          final frameKind = classifyChaoxingPage(framePage.html, framePage.url);
+          if (frameKind == ChaoxingPageKind.login) {
+            throw const _SessionExpiredDuringFetch();
+          }
+          if (frameKind == ChaoxingPageKind.riskControl) {
+            throw const _RiskControlDuringFetch();
+          }
+          if (frameKind == ChaoxingPageKind.blocked) continue;
+          final frameParsed = parseChaoxingWorkDetail(
+            framePage.html,
+            pageUrl: Uri.tryParse(framePage.url) ?? frameUrl,
+            nowUtc: now,
+            fallbackTitle: parsed.title,
+            fallbackCourse: parsed.course,
+          );
+          parsed = mergeChaoxingWorkDetails(parsed, frameParsed);
+          usedFrame = true;
+          if (parsed.dueAt != null && parsed.summary.trim().isNotEmpty) break;
+        } on _SessionExpiredDuringFetch {
+          rethrow;
+        } on _RiskControlDuringFetch {
+          rethrow;
+        } on TimeoutException {
+          continue;
+        } on _PageLoadException {
+          continue;
+        } catch (error, stackTrace) {
+          _log.warning(
+            'detail.frame_failed',
+            error: error,
+            stackTrace: stackTrace,
+          );
+        }
+      }
+    }
+    final adjusted = adjustChaoxingDetailYear(
+      parsed,
+      nowUtc: now,
+      listEstimatedDueAt: item.estimatedDueAt,
+    );
+    _log.info(
+      'detail.fetched',
+      fields: {
+        'has_due': adjusted.dueAt != null,
+        'year_inferred': adjusted.yearInferred,
+        'has_status': adjusted.status.isNotEmpty,
+        'used_frame': usedFrame,
+      },
+    );
+    return item.withDetail(adjusted);
   }
 
   void _applyDetail(ChaoxingWorkItem updated) {
@@ -805,6 +1207,36 @@ class _ChaoxingWorkPageState extends State<ChaoxingWorkPage> {
         }
       }
     });
+    _scheduleCalendarSync();
+  }
+
+  void _scheduleCalendarSync() {
+    if (_disposed) return;
+    _calendarSyncTimer?.cancel();
+    _calendarSyncTimer = Timer(const Duration(milliseconds: 400), () {
+      _calendarSyncTimer = null;
+      if (_disposed) return;
+      final sink = CalendarExternalTodos.sink;
+      if (sink == null) return;
+      final entries = buildChaoxingCalendarTodos(_items);
+      unawaited(_syncCalendarTodos(sink, entries));
+    });
+  }
+
+  Future<void> _syncCalendarTodos(
+    CalendarExternalTodoSink sink,
+    List<CalendarExternalTodo> entries,
+  ) async {
+    try {
+      await sink(chaoxingCalendarTodoSource, entries);
+    } catch (error, stackTrace) {
+      _log.warning(
+        'calendar.sync_failed',
+        error: error,
+        stackTrace: stackTrace,
+        fields: {'count': entries.length},
+      );
+    }
   }
 
   void _completeWaiters(String? id, [ChaoxingWorkItem? item]) {
@@ -872,10 +1304,7 @@ class _ChaoxingWorkPageState extends State<ChaoxingWorkPage> {
       _showSnack('该作业已完成，已从未完成列表移除');
       return;
     }
-    if (result.detail == null && result.detailUrl != null) {
-      _showSnack(result.detailError ?? '作业详情获取失败，请稍后重试');
-      return;
-    }
+    // 详情抓取失败时仍进入详情页，展示列表已有信息与失败原因，避免点击无反馈。
     _pushDetail(result);
   }
 
@@ -957,27 +1386,6 @@ class _ChaoxingWorkPageState extends State<ChaoxingWorkPage> {
     }
     if (decoded is Map) return Map<String, dynamic>.from(decoded);
     return null;
-  }
-
-  String _decodeJsString(Object? value) {
-    if (value is! String) return value?.toString() ?? '';
-    var text = value;
-    for (var i = 0; i < 2; i++) {
-      final trimmed = text.trimLeft();
-      if (trimmed.isEmpty) return '';
-      if (!(trimmed.startsWith('"') || trimmed.startsWith('{'))) break;
-      try {
-        final decoded = jsonDecode(text);
-        if (decoded is String) {
-          text = decoded;
-          continue;
-        }
-        return decoded?.toString() ?? '';
-      } catch (_) {
-        break;
-      }
-    }
-    return text;
   }
 
   @override

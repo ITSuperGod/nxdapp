@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:xingli/core/app_directories.dart';
 import 'package:xingli/core/logging/app_log.dart';
 import 'package:xingli/core/schedule/calendar_source.dart';
+import 'package:xingli/core/schedule/external_calendar_todos.dart';
 import 'package:xingli/mini_apps/calendar/calendar_ai.dart';
 import 'package:xingli/mini_apps/calendar/calendar_controller.dart';
 import 'package:xingli/mini_apps/calendar/calendar_models.dart';
@@ -369,6 +370,62 @@ void main() {
       controller.selectDate(now);
       await controller.toggleTodo(controller.selectedTodos.single.id, true);
       expect(controller.selectedTodos.single.done, isTrue);
+    });
+
+    test('外部来源快照同步保留手动待办与勾选状态并清理消失项', () async {
+      await controller.addTodo('手动待办');
+      await controller.syncExternalTodos('chaoxing', [
+        CalendarExternalTodo(
+          externalId: 'work:1:2',
+          title: '示例作业一',
+          dueDate: DateTime(2026, 12, 11),
+          note: '学习通 · 示例课程 · 23:59 截止',
+        ),
+        CalendarExternalTodo(
+          externalId: 'work:1:3',
+          title: '示例作业二',
+          dueDate: DateTime(2026, 12, 12),
+        ),
+      ]);
+      expect(controller.todos, hasLength(3));
+      expect(controller.countFor(now), 2);
+      final external = controller.selectedTodos
+          .where((todo) => todo.isExternal)
+          .single;
+      expect(external.title, '示例作业一');
+      expect(external.note, contains('23:59'));
+      expect(controller.isBadged(now), isFalse);
+
+      await controller.toggleTodo(external.id, true);
+      await controller.syncExternalTodos('chaoxing', [
+        CalendarExternalTodo(
+          externalId: 'work:1:2',
+          title: '示例作业一（更新）',
+          dueDate: DateTime(2026, 12, 13),
+        ),
+      ]);
+      expect(controller.todos, hasLength(2));
+      final updated = controller.todos.firstWhere((todo) => todo.isExternal);
+      expect(updated.title, '示例作业一（更新）');
+      expect(updated.done, isTrue);
+      expect(updated.dueDate, DateTime(2026, 12, 13));
+      expect(
+        controller.selectedTodos.where((todo) => todo.isExternal),
+        isEmpty,
+      );
+      controller.selectDate(DateTime(2026, 12, 13));
+      expect(controller.selectedTodos.single.title, '示例作业一（更新）');
+      expect(
+        controller.todos.where(
+          (todo) => todo.source == calendarTodoSourceManual,
+        ),
+        hasLength(1),
+      );
+      final persisted = await CalendarStore.readTodos();
+      expect(
+        persisted.firstWhere((todo) => todo.isExternal).externalId,
+        'work:1:2',
+      );
     });
   });
 

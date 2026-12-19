@@ -161,6 +161,115 @@ void main() {
         classifyChaoxingPage('<ul><li>示例</li></ul>'),
         ChaoxingPageKind.normal,
       );
+      expect(
+        classifyChaoxingPage(
+          '<h2 class="mark_title">示例作业</h2><p>如无权限请联系任课教师</p>',
+        ),
+        ChaoxingPageKind.normal,
+      );
+    });
+
+    test('详情解析兼容无冒号时间、点分隔日期并合并 iframe 详情', () {
+      const shell = '''
+<html><body>
+  <h2 class="mark_title">示例作业一</h2>
+  <div>《示例课程》</div>
+  <iframe src="https://mooc2-ans.chaoxing.com/mooc2/work/task?workId=33"></iframe>
+</body></html>
+''';
+      const frame = '''
+<html><body>
+  <div>作业状态：未提交</div>
+  <div>截止时间 2026.12.31 23:59</div>
+  <div>满分：50分</div>
+  <p>请在截止前完成习题。</p>
+</body></html>
+''';
+      final now = DateTime.utc(2026, 12, 18, 0);
+      final pageUrl = Uri.parse(
+        'https://mooc1.chaoxing.com/mooc-ans/mooc2/work/task?workId=33',
+      );
+      final candidates = chaoxingDetailFrameCandidates(pageUrl, const [
+        'https://mooc2-ans.chaoxing.com/mooc2/work/task?workId=33',
+        'https://example.com/ad',
+      ]);
+      expect(candidates, hasLength(1));
+      expect(candidates.single.host, 'mooc2-ans.chaoxing.com');
+
+      final base = parseChaoxingWorkDetail(
+        shell,
+        pageUrl: pageUrl,
+        nowUtc: now,
+        fallbackTitle: '示例作业一',
+        fallbackCourse: '示例课程',
+      );
+      final inner = parseChaoxingWorkDetail(
+        frame,
+        pageUrl: candidates.single,
+        nowUtc: now,
+        fallbackTitle: base.title,
+        fallbackCourse: base.course,
+      );
+      final merged = mergeChaoxingWorkDetails(base, inner);
+      expect(base.dueAt, isNull);
+      expect(merged.title, '示例作业一');
+      expect(merged.course, '示例课程');
+      expect(merged.status, '未提交');
+      expect(merged.dueAt, DateTime.utc(2026, 12, 31, 15, 59));
+      expect(merged.fullScore, 50);
+      expect(merged.summary, contains('请在截止前完成习题'));
+      expect(chaoxingDetailHasContent(merged, fallbackTitle: '示例作业一'), isTrue);
+      expect(
+        chaoxingDetailHasContent(
+          base,
+          fallbackTitle: '示例作业一',
+          fallbackCourse: '示例课程',
+        ),
+        isFalse,
+      );
+    });
+
+    test('未完成作业映射为北京时间自然日的日历待办', () {
+      final now = DateTime.utc(2026, 12, 18, 0);
+      final items = [
+        ChaoxingWorkItem(
+          id: 'work:1:2',
+          title: '示例作业一',
+          course: '示例课程',
+          status: '未提交',
+          completed: false,
+          detailUrl: Uri.parse('https://mooc1.chaoxing.com/work/task?id=2'),
+          remaining: const Duration(hours: 20),
+          fetchedAt: now,
+        ),
+        ChaoxingWorkItem(
+          id: 'work:1:3',
+          title: '已完成作业',
+          course: '示例课程',
+          status: '已完成',
+          completed: true,
+          detailUrl: null,
+          remaining: const Duration(days: 1),
+          fetchedAt: now,
+        ),
+        ChaoxingWorkItem(
+          id: 'work:1:4',
+          title: '无截止时间作业',
+          course: '示例课程',
+          status: '未提交',
+          completed: false,
+          detailUrl: null,
+        ),
+      ];
+      final entries = buildChaoxingCalendarTodos(items);
+      expect(entries, hasLength(1));
+      expect(entries.single.externalId, 'work:1:2');
+      expect(entries.single.title, '示例作业一');
+      // UTC 2026-12-18 20:00 对应北京时间 2026-12-19 04:00。
+      expect(entries.single.dueDate, DateTime(2026, 12, 19));
+      expect(entries.single.note, contains('学习通'));
+      expect(entries.single.note, contains('示例课程'));
+      expect(entries.single.note, contains('04:00 截止'));
     });
   });
 }

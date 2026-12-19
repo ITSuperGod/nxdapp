@@ -1,3 +1,4 @@
+import '../../core/schedule/external_calendar_todos.dart';
 import 'chaoxing_work_models.dart';
 
 /// 学习通登录入口。
@@ -39,9 +40,13 @@ bool looksLikeChaoxingLoginPage(String html, [String? pageUrl]) {
     return true;
   }
   return RegExp(
-    r'''<title>\s*用户登录\s*</title>|id=["']loginBtn["']''',
-    caseSensitive: false,
-  ).hasMatch(html);
+        r'''<title>\s*用户登录\s*</title>''',
+        caseSensitive: false,
+      ).hasMatch(html) ||
+      RegExp(
+        r'''id=["']loginBtn["']''',
+        caseSensitive: false,
+      ).hasMatch(_stripScriptsAndStyles(html));
 }
 
 /// 是否返回了平台风控/安全验证页。
@@ -50,10 +55,18 @@ bool looksLikeChaoxingRiskControlPage(String html) => RegExp(
   caseSensitive: false,
 ).hasMatch(html);
 
+/// 页面是否已有作业详情页的可见主体结构（用于避免把详情里的提示文案误判为无权限）。
+bool _looksLikeChaoxingWorkDetailPage(String html) => RegExp(
+  r'''\bmark_title\b|作业详情|作答时间|作答题时间|提交截止时间|作业截止时间''',
+  caseSensitive: false,
+).hasMatch(_stripScriptsAndStyles(html));
+
 /// 是否返回了无权限/访问受限页。
-bool looksLikeChaoxingBlockedPage(String html) =>
-    RegExp(r'无权限|没有此页面访问权限|enc校验失败|权限不足|访问受限')
-        .hasMatch(_collapseWhitespace(_stripTagsForCheck(html)));
+bool looksLikeChaoxingBlockedPage(String html) {
+  if (_looksLikeChaoxingWorkDetailPage(html)) return false;
+  return RegExp(r'无权限|没有此页面访问权限|enc校验失败|权限不足|访问受限')
+      .hasMatch(_collapseWhitespace(_stripTagsForCheck(html)));
+}
 
 /// 综合判断抓取到的页面状态。
 ChaoxingPageKind classifyChaoxingPage(String html, [String? pageUrl]) {
@@ -76,7 +89,7 @@ DateTime? parseChaoxingBeijingTime(String text, {required DateTime nowUtc}) {
   final value = text.trim();
   if (value.isEmpty) return null;
   final full = RegExp(
-    r'(\d{4})\s*[-\/年]\s*(\d{1,2})\s*[-\/月]\s*(\d{1,2})\s*日?\s*(\d{1,2})\s*[:：]\s*(\d{2})',
+    r'(\d{4})\s*[-\/年.]\s*(\d{1,2})\s*[-\/月.]\s*(\d{1,2})\s*[日号]?\s*(\d{1,2})\s*[:：]\s*(\d{2})',
   ).firstMatch(value);
   if (full != null) {
     return _beijingUtc(
@@ -88,7 +101,7 @@ DateTime? parseChaoxingBeijingTime(String text, {required DateTime nowUtc}) {
     );
   }
   final short = RegExp(
-    r'(\d{1,2})\s*[-\/月]\s*(\d{1,2})\s*日?\s*(\d{1,2})\s*[:：]\s*(\d{2})',
+    r'(\d{1,2})\s*[-\/月.]\s*(\d{1,2})\s*[日号]?\s*(\d{1,2})\s*[:：]\s*(\d{2})',
   ).firstMatch(value);
   if (short == null) return null;
   final month = int.parse(short[1]!);
@@ -183,7 +196,8 @@ ChaoxingWorkListResult parseChaoxingWorkList(
     if (title.isEmpty) continue;
 
     var status = '';
-    final statusAria = RegExp(r'作业状态[：:]?\s*([\s\S]*?)所属课程').firstMatch(aria);
+    final statusAria = RegExp(r'作业状态[：:]?\s*([\s\S]*?)(?=所属课程|剩余时间|[;；]|$)')
+        .firstMatch(aria);
     if (statusAria != null) status = _collapseWhitespace(statusAria[1]!);
     if (status.isEmpty) {
       final statusHtml = RegExp(
@@ -196,8 +210,9 @@ ChaoxingWorkListResult parseChaoxingWorkList(
     }
 
     var course = '';
-    final courseAria = RegExp(r'所属课程[：:]?\s*《?([^》]*?)》?(?=\s*(?:[;；]|剩余时间|$))')
-        .firstMatch(aria);
+    final courseAria = RegExp(
+      r'所属课程[：:]?\s*《?([^》]*?)》?(?=\s*(?:[;；]|剩余时间|截止|$))',
+    ).firstMatch(aria);
     if (courseAria != null) course = _collapseWhitespace(courseAria[1]!);
     if (course.isEmpty) {
       final courseHtml = RegExp('《([^》]{1,120})》').firstMatch(body);
@@ -238,16 +253,11 @@ ChaoxingWorkListResult parseChaoxingWorkList(
             ).hasMatch(body));
     final completed = isChaoxingCompletedStatus(status);
 
-    final rawHref = _resolveChaoxingHref(pageUrl, dataUrl);
+    final rawHref = _resolveChaoxingHref(pageUrl, _decodeHref(dataUrl));
     final href = rawHref?.toString();
     final courseId = _queryParam(rawHref, const ['courseId', 'courseid']) ?? '';
     final workId =
-        _queryParam(rawHref, const [
-          'workId',
-          'workid',
-          'taskrefId',
-          'workRelationId',
-        ]) ??
+        _queryParam(rawHref, const ['workId', 'workid', 'taskrefId', 'id']) ??
         '';
     final id = workId.isNotEmpty
         ? 'work:${courseId.isEmpty ? '0' : courseId}:$workId'
@@ -345,7 +355,7 @@ ChaoxingWorkDetail parseChaoxingWorkDetail(
 
   var status = '';
   final statusMatch = RegExp(
-    r'(?:作业状态|作答状态|状态)\s*[：:]\s*(未提交|未开始|未完成|进行中|待提交|已完成|已提交|待批阅|已批阅|已批改|已评分|已打分|已交)',
+    r'(?:作业状态|作答状态|状态)\s*[：:]\s*(未提交|未开始|未完成|进行中|待提交|待完成|已完成|已提交|待批阅|待评分|已批阅|已批复|已批改|已评分|已打分|已交|已过期|已截止)',
   ).firstMatch(singleLine);
   if (statusMatch != null) {
     status = statusMatch[1]!;
@@ -355,12 +365,12 @@ ChaoxingWorkDetail parseChaoxingWorkDetail(
   }
 
   final dateToken =
-      r'((?:\d{4}\s*[-\/年]\s*)?\d{1,2}\s*[-\/月]\s*\d{1,2}\s*日?\s*\d{1,2}\s*[:：]\s*\d{2})';
+      r'((?:\d{4}\s*[-\/年.]\s*)?\d{1,2}\s*[-\/月.]\s*\d{1,2}\s*[日号]?\s*\d{1,2}\s*[:：]\s*\d{2}(?:\s*[:：]\s*\d{2})?)';
   DateTime? startsAt;
   DateTime? dueAt;
   var yearInferred = false;
   final rangeMatch = RegExp(
-    '(?:作答时间|作答题时间|作业时间|答题时间|考试时间)\\s*[：:]\\s*$dateToken\\s*(?:至|~|到|—|–)\\s*$dateToken',
+    '(?:作答时间|作答题时间|作业时间|答题时间|考试时间|开放时间|有效时间|起止时间)\\s*[：:]?\\s*$dateToken\\s*(?:至|~|到|—|–|-)\\s*$dateToken',
   ).firstMatch(singleLine);
   if (rangeMatch != null) {
     final startText = rangeMatch[1]!;
@@ -379,7 +389,7 @@ ChaoxingWorkDetail parseChaoxingWorkDetail(
   }
   if (dueAt == null) {
     final singleMatch = RegExp(
-      '(?:提交截止时间|截止时间|结束时间|作业截止时间|答题截止时间)\\s*[：:]\\s*$dateToken',
+      '(?:提交截止时间|截止时间|结束时间|作业截止时间|答题截止时间|最晚提交时间|截止日期|结束日期)\\s*[：:]?\\s*$dateToken',
     ).firstMatch(singleLine);
     if (singleMatch != null) {
       final dueText = singleMatch[1]!;
@@ -438,6 +448,91 @@ ChaoxingWorkDetail adjustChaoxingDetailYear(
   );
 }
 
+/// 合并外层页面与 iframe 内页解析出的详情：优先采用提供截止时间的来源，
+/// 其余字段用另一个来源补齐。
+ChaoxingWorkDetail mergeChaoxingWorkDetails(
+  ChaoxingWorkDetail base,
+  ChaoxingWorkDetail extra,
+) {
+  final useExtraDue = extra.dueAt != null && base.dueAt == null;
+  final extraTitle = extra.title.trim();
+  final extraCourse = extra.course.trim();
+  final extraSummary = extra.summary.trim();
+  final baseSummary = base.summary.trim();
+  final extraStatus = extra.status.trim();
+  final dueAt = base.dueAt ?? extra.dueAt;
+  final startsAt = base.startsAt ?? extra.startsAt;
+  final title = extraTitle.isNotEmpty && extraTitle != '作业详情'
+      ? extraTitle
+      : base.title;
+  final course = extraCourse.isNotEmpty ? extraCourse : base.course;
+  final summary = extraSummary.length >= baseSummary.length
+      ? extraSummary
+      : baseSummary;
+  return ChaoxingWorkDetail(
+    title: title,
+    course: course,
+    status: extraStatus.isNotEmpty ? extraStatus : base.status,
+    startsAt: startsAt,
+    dueAt: dueAt,
+    yearInferred: useExtraDue ? extra.yearInferred : base.yearInferred,
+    summary: summary,
+    fullScore: base.fullScore ?? extra.fullScore,
+  );
+}
+
+/// 详情是否已经解析到截止时间、状态或有效说明；只有外层壳页面时返回 `false`。
+bool chaoxingDetailHasContent(
+  ChaoxingWorkDetail detail, {
+  String fallbackTitle = '',
+  String fallbackCourse = '',
+}) {
+  if (detail.dueAt != null ||
+      detail.startsAt != null ||
+      detail.status.trim().isNotEmpty ||
+      detail.fullScore != null) {
+    return true;
+  }
+  final summary = detail.summary.trim();
+  if (summary.isEmpty) return false;
+  return summary != detail.title.trim() &&
+      summary != detail.course.trim() &&
+      summary != fallbackTitle.trim() &&
+      summary != fallbackCourse.trim();
+}
+
+/// 从详情页的可访问子框架中提取可继续读取的学习通 iframe 地址。
+///
+/// 部分学习通详情页只在跨域 iframe 内渲染作业信息，外层壳页面无法通过脚本
+/// 读取子文档；这里筛选出与作业相关的学习通域名地址，交给上层直接导航读取。
+List<Uri> chaoxingDetailFrameCandidates(
+  Uri pageUrl,
+  Iterable<String> frameUrls,
+) {
+  final result = <Uri>[];
+  final seen = <String>{_normalizeUriKey(pageUrl)};
+  for (final raw in frameUrls) {
+    final uri = _resolveChaoxingHref(pageUrl, raw);
+    if (uri == null) continue;
+    if (!seen.add(_normalizeUriKey(uri))) continue;
+    final path = uri.path.toLowerCase();
+    final host = uri.host.toLowerCase();
+    final relevant =
+        path.contains('work') ||
+        path.contains('task') ||
+        path.contains('mooc') ||
+        host.contains('mooc');
+    if (!relevant) continue;
+    result.add(uri);
+  }
+  return result;
+}
+
+String _normalizeUriKey(Uri uri) {
+  final value = uri.toString();
+  return value.endsWith('/') ? value.substring(0, value.length - 1) : value;
+}
+
 /// 按截止时间排序未完成作业：未截止的在前并按截止时间升序，其余在后。
 List<ChaoxingWorkItem> sortChaoxingWorks(
   List<ChaoxingWorkItem> items, {
@@ -458,6 +553,45 @@ List<ChaoxingWorkItem> sortChaoxingWorks(
     return a.id.compareTo(b.id);
   });
   return sorted;
+}
+
+/// 学习通作业同步到日历待办时使用的来源标识。
+const String chaoxingCalendarTodoSource = 'chaoxing';
+
+/// 把未完成作业映射为日历待办：只包含仍有截止时间（精确或列表估算）的作业。
+///
+/// 日历待办按自然日展示，这里统一把 UTC 截止时间换算成北京时间日期与时刻，
+/// 避免设备时区不同导致作业落到错误的日期。已完成项由调用方过滤，这里再兜底
+/// 跳过一次。
+List<CalendarExternalTodo> buildChaoxingCalendarTodos(
+  Iterable<ChaoxingWorkItem> items,
+) {
+  final entries = <CalendarExternalTodo>[];
+  final seen = <String>{};
+  for (final item in items) {
+    if (item.isCompleted || !seen.add(item.id)) continue;
+    final due = item.displayDueAt;
+    final title = item.displayTitle.trim();
+    if (due == null || title.isEmpty) continue;
+    final beijing = due.toUtc().add(const Duration(hours: 8));
+    final dueDate = DateTime(beijing.year, beijing.month, beijing.day);
+    final course = item.displayCourse.trim();
+    final clock = formatChaoxingBeijingTime(due).split(' ').last;
+    final note = [
+      '学习通',
+      if (course.isNotEmpty) course,
+      '$clock 截止',
+    ].join(' · ');
+    entries.add(
+      CalendarExternalTodo(
+        externalId: item.id,
+        title: title,
+        dueDate: dueDate,
+        note: note,
+      ),
+    );
+  }
+  return entries;
 }
 
 DateTime? _beijingUtc(int year, int month, int day, int hour, int minute) {
@@ -511,8 +645,27 @@ DateTime? _shiftBeijingYear(DateTime utc, int delta) {
   );
 }
 
+String _decodeHref(String input) {
+  var text = input.trim();
+  if (!text.contains('://') &&
+      RegExp(r'^https?%3a%2f%2f', caseSensitive: false).hasMatch(text)) {
+    try {
+      text = Uri.decodeComponent(text).trim();
+    } catch (_) {
+      // 保留原文，交给 URL 解析与来源校验处理。
+    }
+  } else if (RegExp(r'^%2f%2f', caseSensitive: false).hasMatch(text)) {
+    try {
+      text = Uri.decodeComponent(text).trim();
+    } catch (_) {
+      // 同上。
+    }
+  }
+  return text;
+}
+
 Uri? _resolveChaoxingHref(Uri pageUrl, String raw) {
-  final value = raw.trim();
+  final value = _decodeHref(raw);
   if (value.isEmpty) return null;
   Uri target;
   try {
@@ -520,10 +673,14 @@ Uri? _resolveChaoxingHref(Uri pageUrl, String raw) {
   } catch (_) {
     return null;
   }
-  if (isChaoxingHost(target.host) && target.scheme == 'http') {
-    target = target.replace(scheme: 'https');
+  try {
+    if (isChaoxingHost(target.host) && target.scheme == 'http') {
+      target = target.replace(scheme: 'https');
+    }
+    if (!isAllowedChaoxingUrl(target)) return null;
+  } catch (_) {
+    return null;
   }
-  if (!isAllowedChaoxingUrl(target)) return null;
   return target;
 }
 

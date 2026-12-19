@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../core/logging/app_log.dart';
 import '../../core/schedule/calendar_source.dart';
+import '../../core/schedule/external_calendar_todos.dart';
 import 'calendar_ai.dart';
 import 'calendar_models.dart';
 import 'calendar_store.dart';
@@ -109,6 +110,9 @@ class CalendarController extends ChangeNotifier {
     var count = 0;
     for (final event in _events) {
       if (event.overlapsDay(day)) count++;
+    }
+    for (final todo in _todos) {
+      if (todo.isOn(day)) count++;
     }
     var hasExam = false;
     final source = CalendarSchool.source;
@@ -464,6 +468,87 @@ class CalendarController extends ChangeNotifier {
     await CalendarStore.saveTodos(_todos);
     _refreshAll();
     _notify();
+  }
+
+  /// 用完整快照替换某个外部来源的待办，手动待办与其他来源不受影响。
+  ///
+  /// 已存在的同来源待办保留本地勾选状态和创建时间，并更新标题、到期日与说明；
+  /// 新快照里没有的旧项会被移除，因此学习通里已完成或消失的作业会自动从日历
+  /// 待办中清理。
+  Future<void> syncExternalTodos(
+    String source,
+    List<CalendarExternalTodo> items,
+  ) async {
+    final key = source.trim();
+    if (key.isEmpty || key == calendarTodoSourceManual) return;
+    await ensureStarted();
+    final now = _clock();
+    final existing = <String, CalendarTodo>{};
+    final updated = <CalendarTodo>[];
+    for (final todo in _todos) {
+      if (todo.source != key) {
+        updated.add(todo);
+        continue;
+      }
+      final externalId = todo.externalId;
+      if (externalId != null && externalId.isNotEmpty) {
+        existing[externalId] = todo;
+      }
+    }
+    final seen = <String>{};
+    for (final item in items) {
+      final externalId = item.externalId.trim();
+      final title = item.title.trim();
+      if (externalId.isEmpty || title.isEmpty || !seen.add(externalId)) {
+        continue;
+      }
+      final dueDate = calendarDay(item.dueDate);
+      final note = item.note.trim();
+      final previous = existing[externalId];
+      if (previous != null) {
+        updated.add(
+          previous.copyWith(title: title, dueDate: dueDate, note: note),
+        );
+      } else {
+        updated.add(
+          CalendarTodo(
+            id: 'external:$key:$externalId',
+            title: title,
+            dueDate: dueDate,
+            createdAt: now,
+            source: key,
+            externalId: externalId,
+            note: note,
+          ),
+        );
+      }
+    }
+    if (_sameTodos(_todos, updated)) return;
+    _todos
+      ..clear()
+      ..addAll(updated);
+    await CalendarStore.saveTodos(_todos);
+    _refreshAll();
+    _notify();
+  }
+
+  static bool _sameTodos(List<CalendarTodo> a, List<CalendarTodo> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      final left = a[i];
+      final right = b[i];
+      if (left.id != right.id ||
+          left.title != right.title ||
+          left.dueDate != right.dueDate ||
+          left.done != right.done ||
+          left.createdAt != right.createdAt ||
+          left.source != right.source ||
+          left.externalId != right.externalId ||
+          left.note != right.note) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /// 在手动日程里按标题、备注、地点做关键词检索；空查询返回空列表。

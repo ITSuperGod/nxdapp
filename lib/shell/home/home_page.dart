@@ -413,6 +413,18 @@ class _HomePageState extends State<HomePage> {
                   decoration: todo.done ? TextDecoration.lineThrough : null,
                 ),
               ),
+              subtitle: todo.note.trim().isEmpty
+                  ? null
+                  : Text(
+                      todo.note,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        height: 1.4,
+                        color: palette.hint,
+                      ),
+                    ),
               secondary: IconButton(
                 tooltip: '删除待办',
                 onPressed: () => _calendar.deleteTodo(todo.id),

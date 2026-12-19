@@ -133,7 +133,13 @@ class CalendarEvent {
   }
 }
 
+/// 手动添加的待办来源标识。
+const String calendarTodoSourceManual = 'manual';
+
 /// 待办事项；[dueDate] 只精确到天。
+///
+/// [source] 为 [calendarTodoSourceManual] 时是用户手动待办；学习通等外部来源会
+/// 写入自己的来源标识与 [externalId]，再次同步时按来源整体替换。
 class CalendarTodo {
   const CalendarTodo({
     required this.id,
@@ -141,6 +147,9 @@ class CalendarTodo {
     required this.dueDate,
     required this.createdAt,
     this.done = false,
+    this.source = calendarTodoSourceManual,
+    this.externalId,
+    this.note = '',
   });
 
   final String id;
@@ -148,15 +157,27 @@ class CalendarTodo {
   final DateTime dueDate;
   final bool done;
   final DateTime createdAt;
+  final String source;
+  final String? externalId;
+  final String note;
 
-  CalendarTodo copyWith({String? title, bool? done, DateTime? dueDate}) =>
-      CalendarTodo(
-        id: id,
-        title: title ?? this.title,
-        dueDate: dueDate ?? this.dueDate,
-        done: done ?? this.done,
-        createdAt: createdAt,
-      );
+  bool get isExternal => source != calendarTodoSourceManual;
+
+  CalendarTodo copyWith({
+    String? title,
+    bool? done,
+    DateTime? dueDate,
+    String? note,
+  }) => CalendarTodo(
+    id: id,
+    title: title ?? this.title,
+    dueDate: dueDate ?? this.dueDate,
+    done: done ?? this.done,
+    createdAt: createdAt,
+    source: source,
+    externalId: externalId,
+    note: note ?? this.note,
+  );
 
   bool isOn(DateTime day) =>
       dueDate.year == day.year &&
@@ -172,6 +193,9 @@ class CalendarTodo {
         '${dueDate.day.toString().padLeft(2, '0')}',
     'done': done,
     'createdAt': createdAt.toIso8601String(),
+    if (source != calendarTodoSourceManual) 'source': source,
+    if (externalId != null) 'externalId': externalId,
+    if (note.isNotEmpty) 'note': note,
   };
 
   static CalendarTodo? tryFromJson(Object? raw) {
@@ -182,6 +206,8 @@ class CalendarTodo {
     if (id is! String || id.isEmpty || title is! String || due == null) {
       return null;
     }
+    final source = raw['source'];
+    final externalId = raw['externalId'];
     return CalendarTodo(
       id: id,
       title: title,
@@ -189,6 +215,13 @@ class CalendarTodo {
       done: raw['done'] == true,
       createdAt:
           DateTime.tryParse('${raw['createdAt'] ?? ''}') ?? DateTime.now(),
+      source: source is String && source.isNotEmpty
+          ? source
+          : calendarTodoSourceManual,
+      externalId: externalId is String && externalId.isNotEmpty
+          ? externalId
+          : null,
+      note: raw['note'] is String ? raw['note'] as String : '',
     );
   }
 }

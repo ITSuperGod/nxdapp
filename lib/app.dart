@@ -21,6 +21,7 @@ import 'core/privacy/privacy_consent_dialog.dart';
 import 'core/navigation/app_navigation.dart';
 import 'core/refresh/silent_refresh.dart';
 import 'core/schedule/calendar_source.dart';
+import 'core/schedule/external_calendar_todos.dart';
 import 'core/schedule/weekly_classes.dart';
 import 'core/theme.dart';
 import 'core/theme_mode.dart';
@@ -28,6 +29,7 @@ import 'core/ui/portal_captcha_dialog.dart';
 import 'core/ui/portal_sms_dialog.dart';
 import 'core/ui/system_bars.dart';
 import 'core/update/update_controller.dart';
+import 'mini_apps/calendar/calendar_controller.dart';
 import 'mini_apps/score/score_course_credit_source.dart';
 import 'mini_apps/student_info/student_info_academic_source.dart';
 import 'mini_apps/timetable/timetable_calendar_source.dart';
@@ -140,6 +142,9 @@ class _XingliAppState extends State<XingliApp> with WidgetsBindingObserver {
     WeeklyClasses.source ??= const TimetableWeeklyClasses();
     // 首页日程通过同一方式读取课程与考试，不复制课表的存储与展开逻辑。
     CalendarSchool.source ??= TimetableCalendarSource();
+    // 学习通作业等外部来源通过它把只读任务同步为日历待办。
+    CalendarExternalTodos.sink ??=
+        CalendarController.instance.syncExternalTodos;
     StudentAcademics.source ??= StudentInfoAcademicSource.instance;
     // 培养计划通过成绩查询判断课程是否已获学分，不直接依赖成绩小程序。
     CourseCredits.source ??= const ScoreCourseCreditSource();
