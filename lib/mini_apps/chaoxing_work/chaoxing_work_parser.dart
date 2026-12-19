@@ -296,7 +296,6 @@ ChaoxingWorkDetail parseChaoxingWorkDetail(
   String fallbackTitle = '',
   String fallbackCourse = '',
 }) {
-  final singleLine = _collapseWhitespace(_stripHtmlText(html));
   final rawTitleMatch = RegExp(
     r'<title[^>]*>([\s\S]*?)</title>',
     caseSensitive: false,
@@ -306,52 +305,64 @@ ChaoxingWorkDetail parseChaoxingWorkDetail(
       : _collapseWhitespace(_stripHtmlText(rawTitleMatch[1]!))
             .replaceFirst(RegExp(r'\s*[-_]\s*学习通\s*$'), '')
             .trim();
-
-  final headingMatch =
-      RegExp(
-        r'''<h2[^>]*class=["'][^"']*mark_title[^"']*["'][^>]*>([\s\S]*?)</h2>''',
-        caseSensitive: false,
-      ).firstMatch(html) ??
-      RegExp(
-        r'<h[12][^>]*>([\s\S]*?)</h[12]>',
-        caseSensitive: false,
-      ).firstMatch(html);
-  final heading = headingMatch == null
-      ? ''
-      : _collapseWhitespace(_stripHtmlText(headingMatch[1]!));
-  final genericTitles = {
-    '',
-    '作业',
-    '作业详情',
-    '查看详情',
-    '学习通',
-    '作业详情-学习通',
-    '作业详情 - 学习通',
-  };
+  final headings = <String>[];
+  for (final match in RegExp(
+    r'''<h[1-6][^>]*class=["'][^"']*\bmark_title\b[^"']*["'][^>]*>([\s\S]*?)</h[1-6]>''',
+    caseSensitive: false,
+  ).allMatches(html)) {
+    final value = _collapseWhitespace(_stripHtmlText(match[1]!));
+    if (_isGenericDetailTitle(value) || value.length > 200) continue;
+    if (!headings.contains(value)) headings.add(value);
+  }
+  final fallback = fallbackTitle.trim();
   var title = '';
-  if (!genericTitles.contains(heading) && heading.length <= 200) {
-    title = heading;
-  } else if (!genericTitles.contains(rawTitle) && rawTitle.length <= 200) {
+  if (fallback.isNotEmpty && headings.contains(fallback)) {
+    title = fallback;
+  } else if (headings.isNotEmpty) {
+    title = headings.first;
+  } else if (!_isGenericDetailTitle(rawTitle) && rawTitle.length <= 200) {
     title = rawTitle;
-  } else if (fallbackTitle.trim().isNotEmpty) {
-    title = fallbackTitle.trim();
+  } else if (fallback.isNotEmpty) {
+    title = fallback;
   } else {
-    title = '作业详情';
-  }
-
-  var course = '';
-  final courseMatch = RegExp(r'《([^》]{1,120})》').firstMatch(singleLine);
-  if (courseMatch != null) {
-    course = _collapseWhitespace(courseMatch[1]!);
-  }
-  if (course.isEmpty) {
-    final courseLabel = RegExp(r'所属课程[：:]?\s*([^\s，,。;；]{1,120})')
-        .firstMatch(singleLine);
-    if (courseLabel != null) {
-      course = _collapseWhitespace(courseLabel[1]!);
+    final fallbackHeading = RegExp(
+      r'<h[12][^>]*>([\s\S]*?)</h[12]>',
+      caseSensitive: false,
+    ).firstMatch(html);
+    final fallbackText = fallbackHeading == null
+        ? ''
+        : _collapseWhitespace(_stripHtmlText(fallbackHeading[1]!));
+    if (!_isGenericDetailTitle(fallbackText) && fallbackText.length <= 200) {
+      title = fallbackText;
+    } else {
+      title = '作业详情';
     }
   }
-  if (course.isEmpty) course = fallbackCourse.trim();
+
+  // 详情页可能同时包含作业列表、导航或隐藏模板；先过滤这些区域再解析元数据，
+  // 避免把其它作业的状态、课程或名称当成当前作业的内容。
+  final cleanLines = _htmlToLines(html);
+  final singleLine = _collapseWhitespace(cleanLines.join(' '));
+
+  final courses = <String>[];
+  for (final match in RegExp(r'《([^》]{1,120})》').allMatches(singleLine)) {
+    final value = _collapseWhitespace(match[1]!);
+    if (value.isNotEmpty && !courses.contains(value)) courses.add(value);
+  }
+  final courseLabel = RegExp(r'所属课程[：:]?\s*([^\s，,。;；]{1,120})')
+      .firstMatch(singleLine);
+  if (courseLabel != null) {
+    final value = _collapseWhitespace(courseLabel[1]!);
+    if (value.isNotEmpty && !courses.contains(value)) courses.add(value);
+  }
+  final fallbackCourseName = fallbackCourse.trim();
+  var course = '';
+  if (fallbackCourseName.isNotEmpty) {
+    // 列表/外层壳传下来的课程属于当前作业，比页面中任何其它《》文本更可靠。
+    course = fallbackCourseName;
+  } else if (courses.isNotEmpty) {
+    course = courses.first;
+  }
 
   var status = '';
   final statusMatch = RegExp(
@@ -406,7 +417,12 @@ ChaoxingWorkDetail parseChaoxingWorkDetail(
     if (value != null && value > 0 && value <= 10000) fullScore = value;
   }
 
-  final summary = _buildSummary(html, title: title, course: course);
+  final summary = _buildSummary(
+    cleanLines,
+    html: html,
+    title: title,
+    course: course,
+  );
   return ChaoxingWorkDetail(
     title: title,
     course: course,
@@ -462,13 +478,15 @@ ChaoxingWorkDetail mergeChaoxingWorkDetails(
   final extraStatus = extra.status.trim();
   final dueAt = base.dueAt ?? extra.dueAt;
   final startsAt = base.startsAt ?? extra.startsAt;
-  final title = extraTitle.isNotEmpty && extraTitle != '作业详情'
-      ? extraTitle
+  final baseTitle = base.title.trim();
+  final title = !_isGenericDetailTitle(baseTitle)
+      ? base.title
+      : extraTitle.isNotEmpty
+      ? extra.title
       : base.title;
-  final course = extraCourse.isNotEmpty ? extraCourse : base.course;
-  final summary = extraSummary.length >= baseSummary.length
-      ? extraSummary
-      : baseSummary;
+  final course = extraCourse.isNotEmpty ? extra.course : base.course;
+  // iframe 内页通常才是真正的作业详情；外层壳页面即使文本更长也多是导航或列表。
+  final summary = extraSummary.isNotEmpty ? extraSummary : baseSummary;
   return ChaoxingWorkDetail(
     title: title,
     course: course,
@@ -588,10 +606,109 @@ List<CalendarExternalTodo> buildChaoxingCalendarTodos(
         title: title,
         dueDate: dueDate,
         note: note,
+        payload: buildChaoxingCalendarTodoPayload(item),
       ),
     );
   }
   return entries;
+}
+
+/// 把作业快照编码成日历待办可保存的字段，供从首页直接打开原生详情页。
+Map<String, Object?> buildChaoxingCalendarTodoPayload(ChaoxingWorkItem item) {
+  final detail = item.detail;
+  final payload = <String, Object?>{
+    'hasDetail': detail != null,
+    'title': item.displayTitle,
+    'course': item.displayCourse,
+    'status': item.displayStatus,
+    'closed': item.closed,
+  };
+  if (detail != null) {
+    payload['summary'] = item.summary;
+    payload['yearInferred'] = detail.yearInferred;
+    if (detail.startsAt != null) {
+      payload['detailStartsAt'] = detail.startsAt!.toUtc().toIso8601String();
+    }
+    if (detail.dueAt != null) {
+      payload['detailDueAt'] = detail.dueAt!.toUtc().toIso8601String();
+    }
+    if (detail.fullScore != null) payload['fullScore'] = detail.fullScore;
+  }
+  if (item.startsAt != null) {
+    payload['startsAt'] = item.startsAt!.toUtc().toIso8601String();
+  }
+  if (item.dueAt != null) {
+    payload['dueAt'] = item.dueAt!.toUtc().toIso8601String();
+  }
+  if (item.fetchedAt != null) {
+    payload['fetchedAt'] = item.fetchedAt!.toUtc().toIso8601String();
+  }
+  if (item.remaining != null) {
+    payload['remainingSeconds'] = item.remaining!.inSeconds;
+  }
+  if (item.detailError != null) payload['detailError'] = item.detailError;
+  return payload;
+}
+
+/// 从日历待办保存的快照恢复作业条目；没有详情快照时返回 `null`，由调用方
+/// 进入学习通页面按 [CalendarExternalTodoAction.externalId] 重新获取。
+ChaoxingWorkItem? restoreChaoxingWorkItem(CalendarExternalTodoAction action) {
+  final payload = action.payload;
+  if (payload['hasDetail'] != true) return null;
+  final title = _payloadText(payload, 'title') ?? action.title.trim();
+  final course = _payloadText(payload, 'course') ?? '';
+  final status = _payloadText(payload, 'status') ?? '';
+  final detail = ChaoxingWorkDetail(
+    title: title,
+    course: course,
+    status: status,
+    startsAt: _payloadDate(payload, 'detailStartsAt'),
+    dueAt: _payloadDate(payload, 'detailDueAt'),
+    yearInferred: payload['yearInferred'] == true,
+    summary: _payloadText(payload, 'summary') ?? '',
+    fullScore: _payloadDouble(payload, 'fullScore'),
+  );
+  final remainingSeconds = _payloadInt(payload, 'remainingSeconds');
+  return ChaoxingWorkItem(
+    id: action.externalId,
+    title: title,
+    course: course,
+    status: status,
+    completed: false,
+    detailUrl: null,
+    startsAt: _payloadDate(payload, 'startsAt'),
+    dueAt: _payloadDate(payload, 'dueAt'),
+    remaining: remainingSeconds == null
+        ? null
+        : Duration(seconds: remainingSeconds),
+    fetchedAt: _payloadDate(payload, 'fetchedAt'),
+    closed: payload['closed'] == true,
+    detail: detail,
+    detailError: _payloadText(payload, 'detailError'),
+  );
+}
+
+String? _payloadText(Map<String, Object?> payload, String key) {
+  final value = payload[key];
+  if (value is! String) return null;
+  final trimmed = value.trim();
+  return trimmed.isEmpty ? null : trimmed;
+}
+
+DateTime? _payloadDate(Map<String, Object?> payload, String key) {
+  final raw = _payloadText(payload, key);
+  if (raw == null) return null;
+  return DateTime.tryParse(raw)?.toUtc();
+}
+
+double? _payloadDouble(Map<String, Object?> payload, String key) {
+  final value = payload[key];
+  return value is num ? value.toDouble() : null;
+}
+
+int? _payloadInt(Map<String, Object?> payload, String key) {
+  final value = payload[key];
+  return value is num ? value.toInt() : null;
 }
 
 DateTime? _beijingUtc(int year, int month, int day, int hour, int minute) {
@@ -701,39 +818,117 @@ String? _queryParam(Uri? uri, List<String> names) {
 }
 
 String _buildSummary(
-  String html, {
+  List<String> lines, {
+  required String html,
   required String title,
   required String course,
 }) {
-  final multiline = _htmlToLines(html);
-  final lines = <String>[];
+  final otherTitles = _collectOtherWorkTitles(html, title);
+  final result = <String>[];
   final seen = <String>{};
-  for (final raw in multiline) {
+  for (final raw in lines) {
     final line = raw.trim();
     if (line.isEmpty || seen.contains(line)) continue;
     if (line == title || line == course || line == '《$course》') continue;
     if (RegExp(
-      r'^(?:作答时间|作答题时间|作业时间|提交截止时间|截止时间|结束时间|作业截止时间|作业状态|状态|满分)\s*[：:]',
+      r'^(?:作答时间|作答题时间|作业时间|提交截止时间|截止时间|结束时间|作业截止时间|答题截止时间|最晚提交时间|截止日期|结束日期|作业状态|作答状态|状态|满分|题量)\s*[：:]',
     ).hasMatch(line)) {
       continue;
     }
-    if (RegExp(r'^(?:首页|课程|作业|返回|提交|上一页|下一页|登录|学习通|操作|提示|查看模式)$')
-        .hasMatch(line)) {
+    if (RegExp(
+      r'^(?:首页|课程|作业|返回|提交|提交作业|保存|上一页|下一页|登录|学习通|操作|提示|查看模式|作业详情|作业列表|未完成作业|我的作业|课程作业|查看详情|展开|收起|更多|全部|已完成|未完成)$',
+    ).hasMatch(line)) {
       continue;
     }
+    if (_isForeignWorkLine(line, otherTitles)) continue;
     seen.add(line);
-    lines.add(line);
-    if (lines.length >= 60) break;
+    result.add(line);
+    if (result.length >= 60) break;
   }
-  var summary = lines.join('\n').trim();
-  if (summary.isEmpty) {
-    summary = _stripHtmlText(html);
-    summary = _collapseWhitespace(summary);
-  }
+  var summary = result.join('\n').trim();
   if (summary.length > 900) {
     summary = '${summary.substring(0, 900)}…';
   }
   return summary;
+}
+
+bool _isGenericDetailTitle(String value) {
+  final normalized = value.replaceAll(RegExp(r'\s+'), '');
+  return normalized.isEmpty ||
+      normalized == '作业' ||
+      normalized == '作业详情' ||
+      normalized == '作业详情-学习通' ||
+      normalized == '作业列表' ||
+      normalized == '未完成作业' ||
+      normalized == '我的作业' ||
+      normalized == '课程作业' ||
+      normalized == '查看详情' ||
+      normalized == '学习通';
+}
+
+/// 收集页面中其它作业的标题（列表行、aria-label、多个 mark_title 等），用于
+/// 从当前作业说明中排除这些名称，避免详情页混入整页作业列表。
+List<String> _collectOtherWorkTitles(String html, String currentTitle) {
+  final titles = <String>[];
+  final seen = <String>{};
+  final current = currentTitle.trim();
+  void add(String raw) {
+    var clean = _collapseWhitespace(_stripHtmlText(raw));
+    clean = clean
+        .replaceFirst(RegExp(r'^[《\s]+'), '')
+        .replaceFirst(RegExp(r'[》\s]+$'), '')
+        .trim();
+    if (clean.isEmpty || clean.length > 120 || clean == current) return;
+    if (seen.add(clean)) titles.add(clean);
+  }
+
+  for (final match in RegExp(
+    r'''aria-label\s*=\s*(?:"([^"]*)"|'([^']*)')''',
+    caseSensitive: false,
+  ).allMatches(html)) {
+    final aria = _decodeHtml(match[1] ?? match[2] ?? '');
+    final titleMatch = RegExp(r'作业名称[：:]?\s*([\s\S]*?)(?=作业状态|[;；]|$)')
+        .firstMatch(aria);
+    if (titleMatch != null) {
+      add(titleMatch[1]!);
+      continue;
+    }
+    if (RegExp(r'作业|未交|待批阅|已完成').hasMatch(aria)) {
+      final first = aria.split(RegExp(r'[;；]')).first.trim();
+      if (first.isNotEmpty && !RegExp(r'[：:]').hasMatch(first)) add(first);
+    }
+  }
+  for (final match in RegExp(
+    r'''class\s*=\s*["'][^"']*\boverHidden2\b[^"']*["'][^>]*>([\s\S]*?)<''',
+    caseSensitive: false,
+  ).allMatches(html)) {
+    add(match[1]!);
+  }
+  for (final match in RegExp(
+    r'''class\s*=\s*["'][^"']*\bmark_title\b[^"']*["'][^>]*>([\s\S]*?)</''',
+    caseSensitive: false,
+  ).allMatches(html)) {
+    add(match[1]!);
+  }
+  return titles;
+}
+
+bool _isForeignWorkLine(String line, List<String> titles) {
+  if (titles.isEmpty) return false;
+  final metadata = RegExp(
+    r'作业状态|所属课程|剩余时间|剩余\s*\d|未提交|已完成|已提交|已截止|待批阅|已批阅|已批改|已过期',
+  );
+  for (final name in titles) {
+    if (name.length < 2) continue;
+    if (line == name || line == '《$name》') return true;
+    final numbered = RegExp(
+      '^\\s*(?:\\d+[.、．)]\\s*)?${RegExp.escape(name)}\\s*\$',
+    );
+    if (numbered.hasMatch(line)) return true;
+    if (line.startsWith(name) && metadata.hasMatch(line)) return true;
+    if (line.contains(name) && line.contains('作业状态')) return true;
+  }
+  return false;
 }
 
 bool _isWhitespaceCode(int code) =>
@@ -795,32 +990,207 @@ String _stripHtmlText(String html) => _decodeHtml(
   _stripScriptsAndStyles(html).replaceAll(RegExp(r'<[^>]*>'), ' '),
 );
 
+const _htmlSkippedTags = <String>{
+  'script',
+  'style',
+  'noscript',
+  'template',
+  'head',
+  'svg',
+  'canvas',
+  'iframe',
+  'frame',
+  'frameset',
+  'nav',
+  'footer',
+  'aside',
+  'button',
+  'select',
+  'textarea',
+  'option',
+};
+
+const _htmlVoidTags = <String>{
+  'area',
+  'base',
+  'br',
+  'col',
+  'embed',
+  'hr',
+  'img',
+  'input',
+  'link',
+  'meta',
+  'param',
+  'source',
+  'track',
+  'wbr',
+};
+
+const _htmlBlockTags = <String>{
+  'address',
+  'article',
+  'aside',
+  'blockquote',
+  'br',
+  'dd',
+  'div',
+  'dl',
+  'dt',
+  'figcaption',
+  'figure',
+  'footer',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'header',
+  'hr',
+  'li',
+  'main',
+  'nav',
+  'ol',
+  'p',
+  'pre',
+  'section',
+  'table',
+  'td',
+  'th',
+  'tr',
+  'ul',
+};
+
+class _HtmlTextFrame {
+  const _HtmlTextFrame(this.tag, {required this.skip});
+
+  final String tag;
+  final bool skip;
+}
+
 List<String> _htmlToLines(String html) {
-  var text = _stripScriptsAndStyles(html);
-  text = text
-      .replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n')
+  final source = html
+      .replaceAll(RegExp(r'<!--[\s\S]*?-->', caseSensitive: false), ' ')
       .replaceAll(
-        RegExp(
-          r'</(?:p|div|li|tr|h[1-6]|section|article)>',
-          caseSensitive: false,
-        ),
-        '\n',
+        RegExp(r'<!\[CDATA\[[\s\S]*?\]\]>', caseSensitive: false),
+        ' ',
       )
-      .replaceAll(
-        RegExp(
-          r'<(?:p|div|li|tr|h[1-6]|section|article)[^>]*>',
-          caseSensitive: false,
-        ),
-        '\n',
-      )
-      .replaceAll(RegExp(r'<[^>]*>'), ' ');
-  final decoded = _decodeHtml(text);
+      .replaceAll(RegExp(r'<![^>]*>'), ' ');
+  final buffer = StringBuffer();
+  final stack = <_HtmlTextFrame>[];
+  bool skipping() => stack.isNotEmpty && stack.last.skip;
+  void addBreak() {
+    if (buffer.isNotEmpty) buffer.write('\n');
+  }
+
+  final token = RegExp(r'<[^>]*>|[^<]+', multiLine: true);
+  for (final match in token.allMatches(source)) {
+    final value = match[0]!;
+    if (!value.startsWith('<')) {
+      if (skipping()) continue;
+      final decoded = _decodeHtml(value);
+      buffer.write(decoded.trim().isEmpty ? ' ' : decoded);
+      continue;
+    }
+    if (value.startsWith('</')) {
+      final closeMatch = RegExp(r'^</\s*([a-zA-Z][\w:-]*)\s*>$')
+          .firstMatch(value);
+      if (closeMatch == null) continue;
+      final tag = closeMatch[1]!.toLowerCase();
+      if (_htmlBlockTags.contains(tag)) addBreak();
+      final index = stack.lastIndexWhere((frame) => frame.tag == tag);
+      if (index >= 0) stack.removeRange(index, stack.length);
+      continue;
+    }
+    if (value.startsWith('<!') || value.startsWith('<?')) continue;
+    final openMatch = RegExp(r'^<\s*([a-zA-Z][\w:-]*)([\s\S]*?)/?>$')
+        .firstMatch(value);
+    if (openMatch == null) continue;
+    final tag = openMatch[1]!.toLowerCase();
+    final attrs = openMatch[2] ?? '';
+    final selfClosing = value.endsWith('/>') || _htmlVoidTags.contains(tag);
+    final skip = skipping() || _shouldSkipHtmlElement(tag, attrs);
+    if (_htmlBlockTags.contains(tag)) addBreak();
+    if (!selfClosing) stack.add(_HtmlTextFrame(tag, skip: skip));
+    if (selfClosing && (tag == 'br' || tag == 'hr')) addBreak();
+  }
   final result = <String>[];
-  for (final raw in decoded.split('\n')) {
+  for (final raw in buffer.toString().split('\n')) {
     final line = _collapseWhitespace(raw);
     if (line.isNotEmpty) result.add(line);
   }
   return result;
+}
+
+bool _shouldSkipHtmlElement(String tag, String attrs) {
+  if (_htmlSkippedTags.contains(tag)) return true;
+  final lower = attrs.toLowerCase();
+  if (RegExp(r'(?:^|\s)hidden(?:\s|=|$|/)').hasMatch(lower)) return true;
+  if (RegExp(
+    r'''aria-hidden\s*=\s*(?:"true"|'true'|true)''',
+    caseSensitive: false,
+  ).hasMatch(attrs)) {
+    return true;
+  }
+  if (RegExp(
+    r'''style\s*=\s*(?:"[^"]*(?:display\s*:\s*none|visibility\s*:\s*hidden)[^"]*"|'[^']*(?:display\s*:\s*none|visibility\s*:\s*hidden)[^']*')''',
+    caseSensitive: false,
+  ).hasMatch(attrs)) {
+    return true;
+  }
+  final classes =
+      '${_extractHtmlAttr(attrs, 'class')} ${_extractHtmlAttr(attrs, 'id')}'
+          .trim();
+  if (classes.isNotEmpty &&
+      RegExp(
+        r'overHidden2|work[-_]?list|stu[-_]?work|work[-_]?item|task[-_]?list|task[-_]?item|assignment[-_]?list|homework[-_]?list|(?:^|[\s_-])(?:nav|menu|sidebar|breadcrumb|toolbar|topbar|navbar|footer|header)(?:$|[\s_-])',
+        caseSensitive: false,
+      ).hasMatch(classes)) {
+    return true;
+  }
+  if (tag == 'li') {
+    // 作业列表行通常是带地址的 li[data]；答题选项也可能带短 data（如 A/B），不能误删。
+    final data = _extractHtmlAttr(attrs, 'data');
+    if (data.isNotEmpty &&
+        (data.contains('://') ||
+            data.contains('/') ||
+            data.toLowerCase().contains('workid'))) {
+      return true;
+    }
+    if (RegExp(
+      r'作业名称|作业状态|剩余时间|overHidden2|work[-_]?item',
+      caseSensitive: false,
+    ).hasMatch(attrs)) {
+      return true;
+    }
+  }
+  if (tag == 'a') {
+    if (RegExp(
+      r'作业名称|作业状态|overHidden2',
+      caseSensitive: false,
+    ).hasMatch(attrs)) {
+      return true;
+    }
+    final href = _extractHtmlAttr(attrs, 'href');
+    final lowerHref = href.toLowerCase();
+    if (lowerHref.contains('work/task') ||
+        lowerHref.contains('workid=') ||
+        RegExp(r'/work(?:/|$)').hasMatch(lowerHref)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+String _extractHtmlAttr(String attrs, String name) {
+  final pattern = RegExp(
+    '${RegExp.escape(name)}\\s*=\\s*(?:"([^"]*)"|\'([^\']*)\'|([^\\s>]+))',
+    caseSensitive: false,
+  );
+  final match = pattern.firstMatch(attrs);
+  if (match == null) return '';
+  return match[1] ?? match[2] ?? match[3] ?? '';
 }
 
 int _fnv1a(String input) {

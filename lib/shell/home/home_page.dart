@@ -7,6 +7,7 @@ import '../../core/app_registry.dart';
 import '../../core/app_snack_bar.dart';
 import '../../core/colors.dart';
 import '../../core/navigation/app_navigation.dart';
+import '../../core/schedule/external_calendar_todos.dart';
 import '../../mini_apps/calendar/calendar_controller.dart';
 import '../../mini_apps/calendar/calendar_models.dart';
 import '../broadcast/broadcast_controller.dart';
@@ -213,6 +214,25 @@ class _HomePageState extends State<HomePage> {
     await showCalendarEventEditor(context, _calendar, event: event);
   }
 
+  Future<void> _openTodo(CalendarTodo todo) async {
+    if (!todo.isExternal) return;
+    final externalId = todo.externalId;
+    if (externalId == null || externalId.isEmpty) return;
+    final opened = await CalendarExternalTodos.open(
+      context,
+      CalendarExternalTodoAction(
+        source: todo.source,
+        externalId: externalId,
+        title: todo.title,
+        note: todo.note,
+        payload: todo.payload,
+      ),
+    );
+    if (opened || !mounted) return;
+    ScaffoldMessenger.maybeOf(context)
+        ?.showSnackBar(const SnackBar(content: Text('该来源暂不支持打开详情')));
+  }
+
   Future<void> _deleteEvent(String id) async {
     final removed = await _calendar.deleteEvent(id);
     if (removed == null || !mounted) return;
@@ -379,6 +399,19 @@ class _HomePageState extends State<HomePage> {
           musicEnabled: BroadcastSettingsController.instance.value.musicEnabled,
           onStart: _startBroadcast,
         ),
+        // 学习通作业等待办排在课程/日程上面，点击外部作业可直接查看详情。
+        if (todos.isNotEmpty) ...[
+          _sectionHeader(context, '待办', '${todos.length} 项'),
+          for (final todo in todos) _buildTodoRow(context, palette, todo),
+        ],
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+          child: OutlinedButton.icon(
+            onPressed: _showTodoDialog,
+            icon: const Icon(Icons.add_task, size: 18),
+            label: const Text('添加待办'),
+          ),
+        ),
         _sectionHeader(
           context,
           '${_calendar.selectedDate.month}月'
@@ -396,51 +429,55 @@ class _HomePageState extends State<HomePage> {
                   ? null
                   : () => _deleteEvent(entry.eventId!),
             ),
-        if (todos.isNotEmpty) ...[
-          _sectionHeader(context, '待办', '${todos.length} 项'),
-          for (final todo in todos)
-            CheckboxListTile(
-              value: todo.done,
-              onChanged: (value) =>
-                  _calendar.toggleTodo(todo.id, value ?? false),
-              controlAffinity: ListTileControlAffinity.leading,
-              contentPadding: const EdgeInsets.symmetric(horizontal: 20),
-              title: Text(
-                todo.title,
-                style: TextStyle(
-                  fontSize: 15,
-                  color: todo.done ? palette.hint : palette.titleText,
-                  decoration: todo.done ? TextDecoration.lineThrough : null,
-                ),
-              ),
-              subtitle: todo.note.trim().isEmpty
-                  ? null
-                  : Text(
-                      todo.note,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12,
-                        height: 1.4,
-                        color: palette.hint,
-                      ),
-                    ),
-              secondary: IconButton(
-                tooltip: '删除待办',
-                onPressed: () => _calendar.deleteTodo(todo.id),
-                icon: Icon(Icons.close, size: 18, color: palette.hint),
-              ),
-            ),
-        ],
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
-          child: OutlinedButton.icon(
-            onPressed: _showTodoDialog,
-            icon: const Icon(Icons.add_task, size: 18),
-            label: const Text('添加待办'),
-          ),
-        ),
       ],
+    );
+  }
+
+  Widget _buildTodoRow(
+    BuildContext context,
+    AppPalette palette,
+    CalendarTodo todo,
+  ) {
+    final externalId = todo.externalId?.trim() ?? '';
+    final canOpen =
+        todo.isExternal &&
+        externalId.isNotEmpty &&
+        CalendarExternalTodos.canOpen(todo.source);
+    return ListTile(
+      onTap: canOpen ? () => unawaited(_openTodo(todo)) : null,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+      leading: Checkbox(
+        value: todo.done,
+        onChanged: (value) => _calendar.toggleTodo(todo.id, value ?? false),
+      ),
+      title: Text(
+        todo.title,
+        style: TextStyle(
+          fontSize: 15,
+          color: todo.done ? palette.hint : palette.titleText,
+          decoration: todo.done ? TextDecoration.lineThrough : null,
+        ),
+      ),
+      subtitle: todo.note.trim().isEmpty
+          ? null
+          : Text(
+              todo.note,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 12, height: 1.4, color: palette.hint),
+            ),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (canOpen)
+            Icon(Icons.chevron_right, size: 18, color: palette.chevron),
+          IconButton(
+            tooltip: '删除待办',
+            onPressed: () => _calendar.deleteTodo(todo.id),
+            icon: Icon(Icons.close, size: 18, color: palette.hint),
+          ),
+        ],
+      ),
     );
   }
 

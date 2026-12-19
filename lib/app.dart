@@ -30,6 +30,8 @@ import 'core/ui/portal_sms_dialog.dart';
 import 'core/ui/system_bars.dart';
 import 'core/update/update_controller.dart';
 import 'mini_apps/calendar/calendar_controller.dart';
+import 'mini_apps/chaoxing_work/chaoxing_work_calendar_opener.dart';
+import 'mini_apps/chaoxing_work/chaoxing_work_parser.dart';
 import 'mini_apps/score/score_course_credit_source.dart';
 import 'mini_apps/student_info/student_info_academic_source.dart';
 import 'mini_apps/timetable/timetable_calendar_source.dart';
@@ -145,6 +147,8 @@ class _XingliAppState extends State<XingliApp> with WidgetsBindingObserver {
     // 学习通作业等外部来源通过它把只读任务同步为日历待办。
     CalendarExternalTodos.sink ??=
         CalendarController.instance.syncExternalTodos;
+    CalendarExternalTodos.openers[chaoxingCalendarTodoSource] ??=
+        openChaoxingWorkFromCalendar;
     StudentAcademics.source ??= StudentInfoAcademicSource.instance;
     // 培养计划通过成绩查询判断课程是否已获学分，不直接依赖成绩小程序。
     CourseCredits.source ??= const ScoreCourseCreditSource();

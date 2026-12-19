@@ -380,6 +380,7 @@ void main() {
           title: '示例作业一',
           dueDate: DateTime(2026, 12, 11),
           note: '学习通 · 示例课程 · 23:59 截止',
+          payload: const {'hasDetail': true, 'summary': '详情一'},
         ),
         CalendarExternalTodo(
           externalId: 'work:1:3',
@@ -394,6 +395,7 @@ void main() {
           .single;
       expect(external.title, '示例作业一');
       expect(external.note, contains('23:59'));
+      expect(external.payload['summary'], '详情一');
       expect(controller.isBadged(now), isFalse);
 
       await controller.toggleTodo(external.id, true);
@@ -402,6 +404,7 @@ void main() {
           externalId: 'work:1:2',
           title: '示例作业一（更新）',
           dueDate: DateTime(2026, 12, 13),
+          payload: const {'hasDetail': true, 'summary': '详情二'},
         ),
       ]);
       expect(controller.todos, hasLength(2));
@@ -409,6 +412,7 @@ void main() {
       expect(updated.title, '示例作业一（更新）');
       expect(updated.done, isTrue);
       expect(updated.dueDate, DateTime(2026, 12, 13));
+      expect(updated.payload['summary'], '详情二');
       expect(
         controller.selectedTodos.where((todo) => todo.isExternal),
         isEmpty,
@@ -422,10 +426,9 @@ void main() {
         hasLength(1),
       );
       final persisted = await CalendarStore.readTodos();
-      expect(
-        persisted.firstWhere((todo) => todo.isExternal).externalId,
-        'work:1:2',
-      );
+      final persistedExternal = persisted.firstWhere((todo) => todo.isExternal);
+      expect(persistedExternal.externalId, 'work:1:2');
+      expect(persistedExternal.payload['summary'], '详情二');
     });
   });
 

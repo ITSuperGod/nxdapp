@@ -150,6 +150,7 @@ class CalendarTodo {
     this.source = calendarTodoSourceManual,
     this.externalId,
     this.note = '',
+    this.payload = const <String, Object?>{},
   });
 
   final String id;
@@ -161,6 +162,9 @@ class CalendarTodo {
   final String? externalId;
   final String note;
 
+  /// 外部来源保存的可序列化快照（例如学习通作业详情）；日程模块不解析它。
+  final Map<String, Object?> payload;
+
   bool get isExternal => source != calendarTodoSourceManual;
 
   CalendarTodo copyWith({
@@ -168,6 +172,7 @@ class CalendarTodo {
     bool? done,
     DateTime? dueDate,
     String? note,
+    Map<String, Object?>? payload,
   }) => CalendarTodo(
     id: id,
     title: title ?? this.title,
@@ -177,6 +182,7 @@ class CalendarTodo {
     source: source,
     externalId: externalId,
     note: note ?? this.note,
+    payload: payload ?? this.payload,
   );
 
   bool isOn(DateTime day) =>
@@ -196,6 +202,7 @@ class CalendarTodo {
     if (source != calendarTodoSourceManual) 'source': source,
     if (externalId != null) 'externalId': externalId,
     if (note.isNotEmpty) 'note': note,
+    if (payload.isNotEmpty) 'payload': payload,
   };
 
   static CalendarTodo? tryFromJson(Object? raw) {
@@ -208,6 +215,7 @@ class CalendarTodo {
     }
     final source = raw['source'];
     final externalId = raw['externalId'];
+    final rawPayload = raw['payload'];
     return CalendarTodo(
       id: id,
       title: title,
@@ -222,6 +230,11 @@ class CalendarTodo {
           ? externalId
           : null,
       note: raw['note'] is String ? raw['note'] as String : '',
+      payload: rawPayload is Map
+          ? Map<String, Object?>.unmodifiable(
+              rawPayload.map((key, value) => MapEntry('$key', value)),
+            )
+          : const <String, Object?>{},
     );
   }
 }

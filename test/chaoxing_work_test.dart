@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:xingli/core/schedule/external_calendar_todos.dart';
 import 'package:xingli/mini_apps/chaoxing_work/chaoxing_work_models.dart';
 import 'package:xingli/mini_apps/chaoxing_work/chaoxing_work_parser.dart';
 
@@ -226,6 +227,145 @@ void main() {
           fallbackCourse: '示例课程',
         ),
         isFalse,
+      );
+    });
+
+    test('详情页混入作业列表、隐藏节点和其他作业名称时只保留当前详情', () {
+      const html = '''
+<html>
+<head><title>作业列表 - 学习通</title><style>.x { display: none; }</style></head>
+<body>
+  <h2>作业列表</h2>
+  <ul class="work-list">
+    <li data="https://mooc1.chaoxing.com/mooc-ans/mooc2/work/task?workId=11" aria-label="作业名称：其他作业甲 作业状态：未提交 所属课程：《其他课程》 剩余时间：2天">
+      <p class="overHidden2">其他作业甲</p>
+      <p class="status">未提交</p>
+      <div class="time">剩余 2 天</div>
+    </li>
+    <li data="https://mooc1.chaoxing.com/mooc-ans/mooc2/work/task?workId=12">
+      <p class="overHidden2">其他作业乙</p>
+      <p class="status">已完成</p>
+    </li>
+  </ul>
+  <div style="display: none;">隐藏作业名称</div>
+  <div aria-hidden="true">隐藏作业三</div>
+  <h2 class="mark_title">示例作业一</h2>
+  <div>《示例课程》 作业状态：未提交</div>
+  <div>作答时间：2026-12-20 08:00 至 01-05 23:59</div>
+  <div>满分：100分</div>
+  <p>请完成第一章习题。</p>
+  <div class="questionLi">
+    <h3 class="mark_name">1. (单选题)<span class="qtContent">示例题目内容</span></h3>
+    <ul class="mark_letter">
+      <li class="workTextWrap" data="A">选项 A</li>
+      <li class="workTextWrap" data="B">选项 B</li>
+    </ul>
+  </div>
+</body>
+</html>
+''';
+      final detail = parseChaoxingWorkDetail(
+        html,
+        pageUrl: Uri.parse(
+          'https://mooc1.chaoxing.com/mooc-ans/mooc2/work/task?workId=33',
+        ),
+        nowUtc: DateTime.utc(2026, 12, 18, 0),
+        fallbackTitle: '备用标题',
+      );
+      expect(detail.title, '示例作业一');
+      expect(detail.course, '示例课程');
+      expect(detail.status, '未提交');
+      expect(detail.summary, contains('请完成第一章习题'));
+      expect(detail.summary, contains('示例题目内容'));
+      expect(detail.summary, contains('选项 A'));
+      expect(detail.summary, contains('选项 B'));
+      for (final polluted in ['其他作业甲', '其他作业乙', '隐藏作业名称', '隐藏作业三', '作业列表']) {
+        expect(detail.summary, isNot(contains(polluted)));
+      }
+    });
+
+    test('合并 iframe 详情时优先采用内页说明而不是壳页长文本', () {
+      final base = ChaoxingWorkDetail(
+        title: '示例作业一',
+        course: '示例课程',
+        status: '',
+        summary: List.generate(20, (index) => '壳页其他作业$index').join('\n'),
+      );
+      const extra = ChaoxingWorkDetail(
+        title: '示例作业一',
+        course: '示例课程',
+        status: '未提交',
+        summary: '请在截止前完成习题。',
+      );
+      final merged = mergeChaoxingWorkDetails(base, extra);
+      expect(merged.summary, '请在截止前完成习题。');
+      expect(merged.status, '未提交');
+    });
+
+    test('日历待办快照可恢复本地作业详情，缺少快照时回退重新获取', () {
+      final now = DateTime.utc(2026, 12, 18, 0);
+      final detail = ChaoxingWorkDetail(
+        title: '示例作业一',
+        course: '示例课程',
+        status: '未提交',
+        startsAt: DateTime.utc(2026, 12, 20, 0),
+        dueAt: DateTime.utc(2027, 1, 5, 15, 59),
+        yearInferred: true,
+        summary: '请完成第一章习题。',
+        fullScore: 100,
+      );
+      final item = ChaoxingWorkItem(
+        id: 'work:1:2',
+        title: '示例作业一',
+        course: '示例课程',
+        status: '未提交',
+        completed: false,
+        detailUrl: Uri.parse('https://mooc1.chaoxing.com/work/task?id=2'),
+        remaining: const Duration(hours: 20),
+        fetchedAt: now,
+      ).withDetail(detail);
+      final entries = buildChaoxingCalendarTodos([item]);
+      expect(entries, hasLength(1));
+      expect(entries.single.payload['hasDetail'], isTrue);
+
+      final restored = restoreChaoxingWorkItem(
+        CalendarExternalTodoAction(
+          source: chaoxingCalendarTodoSource,
+          externalId: entries.single.externalId,
+          title: entries.single.title,
+          note: entries.single.note,
+          payload: entries.single.payload,
+        ),
+      );
+      expect(restored, isNotNull);
+      expect(restored!.displayTitle, '示例作业一');
+      expect(restored.displayCourse, '示例课程');
+      expect(restored.summary, '请完成第一章习题。');
+      expect(restored.displayDueAt, DateTime.utc(2027, 1, 5, 15, 59));
+      expect(restored.fullScore, 100);
+      expect(restored.detail?.yearInferred, isTrue);
+
+      final withoutDetail = ChaoxingWorkItem(
+        id: 'work:1:9',
+        title: '无详情作业',
+        course: '示例课程',
+        status: '未提交',
+        completed: false,
+        detailUrl: null,
+        remaining: const Duration(days: 1),
+        fetchedAt: now,
+      );
+      final fallbackEntries = buildChaoxingCalendarTodos([withoutDetail]);
+      expect(
+        restoreChaoxingWorkItem(
+          CalendarExternalTodoAction(
+            source: chaoxingCalendarTodoSource,
+            externalId: fallbackEntries.single.externalId,
+            title: fallbackEntries.single.title,
+            payload: fallbackEntries.single.payload,
+          ),
+        ),
+        isNull,
       );
     });
 

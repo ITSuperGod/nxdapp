@@ -76,7 +76,10 @@ class _RiskControlDuringFetch implements Exception {
 
 /// 学习通未完成作业原生页：登录与抓取都在同源 WebView 内完成，页面与日志不回传 Cookie。
 class ChaoxingWorkPage extends StatefulWidget {
-  const ChaoxingWorkPage({super.key});
+  const ChaoxingWorkPage({super.key, this.initialWorkId});
+
+  /// 从首页作业待办进入且没有本地详情快照时，自动获取并打开该作业详情。
+  final String? initialWorkId;
 
   @override
   State<ChaoxingWorkPage> createState() => _ChaoxingWorkPageState();
@@ -194,6 +197,7 @@ class _ChaoxingWorkPageState extends State<ChaoxingWorkPage> {
   bool _fetchingList = false;
   bool _errorCanOpenWeb = false;
   bool _resumeFetchAfterLogin = false;
+  bool _initialWorkHandled = false;
 
   _ChaoxingStage _stage = _ChaoxingStage.preparing;
   _ErrorRetry _errorRetry = _ErrorRetry.bootstrap;
@@ -696,7 +700,9 @@ class _ChaoxingWorkPageState extends State<ChaoxingWorkPage> {
       _loginNotice = null;
       _errorMessage = null;
     });
-    if (resume) unawaited(_fetchWorks());
+    if (resume || (widget.initialWorkId?.trim().isNotEmpty ?? false)) {
+      unawaited(_fetchWorks());
+    }
   }
 
   Future<void> _confirmLogin() async {
@@ -876,6 +882,7 @@ class _ChaoxingWorkPageState extends State<ChaoxingWorkPage> {
         },
       );
       _startEnrichment(generation);
+      unawaited(_maybeOpenInitialWork());
     } finally {
       _fetchingList = false;
     }
@@ -1276,12 +1283,28 @@ class _ChaoxingWorkPageState extends State<ChaoxingWorkPage> {
     return completer.future;
   }
 
-  Future<void> _openWork(ChaoxingWorkItem item) async {
-    if (_openingIds.contains(item.id)) return;
+  Future<void> _maybeOpenInitialWork() async {
+    final targetId = widget.initialWorkId?.trim() ?? '';
+    if (targetId.isEmpty || _initialWorkHandled || _disposed || !mounted) {
+      return;
+    }
+    final target = _itemsById[targetId];
+    _initialWorkHandled = true;
+    if (target == null) {
+      _showSnack('未在未完成列表中找到该作业，可能已完成或已移除');
+      return;
+    }
+    final opened = await _openWork(target);
+    if (!opened || _disposed || !mounted) return;
+    Navigator.of(context).maybePop();
+  }
+
+  Future<bool> _openWork(ChaoxingWorkItem item) async {
+    if (_openingIds.contains(item.id)) return false;
     final current = _itemsById[item.id] ?? item;
     if (current.detail != null || current.detailUrl == null) {
-      _pushDetail(current);
-      return;
+      await _pushDetail(current);
+      return true;
     }
     setState(() => _openingIds.add(current.id));
     ChaoxingWorkItem? result;
@@ -1290,7 +1313,7 @@ class _ChaoxingWorkPageState extends State<ChaoxingWorkPage> {
     } catch (_) {
       result = null;
     }
-    if (_disposed || !mounted) return;
+    if (_disposed || !mounted) return false;
     setState(() => _openingIds.remove(current.id));
     if (result == null) {
       if (_itemsById[current.id] == null) {
@@ -1298,18 +1321,19 @@ class _ChaoxingWorkPageState extends State<ChaoxingWorkPage> {
       } else {
         _showSnack('作业详情获取失败，请稍后重试');
       }
-      return;
+      return false;
     }
     if (result.isCompleted) {
       _showSnack('该作业已完成，已从未完成列表移除');
-      return;
+      return false;
     }
     // 详情抓取失败时仍进入详情页，展示列表已有信息与失败原因，避免点击无反馈。
-    _pushDetail(result);
+    await _pushDetail(result);
+    return true;
   }
 
-  void _pushDetail(ChaoxingWorkItem item) {
-    Navigator.of(context).push<void>(
+  Future<void> _pushDetail(ChaoxingWorkItem item) {
+    return Navigator.of(context).push<void>(
       AppPageRoute<void>(builder: (_) => ChaoxingWorkDetailPage(item: item)),
     );
   }
@@ -1665,7 +1689,7 @@ class _ChaoxingWorkPageState extends State<ChaoxingWorkPage> {
                 now: now,
                 awaitingDetail: _isAwaitingDetail(item.id),
                 opening: _openingIds.contains(item.id),
-                onTap: () => unawaited(_openWork(item)),
+                onTap: () => unawaited(_openWork(item).then((_) {})),
               ),
             ),
           const SizedBox(height: 14),

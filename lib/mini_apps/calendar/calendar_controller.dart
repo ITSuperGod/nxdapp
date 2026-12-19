@@ -504,10 +504,16 @@ class CalendarController extends ChangeNotifier {
       }
       final dueDate = calendarDay(item.dueDate);
       final note = item.note.trim();
+      final payload = item.payload;
       final previous = existing[externalId];
       if (previous != null) {
         updated.add(
-          previous.copyWith(title: title, dueDate: dueDate, note: note),
+          previous.copyWith(
+            title: title,
+            dueDate: dueDate,
+            note: note,
+            payload: payload,
+          ),
         );
       } else {
         updated.add(
@@ -519,6 +525,7 @@ class CalendarController extends ChangeNotifier {
             source: key,
             externalId: externalId,
             note: note,
+            payload: payload,
           ),
         );
       }
@@ -544,7 +551,8 @@ class CalendarController extends ChangeNotifier {
           left.createdAt != right.createdAt ||
           left.source != right.source ||
           left.externalId != right.externalId ||
-          left.note != right.note) {
+          left.note != right.note ||
+          !mapEquals(left.payload, right.payload)) {
         return false;
       }
     }
