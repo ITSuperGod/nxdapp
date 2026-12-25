@@ -185,7 +185,9 @@ class AcademicController extends ChangeNotifier {
     bool userInitiated = false,
   }) async {
     var waitedForExisting = false;
-    while (_refreshing case final current?) {
+    while (true) {
+      final current = _refreshing;
+      if (current == null) break;
       waitedForExisting = true;
       await SilentRefresh.join(current);
     }
