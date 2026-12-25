@@ -6,9 +6,9 @@ import '../../core/colors.dart';
 import 'canteen_models.dart';
 import 'canteen_widgets.dart';
 
-/// 「今天吃什么」一排四张的 3D 随机翻牌卡片。
+/// 「今天吃什么」两行两列的 3D 随机翻牌卡片。
 ///
-/// 正面横向排开四张背面朝上的小牌，点哪张就翻哪张，翻开后显示随机食堂；
+/// 点任意一张背面朝上的牌，翻开后显示随机食堂；
 /// 再次点击已翻开的牌会打开对应详情。翻开次数不受限制，可以随时点
 /// 「重新翻牌」把四张牌全部翻回背面。筛选或排序变化时也会自动翻回背面。
 class CanteenFlipCard extends StatefulWidget {
@@ -198,13 +198,24 @@ class _CanteenFlipCardState extends State<CanteenFlipCard>
         ),
         const SizedBox(height: 10),
         SizedBox(
-          height: 132,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+          height: 216,
+          child: Column(
             children: [
-              for (var i = 0; i < _slotCount; i++) ...[
-                if (i > 0) const SizedBox(width: 8),
-                Expanded(child: _buildSlot(context, i)),
+              for (var row = 0; row < 2; row++) ...[
+                if (row > 0) const SizedBox(height: 8),
+                Expanded(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (var column = 0; column < 2; column++) ...[
+                        if (column > 0) const SizedBox(width: 8),
+                        Expanded(
+                          child: _buildSlot(context, row * 2 + column),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
               ],
             ],
           ),
@@ -275,29 +286,15 @@ class _FlipFront extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: palette.divider),
       ),
-      child: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 38,
-              height: 38,
-              decoration: BoxDecoration(
-                color: canteenTintOf(palette),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Icon(Icons.ramen_dining_rounded, size: 21, color: accent),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              '翻牌',
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w700,
-                color: accent,
-              ),
-            ),
-          ],
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(15),
+        child: Image.asset(
+          'assets/images/canteen_flip_card_back.png',
+          fit: BoxFit.cover,
+          alignment: Alignment.center,
+          errorBuilder: (context, error, stackTrace) => Center(
+            child: Icon(Icons.ramen_dining_rounded, size: 28, color: accent),
+          ),
         ),
       ),
     );
