@@ -272,28 +272,8 @@ void main() {
       final urls = sources.map((source) => source.url).toList();
       expect(urls, contains('https://gh-proxy.com/$_apkUrl'));
       expect(urls, contains('https://ghproxy.net/$_apkUrl'));
-      expect(urls, contains('https://github.ur1.fun/$_apkUrl'));
-      expect(
-        urls,
-        contains(
-          'https://bgithub.xyz/ITSuperGod/nxdapp/releases/download/v0.3.8/'
-          'xingli-v0.3.8-android-arm64.apk',
-        ),
-      );
-      expect(
-        urls,
-        contains(
-          'https://gitclone.com/github.com/ITSuperGod/nxdapp/'
-          'releases/download/v0.3.8/xingli-v0.3.8-android-arm64.apk',
-        ),
-      );
-      expect(
-        urls,
-        contains(
-          'https://mirrors.tuna.tsinghua.edu.cn/github-release/'
-          'ITSuperGod/nxdapp/v0.3.8/xingli-v0.3.8-android-arm64.apk',
-        ),
-      );
+      expect(urls, contains('https://ghfast.top/$_apkUrl'));
+      expect(sources, hasLength(4));
       expect(sources.last.url, _apkUrl);
       expect(urls.toSet().length, urls.length);
     });

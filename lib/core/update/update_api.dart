@@ -63,38 +63,70 @@ class AppUpdateApi {
     String currentVersion, {
     CancelToken? cancelToken,
   }) async {
-    try {
-      final response = await _dio.get<Object?>(
-        kAppReleaseEndpoint,
-        cancelToken: cancelToken,
-        options: Options(
-          responseType: ResponseType.json,
-          headers: const {'Accept': 'application/vnd.github+json'},
-        ),
-      );
-      final selection = selectAppUpdate(
-        response.data,
-        currentVersion: currentVersion,
-        preferIpa: Platform.isIOS,
-      );
-      _log.info(
-        'releases.fetched',
-        fields: {
-          'status_code': response.statusCode,
-          'tag': selection.release?.tag,
-          'has_asset': selection.release?.asset != null,
-          'newer_without_asset': selection.newerWithoutAssetTag,
-        },
-      );
-      return selection;
-    } on DioException catch (error, stackTrace) {
-      if (error.response?.statusCode == 404) {
-        _log.info('release.none');
-        return const AppUpdateSelection();
+    DioException? lastError;
+    for (final source in buildReleaseSources(kAppReleaseEndpoint)) {
+      try {
+        final response = await _dio.get<Object?>(
+          source.url,
+          cancelToken: cancelToken,
+          options: Options(
+            responseType: ResponseType.json,
+            headers: const {'Accept': 'application/vnd.github+json'},
+            receiveTimeout: const Duration(seconds: 6),
+            connectTimeout: const Duration(seconds: 4),
+          ),
+        );
+        if (response.statusCode == 404) {
+          _log.info('release.none', fields: {'source': source.label});
+          return const AppUpdateSelection();
+        }
+        if (response.data is! List) {
+          throw const FormatException('Release 响应格式无效');
+        }
+        final selection = selectAppUpdate(
+          response.data,
+          currentVersion: currentVersion,
+          preferIpa: Platform.isIOS,
+        );
+        _log.info(
+          'releases.fetched',
+          fields: {
+            'source': source.label,
+            'status_code': response.statusCode,
+            'tag': selection.release?.tag,
+            'has_asset': selection.release?.asset != null,
+            'newer_without_asset': selection.newerWithoutAssetTag,
+          },
+        );
+        return selection;
+      } on DioException catch (error, stackTrace) {
+        if (error.response?.statusCode == 404 &&
+            source.label == 'GitHub API') {
+          _log.info('release.none', fields: {'source': source.label});
+          return const AppUpdateSelection();
+        }
+        lastError = error;
+        _log.warning(
+          'release.source_failed',
+          error: error,
+          stackTrace: stackTrace,
+          fields: {'source': source.label},
+        );
+      } on FormatException catch (error, stackTrace) {
+        _log.warning(
+          'release.source_invalid',
+          error: error,
+          stackTrace: stackTrace,
+          fields: {'source': source.label},
+        );
       }
-      _log.warning('release.failed', error: error, stackTrace: stackTrace);
+    }
+    final error = lastError;
+    if (error != null) {
+      _log.warning('release.failed', error: error, stackTrace: error.stackTrace);
       throw AppUpdateException(describeUpdateNetworkError(error));
     }
+    throw const AppUpdateException('更新服务器返回的数据无效');
   }
 
   /// 下载安装包并返回本地路径；所有镜像都失败时抛 [AppUpdateException]。

@@ -1,8 +1,6 @@
-/// GitHub Release 安装包的可选下载地址。
+/// GitHub Release 元数据与安装包的可选地址。
 ///
-/// GitHub 的下载直链在国内经常连不上。这里把同一个安装包换成几个公开镜像
-/// 的地址，下载时按顺序尝试：镜像都失败才回落到 GitHub 直链。所有候选指向
-/// 同一个文件和同一个版本，大小校验见 `update_api.dart`。
+/// 下载候选保持短小，避免多个失效镜像串行超时；每个候选仍需通过安装包校验。
 library;
 
 /// 一个下载候选。
@@ -35,11 +33,6 @@ List<UpdateSource> buildUpdateSources(String downloadUrl) {
     return [UpdateSource('原始地址', downloadUrl)];
   }
 
-  final path = segments.join('/');
-  final owner = segments[0];
-  final repo = segments[1];
-  final tag = segments[4];
-  final file = segments.last;
   final sources = <UpdateSource>[];
   final seen = <String>{};
 
@@ -47,17 +40,23 @@ List<UpdateSource> buildUpdateSources(String downloadUrl) {
     if (seen.add(url)) sources.add(UpdateSource(label, url));
   }
 
-  // 国内镜像优先：直链在校园网里经常被重置，先试通的镜像能更快出结果。
-  add('gh-proxy', 'https://gh-proxy.com/$downloadUrl');
-  add('ghproxy', 'https://ghproxy.net/$downloadUrl');
-  add('bgithub', 'https://bgithub.xyz/$path');
-  add('ur1', 'https://github.ur1.fun/$downloadUrl');
-  add('gitclone', 'https://gitclone.com/github.com/$path');
-  add(
-    '清华镜像',
-    'https://mirrors.tuna.tsinghua.edu.cn/github-release/$owner/$repo/$tag/$file',
-  );
-  // 直链放最后：能连通时速度最快，但失败等待时间也最长。
+  // 这些候选在当前环境通过 APK 响应与长度检查。失效地址已移除，减少串行等待。
+  add('gh-proxy.com', 'https://gh-proxy.com/$downloadUrl');
+  add('ghproxy.net', 'https://ghproxy.net/$downloadUrl');
+  add('ghfast.top', 'https://ghfast.top/$downloadUrl');
+  // 直链保留为最终回退。
   add('GitHub 直链', downloadUrl);
   return sources;
+}
+
+/// 给 GitHub Releases API 生成按优先级排列的公开元数据地址。
+List<UpdateSource> buildReleaseSources(String endpoint) {
+  final uri = Uri.tryParse(endpoint);
+  if (uri == null || uri.host != 'api.github.com') {
+    return [UpdateSource('原始地址', endpoint)];
+  }
+  return [
+    UpdateSource('gh-proxy.com', 'https://gh-proxy.com/$endpoint'),
+    UpdateSource('GitHub API', endpoint),
+  ];
 }
