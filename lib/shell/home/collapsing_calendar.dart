@@ -22,6 +22,8 @@ class CollapsingCalendar extends StatelessWidget {
     required this.month,
     required this.countFor,
     required this.hasExam,
+    required this.coursesCompleted,
+    required this.hasHomeworkDue,
     required this.isBadged,
     required this.onSelectDate,
     required this.onMonthChanged,
@@ -42,6 +44,8 @@ class CollapsingCalendar extends StatelessWidget {
 
   /// 当天是否有考试；有考试时日期格右上角显示「考」标记。
   final bool Function(DateTime day) hasExam;
+  final bool Function(DateTime day) coursesCompleted;
+  final bool Function(DateTime day) hasHomeworkDue;
   final bool Function(DateTime day) isBadged;
   final ValueChanged<DateTime> onSelectDate;
   final ValueChanged<DateTime> onMonthChanged;
@@ -69,6 +73,8 @@ class CollapsingCalendar extends StatelessWidget {
       month: month,
       countFor: countFor,
       hasExam: hasExam,
+      coursesCompleted: coursesCompleted,
+      hasHomeworkDue: hasHomeworkDue,
       isBadged: isBadged,
       onSelectDate: onSelectDate,
       onMonthChanged: onMonthChanged,
@@ -77,6 +83,8 @@ class CollapsingCalendar extends StatelessWidget {
       selectedDate: selectedDate,
       countFor: countFor,
       hasExam: hasExam,
+      coursesCompleted: coursesCompleted,
+      hasHomeworkDue: hasHomeworkDue,
       isBadged: isBadged,
       onSelectDate: onSelectDate,
     );
@@ -211,6 +219,8 @@ class _MonthView extends StatefulWidget {
     required this.month,
     required this.countFor,
     required this.hasExam,
+    required this.coursesCompleted,
+    required this.hasHomeworkDue,
     required this.isBadged,
     required this.onSelectDate,
     required this.onMonthChanged,
@@ -221,6 +231,8 @@ class _MonthView extends StatefulWidget {
   final DateTime month;
   final int Function(DateTime day) countFor;
   final bool Function(DateTime day) hasExam;
+  final bool Function(DateTime day) coursesCompleted;
+  final bool Function(DateTime day) hasHomeworkDue;
   final bool Function(DateTime day) isBadged;
   final ValueChanged<DateTime> onSelectDate;
   final ValueChanged<DateTime> onMonthChanged;
@@ -357,7 +369,7 @@ class _MonthViewState extends State<_MonthView> {
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 8),
             child: Text(
-              '灰 0 · 蓝 1–2 · 黄 3–4 · 橙 5+ 条日程',
+              '绿色已上完 · 灰 0 · 蓝 1–2 · 黄 3–4 · 橙 5+ 条日程',
               style: TextStyle(fontSize: 11, color: palette.hint),
             ),
           ),
@@ -398,6 +410,8 @@ class _MonthViewState extends State<_MonthView> {
       date: date,
       count: widget.countFor(date),
       isExam: widget.hasExam(date),
+      coursesCompleted: widget.coursesCompleted(date),
+      hasHomeworkDue: widget.hasHomeworkDue(date),
       badged: widget.isBadged(date),
       selected: DateUtils.isSameDay(date, widget.selectedDate),
       today: DateUtils.isSameDay(date, DateTime.now()),
@@ -413,6 +427,8 @@ class _DateStrip extends StatefulWidget {
     required this.selectedDate,
     required this.countFor,
     required this.hasExam,
+    required this.coursesCompleted,
+    required this.hasHomeworkDue,
     required this.isBadged,
     required this.onSelectDate,
   });
@@ -420,6 +436,8 @@ class _DateStrip extends StatefulWidget {
   final DateTime selectedDate;
   final int Function(DateTime day) countFor;
   final bool Function(DateTime day) hasExam;
+  final bool Function(DateTime day) coursesCompleted;
+  final bool Function(DateTime day) hasHomeworkDue;
   final bool Function(DateTime day) isBadged;
   final ValueChanged<DateTime> onSelectDate;
 
@@ -502,6 +520,12 @@ class _DateStripState extends State<_DateStrip> {
                       date: start.add(Duration(days: day)),
                       count: widget.countFor(start.add(Duration(days: day))),
                       isExam: widget.hasExam(start.add(Duration(days: day))),
+                      coursesCompleted: widget.coursesCompleted(
+                        start.add(Duration(days: day)),
+                      ),
+                      hasHomeworkDue: widget.hasHomeworkDue(
+                        start.add(Duration(days: day)),
+                      ),
                       badged: widget.isBadged(start.add(Duration(days: day))),
                       selected: DateUtils.isSameDay(
                         start.add(Duration(days: day)),
@@ -525,13 +549,15 @@ class _DateStripState extends State<_DateStrip> {
   }
 }
 
-/// 单个日期格：底色按当天日程条数分档，选中用粗边框、今天用细边框，
-/// 两者都不覆盖忙碌底色；有考试时右上角叠一枚红色「考」角标。
+/// 单个日期格：课程全部结束后标绿，其他日期按日程条数分档；
+/// 未完成待办显示红色作业标记，尚未结束的考试显示「考」角标。
 class _DayCell extends StatelessWidget {
   const _DayCell({
     required this.date,
     required this.count,
     required this.isExam,
+    required this.coursesCompleted,
+    required this.hasHomeworkDue,
     required this.badged,
     required this.selected,
     required this.today,
@@ -542,6 +568,8 @@ class _DayCell extends StatelessWidget {
   final DateTime date;
   final int count;
   final bool isExam;
+  final bool coursesCompleted;
+  final bool hasHomeworkDue;
   final bool badged;
   final bool selected;
   final bool today;
@@ -555,26 +583,33 @@ class _DayCell extends StatelessWidget {
     // 与原版 SmartCalendar 一致：0 条灰、1–2 条淡靛蓝、3–4 条浅黄、5 条以上橙。
     // 底色由主题强调色/提醒色与卡片底色混合派生，深浅模式都保持文字对比度。
     // 今天与选中只用边框区分，不覆盖忙碌底色。
-    final background = switch (count) {
-      >= 5 => Color.alphaBlend(
-        palette.warning.withValues(alpha: dark ? 0.44 : 0.32),
-        palette.surface,
-      ),
-      >= 3 => Color.alphaBlend(
-        palette.warning.withValues(alpha: dark ? 0.28 : 0.17),
-        palette.surface,
-      ),
-      >= 1 => Color.alphaBlend(
-        palette.accent.withValues(alpha: dark ? 0.34 : 0.16),
-        palette.surface,
-      ),
-      _ => palette.rowDivider,
-    };
+    final background = coursesCompleted
+        ? Color.alphaBlend(
+            const Color(0xFF43A047).withValues(alpha: dark ? 0.42 : 0.20),
+            palette.surface,
+          )
+        : switch (count) {
+            >= 5 => Color.alphaBlend(
+              palette.warning.withValues(alpha: dark ? 0.44 : 0.32),
+              palette.surface,
+            ),
+            >= 3 => Color.alphaBlend(
+              palette.warning.withValues(alpha: dark ? 0.28 : 0.17),
+              palette.surface,
+            ),
+            >= 1 => Color.alphaBlend(
+              palette.accent.withValues(alpha: dark ? 0.34 : 0.16),
+              palette.surface,
+            ),
+            _ => palette.rowDivider,
+          };
     final labelColor = inMonth ? palette.titleText : palette.hint;
     return Semantics(
       label:
           '${date.year}年${date.month}月${date.day}日，$count条日程'
           '${isExam ? '，有考试' : ''}'
+          '${coursesCompleted ? '，课程已结束' : ''}'
+          '${hasHomeworkDue ? '，有待完成作业' : ''}'
           '${today ? '，今天' : ''}${selected ? '，已选中' : ''}'
           '${badged ? '，有更新' : ''}',
       button: true,
@@ -643,6 +678,30 @@ class _DayCell extends StatelessWidget {
                 ),
                 if (isExam)
                   const Positioned(top: 3, right: 3, child: _ExamBadge()),
+                if (hasHomeworkDue)
+                  Positioned(
+                    bottom: 2,
+                    right: 2,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 3,
+                        vertical: 1,
+                      ),
+                      decoration: BoxDecoration(
+                        color: palette.danger,
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: Text(
+                        '作业',
+                        style: TextStyle(
+                          fontSize: 8,
+                          height: 1.1,
+                          fontWeight: FontWeight.w700,
+                          color: palette.surface,
+                        ),
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),

@@ -45,7 +45,16 @@ class CalendarController extends ChangeNotifier {
   CalendarStoredState _stored = const CalendarStoredState();
 
   final Map<String, List<CalendarEntry>> _entryCache = {};
-  final Map<String, ({int count, bool hasExam})> _dayCache = {};
+  final Map<
+    String,
+    ({
+      int count,
+      bool hasExam,
+      bool coursesCompleted,
+      bool hasHomeworkDue,
+      int minute,
+    })
+  > _dayCache = {};
 
   DateTime _selected = DateTime.now();
   DateTime _visibleMonth = DateTime.now();
@@ -100,28 +109,55 @@ class CalendarController extends ChangeNotifier {
   /// 该日期条目数（月历里的底色分档）。
   int countFor(DateTime day) => _daySummary(day).count;
 
-  /// 该日期是否有考试（月历日期格上的「考」标记）。
+  /// 该日期是否有尚未结束的考试（月历日期格上的「考」标记）。
   bool hasExam(DateTime day) => _daySummary(day).hasExam;
 
-  ({int count, bool hasExam}) _daySummary(DateTime day) {
+  /// 该日期的课程是否全部结束。
+  bool coursesCompleted(DateTime day) => _daySummary(day).coursesCompleted;
+
+  /// 该日期是否有尚未完成的待办截止。
+  bool hasHomeworkDue(DateTime day) => _daySummary(day).hasHomeworkDue;
+
+  ({
+    int count,
+    bool hasExam,
+    bool coursesCompleted,
+    bool hasHomeworkDue,
+    int minute,
+  }) _daySummary(DateTime day) {
     final key = calendarDayKey(day);
+    final now = _clock();
+    final minute = now.hour * 60 + now.minute;
     final cached = _dayCache[key];
-    if (cached != null) return cached;
+    if (cached != null &&
+        (calendarDay(day) != calendarDay(now) || cached.minute == minute)) {
+      return cached;
+    }
     var count = 0;
+    var hasHomeworkDue = false;
     for (final event in _events) {
       if (event.overlapsDay(day)) count++;
     }
     for (final todo in _todos) {
-      if (todo.isOn(day)) count++;
+      if (todo.isOn(day)) {
+        count++;
+        if (!todo.done) hasHomeworkDue = true;
+      }
     }
     var hasExam = false;
+    var coursesCompleted = false;
     final source = CalendarSchool.source;
     if (source != null) {
       try {
-        count += source.coursesOn(day).length;
+        final courses = source.coursesOn(day);
+        count += courses.length;
+        coursesCompleted = courses.isNotEmpty &&
+            courses.every((course) => _hasEnded(day, course.end));
         final items = source.scheduleItemsOn(day);
         count += items.length;
-        hasExam = items.any((item) => item.isExam);
+        hasExam = items.any(
+          (item) => item.isExam && !_hasEnded(day, item.end),
+        );
       } catch (error, stackTrace) {
         _log.warning(
           'source.read_failed',
@@ -131,9 +167,35 @@ class CalendarController extends ChangeNotifier {
         );
       }
     }
-    final summary = (count: count, hasExam: hasExam);
+    final summary = (
+      count: count,
+      hasExam: hasExam,
+      coursesCompleted: coursesCompleted,
+      hasHomeworkDue: hasHomeworkDue,
+      minute: minute,
+    );
     _dayCache[key] = summary;
     return summary;
+  }
+
+  bool _hasEnded(DateTime day, String end) {
+    final today = calendarDay(_clock());
+    final date = calendarDay(day);
+    if (date.isBefore(today)) return true;
+    if (date.isAfter(today) || end.isEmpty) return false;
+    final match = RegExp(r'^(\d{1,2}):(\d{2})$').firstMatch(end.trim());
+    if (match == null) return false;
+    final hour = int.parse(match.group(1)!);
+    final minute = int.parse(match.group(2)!);
+    if (hour > 23 || minute > 59) return false;
+    final now = _clock();
+    return !DateTime(
+      date.year,
+      date.month,
+      date.day,
+      hour,
+      minute,
+    ).isAfter(now);
   }
 
   /// 首次进入时读本地数据并接管课表通知。
