@@ -183,8 +183,16 @@ class AcademicController extends ChangeNotifier {
   Future<void> _runRefresh({
     bool checkBinding = true,
     bool userInitiated = false,
-  }) {
-    if (_refreshing case final current?) return SilentRefresh.join(current);
+  }) async {
+    var waitedForExisting = false;
+    while (_refreshing case final current?) {
+      waitedForExisting = true;
+      await SilentRefresh.join(current);
+    }
+    // 用户主动刷新不能只等待一个可能已过时的后台请求。
+    if (waitedForExisting && userInitiated) {
+      return _runRefresh(checkBinding: checkBinding, userInitiated: true);
+    }
     final generation = _bindingGeneration;
     late final Future<void> task;
     task = SilentRefresh.track(
