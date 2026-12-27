@@ -24,6 +24,9 @@ const String _shuttleApiHostHex = '34372e39362e31362e3233';
 // 校园地图二维页面地址
 const String _campusMap2dUrlHex =
     '68747470733a2f2f6d61702e6e756973742e6564752e636e2f6d6170732f696e6465782e68746d6c';
+// 学科竞赛系统通知公告页
+const String _competitionSystemUrlHex =
+    '68747470733a2f2f786b6a732e6e756973742e6564752e636e2f584b4a532f4e554953542f4e6f7469636542756c6c6574696e';
 // 体测成绩查询系统主机（校内 IP，HTTP）
 const String _physicalTestHostHex = '3230322e3139352e3232382e323034';
 
@@ -38,6 +41,9 @@ final String kCampusShuttlePageUrl = _decodeHex(_shuttlePageUrlHex);
 
 /// 校园二维地图页面。
 final String kCampusMap2dUrl = _decodeHex(_campusMap2dUrlHex);
+
+/// 学科竞赛系统通知公告页，含竞赛最新发布与系统导航。
+final String kCompetitionSystemUrl = _decodeHex(_competitionSystemUrlHex);
 
 /// Enlink SSL VPN 的 SPA 敲门密钥。
 final String kVpnSpaKey = _decodeHex(_vpnSpaKeyHex);
