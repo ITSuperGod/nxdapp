@@ -1,5 +1,6 @@
 import '../core/app_registry.dart';
 import 'academic/academic_manifest.dart';
+import 'campus_map/campus_map_manifest.dart';
 import 'academic_plan/academic_plan_manifest.dart';
 import 'aolan/aolan_manifest.dart';
 import 'bulletin/bulletin_manifest.dart';
@@ -26,6 +27,7 @@ import 'venue_booking/venue_booking_manifest.dart';
 /// 然后在这里加一行。除此之外不需要改动壳的任何代码。
 final appRegistry = AppRegistry([
   bulletinManifest,
+  campusMapManifest,
   electricityManifest,
   freeClassroomManifest,
   venueBookingManifest,

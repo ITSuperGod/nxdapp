@@ -33,7 +33,7 @@ class _LaborScorePageState extends State<LaborScorePage> {
     final palette = AppPalette.of(context);
     return Scaffold(
       backgroundColor: palette.pageBg,
-      appBar: AppBar(title: const Text('劳动积分')),
+      appBar: AppBar(title: const Text('劳动教育系统')),
       body: ListenableBuilder(
         listenable: _controller,
         builder: (context, _) {

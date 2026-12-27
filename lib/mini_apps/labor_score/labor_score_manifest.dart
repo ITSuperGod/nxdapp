@@ -9,7 +9,7 @@ import 'labor_score_page.dart';
 /// 劳动积分小程序：学习页积分卡片与全屏积分明细。
 const laborScoreManifest = AppManifest(
   id: 'labor-score',
-  label: '劳动积分',
+  label: '劳动教育系统',
   color: kLaborColor,
   iconWidget: _tileIcon,
   entry: _entry,

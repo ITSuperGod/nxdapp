@@ -82,7 +82,7 @@ class _LaborScoreCardState extends State<LaborScoreCard> {
               const StudyCardHeader(
                 icon: Icons.volunteer_activism_outlined,
                 color: kLaborColor,
-                title: '劳动积分',
+                title: '劳动教育系统',
               ),
               Padding(padding: const EdgeInsets.only(right: 8), child: body),
             ],

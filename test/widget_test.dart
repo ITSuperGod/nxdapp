@@ -61,7 +61,7 @@ void main() {
 
     await tester.tap(find.text('学习'));
     await tester.pumpAndSettle();
-    for (final label in const ['本学期', '学业概览', '成绩查询', '双创学分', '劳动积分']) {
+    for (final label in const ['本学期', '学业概览', '成绩查询', '双创学分', '劳动教育系统']) {
       expect(find.text(label), findsOneWidget);
     }
 

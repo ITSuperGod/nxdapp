@@ -1662,7 +1662,7 @@ class _StudyFixture {
       ),
       AppManifest(
         id: 'labor-score',
-        label: '劳动积分',
+        label: '劳动教育系统',
         color: kLaborColor,
         icon: Icons.volunteer_activism_outlined,
         entry: (_) => const SizedBox.shrink(),
