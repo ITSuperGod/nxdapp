@@ -1,4 +1,4 @@
-﻿name: Build Release Artifacts
+name: Build Release Artifacts
 
 on:
   push:
@@ -579,7 +579,7 @@ jobs:
 
       - name: Publish GitHub Release
         if: steps.prepare-assets.outputs.has_ipa != 'true'
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.release-tag.outputs.release_tag }}
           name: ${{ steps.release-tag.outputs.release_tag }}
@@ -589,7 +589,7 @@ jobs:
 
       - name: Publish GitHub Release with iOS
         if: steps.prepare-assets.outputs.has_ipa == 'true'
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.release-tag.outputs.release_tag }}
           name: ${{ steps.release-tag.outputs.release_tag }}
